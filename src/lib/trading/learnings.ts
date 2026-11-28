@@ -11,7 +11,8 @@ import {
 import { alpacaForMandate } from './client';
 import type { Mandate } from './types';
 
-const SONNET_MODEL = 'claude-sonnet-4-6';
+const SONNET_MODEL = 'claude-sonnet-4-6'; // still used for cost-rate bookkeeping
+const LEARNINGS_MODEL = 'claude-fable-5-2';
 const MIN_TRADES = 3;
 
 // Synthesizes the engine's "trading thoughts" — a self-authored doc distilling
@@ -107,8 +108,8 @@ Write the trading thoughts document. Factor in live open positions when distilli
 
   const anthropic = getAnthropic();
   const res = await anthropic.messages.create({
-    model: SONNET_MODEL,
-    max_tokens: 1500,
+    model: LEARNINGS_MODEL,
+    max_tokens: 6000, // headroom so reasoning can't truncate the doc
     system: system + (isTrailing(mandate) ? BY_DESIGN : '') + NO_INVENTED_RULES,
     messages: [{ role: 'user', content: user }],
   });
@@ -124,8 +125,11 @@ Write the trading thoughts document. Factor in live open positions when distilli
     usage_unit: 'tokens',
     input_tokens: inputTokens,
     output_tokens: outputTokens,
-    metadata: { mandate_id: mandate.id, model: SONNET_MODEL },
+    metadata: { mandate_id: mandate.id, model: LEARNINGS_MODEL, cost_rate: 'sonnet-estimate' },
   });
+
+  // Never overwrite the learnings with a truncated doc.
+  if ((res as any).stop_reason === 'max_tokens') throw new Error('learnings truncated (max_tokens) — not saved');
 
   const text = res.content
     .filter((b) => b.type === 'text')
