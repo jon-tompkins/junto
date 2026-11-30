@@ -1,0 +1,149 @@
+{
+  "_comment": "Draft StayDirect MCP tool definitions. Tiers: public (no auth), guest (OAuth, every call needs explicit guest approval), owner (OAuth, /mcp/owner).",
+  "tools": [
+    {
+      "name": "search_rentals", "tier": "public",
+      "description": "Search verified vacation rentals by place, dates and needs. Returns ranked summaries with nightly price and a listing URL.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": { "type": "string", "description": "Place name, e.g. 'Asheville, NC'" },
+          "radius_km": { "type": "number", "default": 25 },
+          "check_in": { "type": "string", "format": "date" },
+          "check_out": { "type": "string", "format": "date" },
+          "guests": { "type": "integer", "minimum": 1 },
+          "min_bedrooms": { "type": "integer" },
+          "pets": { "type": "boolean" },
+          "amenities": { "type": "array", "items": { "type": "string" } },
+          "max_nightly_usd": { "type": "number" },
+          "query": { "type": "string", "description": "Free-text vibe, e.g. 'quiet cabin with a hot tub'" },
+          "limit": { "type": "integer", "default": 10, "maximum": 25 }
+        },
+        "required": ["location"]
+      }
+    },
+    {
+      "name": "get_listing", "tier": "public",
+      "description": "Full listing: description, photos, amenities, house rules, permit number, verification status.",
+      "inputSchema": { "type": "object", "properties": { "listing_id": { "type": "string" } }, "required": ["listing_id"] }
+    },
+    {
+      "name": "check_availability", "tier": "public",
+      "description": "Whether the listing is open for the date range.",
+      "inputSchema": { "type": "object", "properties": {
+        "listing_id": { "type": "string" },
+        "check_in": { "type": "string", "format": "date" },
+        "check_out": { "type": "string", "format": "date" } },
+        "required": ["listing_id", "check_in", "check_out"] }
+    },
+    {
+      "name": "find_nearest_open_dates", "tier": "public",
+      "description": "Closest open windows of the requested length around a target range.",
+      "inputSchema": { "type": "object", "properties": {
+        "listing_id": { "type": "string" },
+        "around": { "type": "string", "format": "date" },
+        "nights": { "type": "integer", "minimum": 1 },
+        "window_days": { "type": "integer", "default": 30 } },
+        "required": ["listing_id", "around", "nights"] }
+    },
+    {
+      "name": "get_quote", "tier": "public",
+      "description": "Itemized price (nightly, cleaning, extra guests, taxes, deposit). Returns a quote_id valid for 30 minutes.",
+      "inputSchema": { "type": "object", "properties": {
+        "listing_id": { "type": "string" },
+        "check_in": { "type": "string", "format": "date" },
+        "check_out": { "type": "string", "format": "date" },
+        "guests": { "type": "integer", "minimum": 1 } },
+        "required": ["listing_id", "check_in", "check_out", "guests"] }
+    },
+    {
+      "name": "get_policies", "tier": "public",
+      "description": "Cancellation policy, check-in/out times, house rules, deposit terms.",
+      "inputSchema": { "type": "object", "properties": { "listing_id": { "type": "string" } }, "required": ["listing_id"] }
+    },
+    {
+      "name": "send_inquiry", "tier": "public",
+      "description": "Send a question to the owner. The reply is emailed to the guest.",
+      "inputSchema": { "type": "object", "properties": {
+        "listing_id": { "type": "string" },
+        "guest_email": { "type": "string", "format": "email" },
+        "message": { "type": "string", "maxLength": 2000 } },
+        "required": ["listing_id", "guest_email", "message"] }
+    },
+    {
+      "name": "request_booking", "tier": "guest",
+      "description": "Place a 24h hold for a quote and return a hosted checkout link. The guest signs the agreement and authorizes payment there; the owner then approves.",
+      "inputSchema": { "type": "object", "properties": {
+        "quote_id": { "type": "string" },
+        "guest_name": { "type": "string" },
+        "guest_phone": { "type": "string" },
+        "message_to_owner": { "type": "string" } },
+        "required": ["quote_id", "guest_name"] }
+    },
+    {
+      "name": "get_booking", "tier": "guest",
+      "description": "Booking status and, once confirmed, check-in details.",
+      "inputSchema": { "type": "object", "properties": { "booking_id": { "type": "string" } }, "required": ["booking_id"] }
+    },
+    { "name": "list_my_bookings", "tier": "guest", "description": "The signed-in guest's bookings.", "inputSchema": { "type": "object", "properties": {} } },
+    {
+      "name": "request_change", "tier": "guest",
+      "description": "Ask the owner to change dates or guest count.",
+      "inputSchema": { "type": "object", "properties": {
+        "booking_id": { "type": "string" },
+        "new_check_in": { "type": "string", "format": "date" },
+        "new_check_out": { "type": "string", "format": "date" },
+        "new_guests": { "type": "integer" },
+        "note": { "type": "string" } },
+        "required": ["booking_id"] }
+    },
+    {
+      "name": "request_cancellation", "tier": "guest",
+      "description": "Cancel a booking. Returns the refund per the listing's cancellation policy before confirming.",
+      "inputSchema": { "type": "object", "properties": { "booking_id": { "type": "string" }, "reason": { "type": "string" } }, "required": ["booking_id"] }
+    },
+    {
+      "name": "update_listing", "tier": "owner",
+      "description": "Update listing fields (title, description, amenities, rules, photos order).",
+      "inputSchema": { "type": "object", "properties": { "listing_id": { "type": "string" }, "fields": { "type": "object" } }, "required": ["listing_id", "fields"] }
+    },
+    {
+      "name": "set_rates", "tier": "owner",
+      "description": "Set base, weekend or seasonal nightly rates and minimum stays.",
+      "inputSchema": { "type": "object", "properties": {
+        "listing_id": { "type": "string" },
+        "kind": { "type": "string", "enum": ["base", "weekend", "season"] },
+        "nightly_usd": { "type": "number" },
+        "start_date": { "type": "string", "format": "date" },
+        "end_date": { "type": "string", "format": "date" },
+        "min_nights": { "type": "integer" } },
+        "required": ["listing_id", "kind", "nightly_usd"] }
+    },
+    {
+      "name": "block_dates", "tier": "owner",
+      "description": "Manually block or unblock a date range.",
+      "inputSchema": { "type": "object", "properties": {
+        "listing_id": { "type": "string" },
+        "start_date": { "type": "string", "format": "date" },
+        "end_date": { "type": "string", "format": "date" },
+        "unblock": { "type": "boolean", "default": false } },
+        "required": ["listing_id", "start_date", "end_date"] }
+    },
+    { "name": "list_inquiries", "tier": "owner", "description": "Open inquiries and pending booking requests.", "inputSchema": { "type": "object", "properties": { "status": { "type": "string" } } } },
+    {
+      "name": "reply_inquiry", "tier": "owner",
+      "description": "Reply to a guest inquiry.",
+      "inputSchema": { "type": "object", "properties": { "inquiry_id": { "type": "string" }, "reply": { "type": "string" } }, "required": ["inquiry_id", "reply"] }
+    },
+    {
+      "name": "approve_booking", "tier": "owner",
+      "description": "Approve a requested booking: captures payment and confirms dates.",
+      "inputSchema": { "type": "object", "properties": { "booking_id": { "type": "string" } }, "required": ["booking_id"] }
+    },
+    {
+      "name": "decline_booking", "tier": "owner",
+      "description": "Decline a requested booking: releases the hold and payment authorization.",
+      "inputSchema": { "type": "object", "properties": { "booking_id": { "type": "string" }, "reason": { "type": "string" } }, "required": ["booking_id"] }
+    }
+  ]
+}
