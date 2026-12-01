@@ -10,6 +10,7 @@ import {
 } from './db';
 import { alpacaForMandate } from './client';
 import type { Mandate } from './types';
+import { buildScorecardBlock } from './trader-scorecard';
 
 const SONNET_MODEL = 'claude-sonnet-4-6'; // still used for cost-rate bookkeeping
 const LEARNINGS_MODEL = 'claude-fable-5-2';
@@ -106,12 +107,14 @@ ${blocks.join('\n\n')}
 
 Write the trading thoughts document. Factor in live open positions when distilling lessons (e.g. sizing, risk management patterns visible in current book). Recent notes/changes since prior synthesis are reflected in the journaled entries.`;
 
+  let scorecard = '';
+  try { scorecard = await buildScorecardBlock(mandate.id); } catch { /* optional */ }
   const anthropic = getAnthropic();
   const res = await anthropic.messages.create({
     model: LEARNINGS_MODEL,
     max_tokens: 6000, // headroom so reasoning can't truncate the doc
     system: system + (isTrailing(mandate) ? BY_DESIGN : '') + NO_INVENTED_RULES,
-    messages: [{ role: 'user', content: user }],
+    messages: [{ role: 'user', content: user + (scorecard ? `${scorecard}\n\nUse the shadow-ledger evidence to sanity-check lessons drawn from the (few) trades actually taken; it covers signals we rejected too.` : '') }],
   });
 
   // Record inference cost
