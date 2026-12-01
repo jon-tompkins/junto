@@ -1,0 +1,1239 @@
+{
+ "nodes": [
+  {
+   "route": "/",
+   "file": "src/app/page.tsx",
+   "loc": 34,
+   "linksTo": [],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/sidebar-layout.tsx",
+    "(shared) components/top-nav.tsx",
+    "/docs/flow",
+    "/login",
+    "/onboarding",
+    "/signal",
+    "/welcome"
+   ]
+  },
+  {
+   "route": "/about",
+   "file": "src/app/about/page.tsx",
+   "loc": 689,
+   "linksTo": [
+    "/create",
+    "/dashboard",
+    "/explore",
+    "/juntos",
+    "/login",
+    "/onboarding",
+    "/sources/[handle]"
+   ],
+   "redirectsTo": null,
+   "from": []
+  },
+  {
+   "route": "/account/open",
+   "file": "src/app/account/open/page.tsx",
+   "loc": 337,
+   "linksTo": [
+    "/login"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/trading",
+    "/trading/[mandateId]"
+   ]
+  },
+  {
+   "route": "/admin",
+   "file": "src/app/admin/page.tsx",
+   "loc": 745,
+   "linksTo": [
+    "/admin/analytics",
+    "/admin/backlog",
+    "/admin/creators",
+    "/admin/distribution",
+    "/admin/papertrade",
+    "/admin/sitemap",
+    "/login",
+    "/onboarding",
+    "/privacy",
+    "/terms",
+    "/trading"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/page-view-tracker.tsx",
+    "/admin/analytics",
+    "/admin/backlog",
+    "/admin/creators",
+    "/admin/distribution",
+    "/admin/papertrade",
+    "/admin/sitemap",
+    "/docs/flow",
+    "/privacy",
+    "/terms"
+   ]
+  },
+  {
+   "route": "/admin/analytics",
+   "file": "src/app/admin/analytics/page.tsx",
+   "loc": 230,
+   "linksTo": [
+    "/admin",
+    "/login"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/admin"
+   ]
+  },
+  {
+   "route": "/admin/backlog",
+   "file": "src/app/admin/backlog/page.tsx",
+   "loc": 171,
+   "linksTo": [
+    "/admin"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/admin"
+   ]
+  },
+  {
+   "route": "/admin/creators",
+   "file": "src/app/admin/creators/page.tsx",
+   "loc": 273,
+   "linksTo": [
+    "/admin",
+    "/login"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/admin"
+   ]
+  },
+  {
+   "route": "/admin/distribution",
+   "file": "src/app/admin/distribution/page.tsx",
+   "loc": 296,
+   "linksTo": [
+    "/admin"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/admin"
+   ]
+  },
+  {
+   "route": "/admin/papertrade",
+   "file": "src/app/admin/papertrade/page.tsx",
+   "loc": 277,
+   "linksTo": [
+    "/admin"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/admin"
+   ]
+  },
+  {
+   "route": "/admin/sitemap",
+   "file": "src/app/admin/sitemap/page.tsx",
+   "loc": 66,
+   "linksTo": [
+    "/admin"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/admin"
+   ]
+  },
+  {
+   "route": "/admin/sources",
+   "file": "src/app/admin/sources/page.tsx",
+   "loc": 139,
+   "linksTo": [],
+   "redirectsTo": null,
+   "from": []
+  },
+  {
+   "route": "/create",
+   "file": "src/app/create/page.tsx",
+   "loc": 1080,
+   "linksTo": [
+    "/login",
+    "/newsletter/[id]"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/about",
+    "/dashboard",
+    "/docs",
+    "/docs/flow",
+    "/explore",
+    "/junto/[id]",
+    "/juntos",
+    "/profile"
+   ]
+  },
+  {
+   "route": "/credits",
+   "file": "src/app/credits/page.tsx",
+   "loc": 6,
+   "linksTo": [
+    "/settings"
+   ],
+   "redirectsTo": "/settings",
+   "from": []
+  },
+  {
+   "route": "/dashboard",
+   "file": "src/app/dashboard/page.tsx",
+   "loc": 2372,
+   "linksTo": [
+    "/create",
+    "/explore",
+    "/junto/[id]/edit",
+    "/junto/new",
+    "/juntos",
+    "/login",
+    "/newsletter/[id]",
+    "/newsletter/[id]/edit",
+    "/positions",
+    "/positions/[ticker]",
+    "/pricing",
+    "/profile",
+    "/settings",
+    "/sources/[handle]",
+    "/trading",
+    "/trading/[mandateId]",
+    "/watchlists/[id]",
+    "/welcome"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/home/home-page.tsx",
+    "(shared) components/sidebar-layout.tsx",
+    "(shared) components/top-nav.tsx",
+    "/about",
+    "/docs/flow",
+    "/junto/[id]",
+    "/junto/[id]/edit",
+    "/junto/new",
+    "/login",
+    "/newsletter/[id]",
+    "/newsletter/[id]/edit",
+    "/onboarding",
+    "/pricing",
+    "/today",
+    "/welcome"
+   ]
+  },
+  {
+   "route": "/demos",
+   "file": "src/app/demos/page.tsx",
+   "loc": 79,
+   "linksTo": [
+    "/login"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/top-nav.tsx"
+   ]
+  },
+  {
+   "route": "/docs",
+   "file": "src/app/docs/page.tsx",
+   "loc": 412,
+   "linksTo": [
+    "/create",
+    "/docs/api",
+    "/explore",
+    "/flows",
+    "/positions",
+    "/pricing",
+    "/settings/api-keys"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/top-nav.tsx",
+    "/docs/api",
+    "/flows"
+   ]
+  },
+  {
+   "route": "/docs/api",
+   "file": "src/app/docs/api/page.tsx",
+   "loc": 183,
+   "linksTo": [
+    "/docs",
+    "/settings/api-keys"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/docs",
+    "/settings/api-keys"
+   ]
+  },
+  {
+   "route": "/docs/flow",
+   "file": "src/app/docs/flow/page.tsx",
+   "loc": 475,
+   "linksTo": [
+    "/",
+    "/admin",
+    "/create",
+    "/dashboard",
+    "/explore",
+    "/junto/[id]",
+    "/juntos",
+    "/newsletter/[id]",
+    "/newsletters",
+    "/positions",
+    "/positions/[ticker]",
+    "/sources",
+    "/sources/[handle]",
+    "/theses",
+    "/theses/[id]",
+    "/theses/new"
+   ],
+   "redirectsTo": null,
+   "from": []
+  },
+  {
+   "route": "/explore",
+   "file": "src/app/explore/page.tsx",
+   "loc": 432,
+   "linksTo": [
+    "/create",
+    "/newsletter/[id]",
+    "/settings"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/home/home-page.tsx",
+    "(shared) components/pulse/PulseDashboard.tsx",
+    "(shared) components/sidebar-layout.tsx",
+    "(shared) components/top-nav.tsx",
+    "/about",
+    "/dashboard",
+    "/docs",
+    "/docs/flow",
+    "/newsletter/[id]",
+    "/newsletters",
+    "/trade",
+    "/welcome"
+   ]
+  },
+  {
+   "route": "/flows",
+   "file": "src/app/flows/page.tsx",
+   "loc": 325,
+   "linksTo": [
+    "/docs"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/top-nav.tsx",
+    "/docs"
+   ]
+  },
+  {
+   "route": "/history",
+   "file": "src/app/history/page.tsx",
+   "loc": 161,
+   "linksTo": [
+    "/login"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/sidebar-layout.tsx",
+    "(shared) components/top-nav.tsx"
+   ]
+  },
+  {
+   "route": "/junto/[id]",
+   "file": "src/app/junto/[id]/page.tsx",
+   "loc": 602,
+   "linksTo": [
+    "/create",
+    "/dashboard",
+    "/junto/[id]/edit",
+    "/newsletter/[id]",
+    "/sources/[handle]"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/docs/flow",
+    "/junto/[id]/edit",
+    "/junto/new",
+    "/juntos",
+    "/newsletter/[id]",
+    "/sources/[handle]",
+    "/trades/[sourceId]/[ticker]",
+    "/trading/[mandateId]"
+   ]
+  },
+  {
+   "route": "/junto/[id]/edit",
+   "file": "src/app/junto/[id]/edit/page.tsx",
+   "loc": 632,
+   "linksTo": [
+    "/dashboard",
+    "/junto/[id]",
+    "/pricing"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/dashboard",
+    "/junto/[id]",
+    "/trading/[mandateId]"
+   ]
+  },
+  {
+   "route": "/junto/new",
+   "file": "src/app/junto/new/page.tsx",
+   "loc": 533,
+   "linksTo": [
+    "/dashboard",
+    "/junto/[id]",
+    "/login"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/dashboard",
+    "/juntos"
+   ]
+  },
+  {
+   "route": "/juntos",
+   "file": "src/app/juntos/page.tsx",
+   "loc": 448,
+   "linksTo": [
+    "/create",
+    "/junto/[id]",
+    "/junto/new",
+    "/newsletter/[id]"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/sidebar-layout.tsx",
+    "(shared) components/top-nav.tsx",
+    "/about",
+    "/dashboard",
+    "/docs/flow",
+    "/trading"
+   ]
+  },
+  {
+   "route": "/leaderboard",
+   "file": "src/app/leaderboard/page.tsx",
+   "loc": 91,
+   "linksTo": [],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/home/home-page.tsx",
+    "(shared) components/pulse/PulseDashboard.tsx",
+    "(shared) components/top-nav.tsx",
+    "/top-calls",
+    "/trade"
+   ]
+  },
+  {
+   "route": "/list-to-brief",
+   "file": "src/app/list-to-brief/page.tsx",
+   "loc": 335,
+   "linksTo": [
+    "/newsletter/[id]"
+   ],
+   "redirectsTo": null,
+   "from": []
+  },
+  {
+   "route": "/login",
+   "file": "src/app/login/page.tsx",
+   "loc": 72,
+   "linksTo": [
+    "/",
+    "/dashboard"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/signup-cta.tsx",
+    "(shared) components/top-nav.tsx",
+    "/about",
+    "/account/open",
+    "/admin",
+    "/admin/analytics",
+    "/admin/creators",
+    "/create",
+    "/dashboard",
+    "/demos",
+    "/history",
+    "/junto/new",
+    "/newsletter/[id]/edit",
+    "/onboarding",
+    "/pricing",
+    "/profile",
+    "/prompt",
+    "/settings",
+    "/settings/api-keys",
+    "/theses",
+    "/theses/new",
+    "/trading",
+    "/trading/[mandateId]",
+    "/watchlists",
+    "/watchlists/[id]",
+    "/welcome"
+   ]
+  },
+  {
+   "route": "/newsletter/[id]",
+   "file": "src/app/newsletter/[id]/page.tsx",
+   "loc": 774,
+   "linksTo": [
+    "/dashboard",
+    "/explore",
+    "/junto/[id]",
+    "/newsletter/[id]/[runId]",
+    "/newsletter/[id]/edit",
+    "/settings",
+    "/sources/[handle]",
+    "/watchlists/[id]"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/create",
+    "/dashboard",
+    "/docs/flow",
+    "/explore",
+    "/junto/[id]",
+    "/juntos",
+    "/list-to-brief",
+    "/newsletter/[id]/[runId]",
+    "/newsletter/[id]/edit",
+    "/profile",
+    "/sources/[handle]"
+   ]
+  },
+  {
+   "route": "/newsletter/[id]/[runId]",
+   "file": "src/app/newsletter/[id]/[runId]/page.tsx",
+   "loc": 129,
+   "linksTo": [
+    "/newsletter/[id]"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/home/home-page.tsx",
+    "/newsletter/[id]",
+    "/tickers/[ticker]"
+   ]
+  },
+  {
+   "route": "/newsletter/[id]/edit",
+   "file": "src/app/newsletter/[id]/edit/page.tsx",
+   "loc": 792,
+   "linksTo": [
+    "/dashboard",
+    "/login",
+    "/newsletter/[id]"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/dashboard",
+    "/newsletter/[id]",
+    "/profile"
+   ]
+  },
+  {
+   "route": "/newsletters",
+   "file": "src/app/newsletters/page.tsx",
+   "loc": 6,
+   "linksTo": [
+    "/explore"
+   ],
+   "redirectsTo": "/explore",
+   "from": [
+    "/docs/flow"
+   ]
+  },
+  {
+   "route": "/onboarding",
+   "file": "src/app/onboarding/page.tsx",
+   "loc": 941,
+   "linksTo": [
+    "/",
+    "/dashboard",
+    "/login"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/about",
+    "/admin"
+   ]
+  },
+  {
+   "route": "/positions",
+   "file": "src/app/positions/page.tsx",
+   "loc": 681,
+   "linksTo": [
+    "/sources/[handle]"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/positions-heatmap.tsx",
+    "(shared) components/top-nav.tsx",
+    "/dashboard",
+    "/docs",
+    "/docs/flow",
+    "/trade"
+   ]
+  },
+  {
+   "route": "/positions/[ticker]",
+   "file": "src/app/positions/[ticker]/page.tsx",
+   "loc": 1030,
+   "linksTo": [
+    "/sources",
+    "/sources/[handle]",
+    "/trading/[mandateId]"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/dashboard",
+    "/docs/flow",
+    "/sources/[handle]"
+   ]
+  },
+  {
+   "route": "/pricing",
+   "file": "src/app/pricing/page.tsx",
+   "loc": 394,
+   "linksTo": [
+    "/dashboard",
+    "/login"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/home/home-page.tsx",
+    "(shared) components/top-nav.tsx",
+    "/dashboard",
+    "/docs",
+    "/junto/[id]/edit",
+    "/profile",
+    "/settings"
+   ]
+  },
+  {
+   "route": "/privacy",
+   "file": "src/app/privacy/page.tsx",
+   "loc": 224,
+   "linksTo": [
+    "/admin",
+    "/terms"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/admin",
+    "/terms"
+   ]
+  },
+  {
+   "route": "/profile",
+   "file": "src/app/profile/page.tsx",
+   "loc": 252,
+   "linksTo": [
+    "/create",
+    "/login",
+    "/newsletter/[id]",
+    "/newsletter/[id]/edit",
+    "/pricing",
+    "/settings"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/dashboard"
+   ]
+  },
+  {
+   "route": "/prompt",
+   "file": "src/app/prompt/page.tsx",
+   "loc": 214,
+   "linksTo": [
+    "/login"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/sidebar-layout.tsx"
+   ]
+  },
+  {
+   "route": "/pulse",
+   "file": "src/app/pulse/page.tsx",
+   "loc": 14,
+   "linksTo": [],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/pulse/PulseDashboard.tsx",
+    "(shared) components/top-nav.tsx"
+   ]
+  },
+  {
+   "route": "/settings",
+   "file": "src/app/settings/page.tsx",
+   "loc": 629,
+   "linksTo": [
+    "/login",
+    "/pricing",
+    "/settings/api-keys"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/sidebar-layout.tsx",
+    "(shared) components/top-nav.tsx",
+    "/credits",
+    "/dashboard",
+    "/explore",
+    "/newsletter/[id]",
+    "/profile",
+    "/settings/api-keys",
+    "/trading"
+   ]
+  },
+  {
+   "route": "/settings/api-keys",
+   "file": "src/app/settings/api-keys/page.tsx",
+   "loc": 202,
+   "linksTo": [
+    "/docs/api",
+    "/login",
+    "/settings"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/docs",
+    "/docs/api",
+    "/settings"
+   ]
+  },
+  {
+   "route": "/signal",
+   "file": "src/app/signal/page.tsx",
+   "loc": 8,
+   "linksTo": [
+    "/"
+   ],
+   "redirectsTo": "/",
+   "from": []
+  },
+  {
+   "route": "/sources",
+   "file": "src/app/sources/page.tsx",
+   "loc": 474,
+   "linksTo": [
+    "/sources/[handle]"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/top-nav.tsx",
+    "/docs/flow",
+    "/positions/[ticker]",
+    "/sources/[handle]"
+   ]
+  },
+  {
+   "route": "/sources/[handle]",
+   "file": "src/app/sources/[handle]/page.tsx",
+   "loc": 861,
+   "linksTo": [
+    "/junto/[id]",
+    "/newsletter/[id]",
+    "/positions/[ticker]",
+    "/sources",
+    "/trading/[mandateId]"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/pulse/PulseDashboard.tsx",
+    "/about",
+    "/dashboard",
+    "/docs/flow",
+    "/junto/[id]",
+    "/newsletter/[id]",
+    "/positions",
+    "/positions/[ticker]",
+    "/sources",
+    "/tickers/[ticker]",
+    "/top-calls",
+    "/trades",
+    "/trades/[sourceId]/[ticker]"
+   ]
+  },
+  {
+   "route": "/style",
+   "file": "src/app/style/page.tsx",
+   "loc": 644,
+   "linksTo": [],
+   "redirectsTo": null,
+   "from": []
+  },
+  {
+   "route": "/terms",
+   "file": "src/app/terms/page.tsx",
+   "loc": 300,
+   "linksTo": [
+    "/admin",
+    "/privacy"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/admin",
+    "/privacy"
+   ]
+  },
+  {
+   "route": "/theses",
+   "file": "src/app/theses/page.tsx",
+   "loc": 252,
+   "linksTo": [
+    "/login",
+    "/theses/[id]",
+    "/theses/new"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/top-nav.tsx",
+    "/docs/flow",
+    "/theses/[id]",
+    "/theses/new"
+   ]
+  },
+  {
+   "route": "/theses/[id]",
+   "file": "src/app/theses/[id]/page.tsx",
+   "loc": 603,
+   "linksTo": [
+    "/theses"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/docs/flow",
+    "/theses",
+    "/theses/new"
+   ]
+  },
+  {
+   "route": "/theses/new",
+   "file": "src/app/theses/new/page.tsx",
+   "loc": 556,
+   "linksTo": [
+    "/login",
+    "/theses",
+    "/theses/[id]"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/docs/flow",
+    "/theses"
+   ]
+  },
+  {
+   "route": "/tickers/[ticker]",
+   "file": "src/app/tickers/[ticker]/page.tsx",
+   "loc": 167,
+   "linksTo": [
+    "/newsletter/[id]/[runId]",
+    "/sources/[handle]"
+   ],
+   "redirectsTo": null,
+   "from": []
+  },
+  {
+   "route": "/today",
+   "file": "src/app/today/page.tsx",
+   "loc": 6,
+   "linksTo": [
+    "/dashboard"
+   ],
+   "redirectsTo": "/dashboard",
+   "from": []
+  },
+  {
+   "route": "/top-calls",
+   "file": "src/app/top-calls/page.tsx",
+   "loc": 156,
+   "linksTo": [
+    "/leaderboard",
+    "/sources/[handle]",
+    "/trades"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/home/home-page.tsx",
+    "(shared) components/top-nav.tsx"
+   ]
+  },
+  {
+   "route": "/trade",
+   "file": "src/app/trade/page.tsx",
+   "loc": 70,
+   "linksTo": [
+    "/explore",
+    "/leaderboard",
+    "/positions",
+    "/trade/top-traders",
+    "/trades",
+    "/trading",
+    "/trading/portfolio"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/top-nav.tsx"
+   ]
+  },
+  {
+   "route": "/trade/top-traders",
+   "file": "src/app/trade/top-traders/page.tsx",
+   "loc": 328,
+   "linksTo": [],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/pulse/PulseDashboard.tsx",
+    "(shared) components/top-nav.tsx",
+    "/trade"
+   ]
+  },
+  {
+   "route": "/trades",
+   "file": "src/app/trades/page.tsx",
+   "loc": 371,
+   "linksTo": [
+    "/sources/[handle]"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/pulse/PulseDashboard.tsx",
+    "(shared) components/top-nav.tsx",
+    "/top-calls",
+    "/trade",
+    "/trades/[sourceId]/[ticker]"
+   ]
+  },
+  {
+   "route": "/trades/[sourceId]/[ticker]",
+   "file": "src/app/trades/[sourceId]/[ticker]/page.tsx",
+   "loc": 297,
+   "linksTo": [
+    "/junto/[id]",
+    "/sources/[handle]",
+    "/trades"
+   ],
+   "redirectsTo": null,
+   "from": []
+  },
+  {
+   "route": "/trading",
+   "file": "src/app/trading/page.tsx",
+   "loc": 760,
+   "linksTo": [
+    "/account/open",
+    "/juntos",
+    "/login",
+    "/settings",
+    "/trading/[mandateId]",
+    "/trading/portfolio"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/top-nav.tsx",
+    "/admin",
+    "/dashboard",
+    "/trade",
+    "/trading/[mandateId]"
+   ]
+  },
+  {
+   "route": "/trading/[mandateId]",
+   "file": "src/app/trading/[mandateId]/page.tsx",
+   "loc": 1908,
+   "linksTo": [
+    "/account/open",
+    "/junto/[id]",
+    "/junto/[id]/edit",
+    "/login",
+    "/trading",
+    "/trading/trades/[tradeId]"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/dashboard",
+    "/positions/[ticker]",
+    "/sources/[handle]",
+    "/trading",
+    "/trading/trades/[tradeId]"
+   ]
+  },
+  {
+   "route": "/trading/portfolio",
+   "file": "src/app/trading/portfolio/page.tsx",
+   "loc": 266,
+   "linksTo": [],
+   "redirectsTo": null,
+   "from": [
+    "/trade",
+    "/trading"
+   ]
+  },
+  {
+   "route": "/trading/trades/[tradeId]",
+   "file": "src/app/trading/trades/[tradeId]/page.tsx",
+   "loc": 342,
+   "linksTo": [
+    "/trading/[mandateId]"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/trading/[mandateId]"
+   ]
+  },
+  {
+   "route": "/watchlists",
+   "file": "src/app/watchlists/page.tsx",
+   "loc": 130,
+   "linksTo": [
+    "/login",
+    "/watchlists/[id]"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/watchlists/[id]"
+   ]
+  },
+  {
+   "route": "/watchlists/[id]",
+   "file": "src/app/watchlists/[id]/page.tsx",
+   "loc": 279,
+   "linksTo": [
+    "/login",
+    "/watchlists"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/dashboard",
+    "/newsletter/[id]",
+    "/watchlists"
+   ]
+  },
+  {
+   "route": "/welcome",
+   "file": "src/app/welcome/page.tsx",
+   "loc": 559,
+   "linksTo": [
+    "/",
+    "/dashboard",
+    "/explore",
+    "/login"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/dashboard"
+   ]
+  }
+ ],
+ "sharedLinks": {
+  "components/home/home-page.tsx": [
+   "/dashboard",
+   "/explore",
+   "/leaderboard",
+   "/newsletter/[id]/[runId]",
+   "/pricing",
+   "/top-calls"
+  ],
+  "components/page-view-tracker.tsx": [
+   "/admin"
+  ],
+  "components/positions-heatmap.tsx": [
+   "/positions"
+  ],
+  "components/pulse/PulseDashboard.tsx": [
+   "/explore",
+   "/leaderboard",
+   "/pulse",
+   "/sources/[handle]",
+   "/trade/top-traders",
+   "/trades"
+  ],
+  "components/sidebar-layout.tsx": [
+   "/",
+   "/dashboard",
+   "/explore",
+   "/history",
+   "/juntos",
+   "/prompt",
+   "/settings"
+  ],
+  "components/signup-cta.tsx": [
+   "/login"
+  ],
+  "components/top-nav.tsx": [
+   "/",
+   "/dashboard",
+   "/demos",
+   "/docs",
+   "/explore",
+   "/flows",
+   "/history",
+   "/juntos",
+   "/leaderboard",
+   "/login",
+   "/positions",
+   "/pricing",
+   "/pulse",
+   "/settings",
+   "/sources",
+   "/theses",
+   "/top-calls",
+   "/trade",
+   "/trade/top-traders",
+   "/trades",
+   "/trading"
+  ]
+ },
+ "crons": [
+  {
+   "path": "/api/cron/pull-content",
+   "schedule": "0 * * * *"
+  },
+  {
+   "path": "/api/cron/pull-content",
+   "schedule": "30 13-20 * * 1-5"
+  },
+  {
+   "path": "/api/cron/collect-twitter",
+   "schedule": "5,15,25,35,45,55 * * * *"
+  },
+  {
+   "path": "/api/cron/generate-newsletters",
+   "schedule": "0,5,10 1,2,7,8,13,14,19,20 * * *"
+  },
+  {
+   "path": "/api/cron/dispatch-x-crosspost",
+   "schedule": "15,45 * * * *"
+  },
+  {
+   "path": "/api/cron/ticker-reports",
+   "schedule": "30 13 * * *"
+  },
+  {
+   "path": "/api/cron/hl-wallet-poll",
+   "schedule": "*/20 * * * *"
+  },
+  {
+   "path": "/api/cron/personal-dispatch",
+   "schedule": "0 14 * * *"
+  },
+  {
+   "path": "/api/cron/personal-dispatch?resume=1",
+   "schedule": "7,14 14 * * *"
+  },
+  {
+   "path": "/api/cron/trade-tick?broker=alpaca",
+   "schedule": "35 13 * * 1-5"
+  },
+  {
+   "path": "/api/cron/trade-tick?broker=alpaca",
+   "schedule": "0 15 * * 1-5"
+  },
+  {
+   "path": "/api/cron/trade-tick?broker=alpaca",
+   "schedule": "30 16 * * 1-5"
+  },
+  {
+   "path": "/api/cron/trade-tick?broker=alpaca",
+   "schedule": "0 18 * * 1-5"
+  },
+  {
+   "path": "/api/cron/trade-tick?broker=alpaca",
+   "schedule": "55 19 * * 1-5"
+  },
+  {
+   "path": "/api/cron/trade-tick?window=midday&broker=hyperliquid",
+   "schedule": "0 * * * *"
+  },
+  {
+   "path": "/api/cron/trade-reconcile",
+   "schedule": "*/15 13-20 * * 1-5"
+  },
+  {
+   "path": "/api/cron/reset-subscription-credits",
+   "schedule": "10 9 * * *"
+  },
+  {
+   "path": "/api/cron/tradingview-sync",
+   "schedule": "30 12 * * *"
+  },
+  {
+   "path": "/api/cron/mark-positions",
+   "schedule": "30 21 * * *"
+  },
+  {
+   "path": "/api/cron/hl-roster",
+   "schedule": "5 0 * * *"
+  },
+  {
+   "path": "/api/cron/hl-roster-pnl",
+   "schedule": "30 0 * * *"
+  },
+  {
+   "path": "/api/cron/signal-outcomes",
+   "schedule": "10 */3 * * *"
+  }
+ ],
+ "apiGroups": {
+  "/api/admin": 51,
+  "/api/ailmanack": 1,
+  "/api/auth": 1,
+  "/api/broker": 2,
+  "/api/clubs": 1,
+  "/api/credits": 1,
+  "/api/cron": 16,
+  "/api/email": 1,
+  "/api/featured": 1,
+  "/api/feed": 1,
+  "/api/health": 1,
+  "/api/juntos": 6,
+  "/api/lists": 1,
+  "/api/me": 1,
+  "/api/newsletters": 4,
+  "/api/onboarding": 2,
+  "/api/papertrade": 1,
+  "/api/positions": 5,
+  "/api/prices": 2,
+  "/api/public": 8,
+  "/api/quick-dispatch": 2,
+  "/api/quote": 1,
+  "/api/research": 1,
+  "/api/search": 1,
+  "/api/sources": 3,
+  "/api/status": 2,
+  "/api/telegram": 2,
+  "/api/theses": 3,
+  "/api/track": 1,
+  "/api/trades": 2,
+  "/api/twitter": 2,
+  "/api/user": 6,
+  "/api/v2": 39,
+  "/api/waitlist": 1,
+  "/api/webhooks": 2
+ },
+ "publicHtml": [
+  "humanproof-8deff36e.html",
+  "lp-buyback-125cd220.html",
+  "lp-positions.html",
+  "papertrade-link-7bf75697.html",
+  "yumans-preview-875aac44.html"
+ ]
+}

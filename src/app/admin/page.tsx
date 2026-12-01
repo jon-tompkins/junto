@@ -280,6 +280,12 @@ export default function AdminDashboard() {
                 Papertrade →
               </Link>
               <Link
+                href="/admin/sitemap"
+                className="px-3 py-1.5 rounded border border-[rgb(var(--t-brass) / 0.28)] text-parchment/80 hover:text-brass hover:border-brass transition"
+              >
+                Sitemap →
+              </Link>
+              <Link
                 href="/admin/distribution"
                 className="px-3 py-1.5 rounded border border-[rgb(var(--t-brass) / 0.28)] text-parchment/80 hover:text-brass hover:border-brass transition"
               >

@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test \"src/**/*.test.ts\"",
     "verify": "tsx scripts/verify.ts",
-    "state:check": "tsx scripts/check-state-machines.ts"
+    "state:check": "tsx scripts/check-state-machines.ts",
+    "sitemap": "node scripts/gen-sitemap.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.71.2",
