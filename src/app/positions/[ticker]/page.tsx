@@ -4,6 +4,7 @@ import { useState, useEffect, Fragment } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
+import { SignupCTA } from '@/components/signup-cta';
 import { TopNav } from '@/components/top-nav';
 import { markdownToHtml } from '@/lib/utils/markdown-client';
 import { TradingViewChart, isCryptoTicker } from '@/components/tradingview-chart';
@@ -859,6 +860,9 @@ export default function PositionPage() {
                 <p className="text-bear text-xs mt-2">{starError}</p>
               )}
             </div>
+
+            {/* Signed-out visitors (most X traffic lands here) get a way in. Renders nothing when signed in. */}
+            <SignupCTA context="ticker" subject={ticker} />
 
             {/* TradingView chart */}
             <TradingViewChart ticker={ticker} className="mb-8" />
