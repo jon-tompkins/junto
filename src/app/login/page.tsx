@@ -10,8 +10,8 @@ export default function LoginPage() {
     if (loading) return;
     setLoading(provider);
     // Honor an intended destination (e.g. /signal's "Get started" → /onboarding);
-    // fall back to /dashboard. Only allow same-site relative paths.
-    let dest = '/dashboard';
+    // fall back to /pulse. Only allow same-site relative paths.
+    let dest = '/pulse';
     try {
       const cb = new URLSearchParams(window.location.search).get('callbackUrl');
       if (cb && cb.startsWith('/')) dest = cb;

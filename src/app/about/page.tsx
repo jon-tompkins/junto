@@ -121,10 +121,10 @@ export default function LandingPage() {
   const [subscribing, setSubscribing] = useState(false);
   const [subscribeSuccess, setSubscribeSuccess] = useState<string | null>(null);
 
-  // Redirect logged-in users to dashboard (splash only for unauth)
+  // Redirect logged-in users to /pulse (splash only for unauth)
   useEffect(() => {
     if (session) {
-      router.replace('/dashboard');
+      router.replace('/pulse');
     }
   }, [session, router]);
 

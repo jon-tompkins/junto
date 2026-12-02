@@ -85,7 +85,7 @@ export function TopNav() {
   // '/trade' is the hub — don't light it up on its sub-pages.
   const navActive = (path: string) => (path === '/trade' ? pathname === '/trade' : isActive(path));
   const product: Product = TRADE_PREFIXES.some((p) => isActive(p)) ? 'trade' : 'signal';
-  const signalHome = session?.user ? '/dashboard' : '/explore';
+  const signalHome = session?.user ? '/pulse' : '/explore';
 
   const signalNav: NavItem[] = [
     ...(session?.user ? [{ href: '/dashboard', label: 'Dashboard' }] : []),

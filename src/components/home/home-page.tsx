@@ -137,7 +137,7 @@ export function HomePage() {
   const [home, setHome] = useState<PublicHomePayload | null>(null);
 
   useEffect(() => {
-    if (session) router.replace('/dashboard');
+    if (session) router.replace('/pulse');
   }, [session, router]);
 
   useEffect(() => {
