@@ -3,7 +3,8 @@ import { getSupabase } from '@/lib/db/client';
 
 async function getTickerStats(ticker: string) {
   const supabase = getSupabase();
-  const { data } = await supabase.from('source_analyst_profiles').select('positions');
+  const { data, error } = await supabase.from('source_analyst_profiles').select('positions');
+  if (error) throw error;
   const breakdown = { bullish: 0, bearish: 0, cautious: 0, neutral: 0 };
   let total = 0;
   for (const p of data || []) {
@@ -22,8 +23,10 @@ export async function generateMetadata({ params }: { params: Promise<{ ticker: s
   const ticker = decodeURIComponent(raw).toUpperCase();
 
   let stats = { total: 0, breakdown: { bullish: 0, bearish: 0, cautious: 0, neutral: 0 } };
+  let known = true;
   try {
     stats = await getTickerStats(ticker);
+    known = stats.total > 0;
   } catch {
     // fall through to generic copy
   }
@@ -44,6 +47,9 @@ export async function generateMetadata({ params }: { params: Promise<{ ticker: s
   return {
     title,
     description,
+    // Any string renders a 200 here, so keep tickers nobody tracks out of search.
+    // A failed lookup leaves the page indexable.
+    ...(known ? {} : { robots: { index: false, follow: true } }),
     openGraph: { title: `$${ticker} | MyJunto`, description, type: 'website' },
     twitter: { card: 'summary_large_image', title: `$${ticker} | MyJunto`, description },
   };

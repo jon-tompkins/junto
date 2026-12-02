@@ -2,14 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import { getSupabase } from '@/lib/db/client';
 import { isAdminSession } from '@/lib/admin';
-
-const BOT_UA = /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|quora|pinterest|preview|monitor|curl|wget|python-requests|headless|lighthouse|gptbot|claudebot|vercel-screenshot|whatsapp|telegrambot|discordbot|slackbot/i;
+import { isBotUserAgent } from '@/lib/analytics/bot-ua';
 
 // POST /api/track — record a first-party page view. Called by the client beacon.
 export async function POST(req: NextRequest) {
   try {
     const ua = req.headers.get('user-agent') || '';
-    if (BOT_UA.test(ua)) {
+    if (isBotUserAgent(ua)) {
       return NextResponse.json({ ok: true, skipped: 'bot' });
     }
 

@@ -82,7 +82,9 @@ export const metadata: Metadata = {
     },
   },
   alternates: {
-    canonical: "https://www.myjunto.xyz",
+    // Relative on purpose: every page inherits this, and "./" resolves to the page's
+    // own path. A hardcoded homepage URL told Google each page duplicated "/".
+    canonical: "./",
   },
   manifest: "/manifest.webmanifest",
   appleWebApp: {
