@@ -1,4 +1,5 @@
 'use client';
+import { getAgentKey } from '@/lib/trading/hl-browser';
 import { authMessage, AUTH_TTL_MS, type Basket } from '@/lib/baskets';
 
 interface Token { owner: string; exp: number; sig: string }
@@ -24,7 +25,11 @@ async function call(body: Record<string, unknown>) {
   return j;
 }
 
-export async function listBaskets(owner?: string): Promise<{ mine: Basket[]; public: Basket[] }> {
+export interface AutoState { basket_id: string; enabled: boolean; gross_usd: number; max_turnover_usd: number; status: string; last_checked_at: string | null; last_rebalanced_at: string | null }
+export interface BasketEvent { basket_id: string | null; at: string; kind: string; detail: Record<string, any> }
+export interface BasketList { mine: Basket[]; public: Basket[]; auto?: Record<string, AutoState>; events?: BasketEvent[]; hasKey?: boolean; autoAvailable?: boolean }
+
+export async function listBaskets(owner?: string): Promise<BasketList> {
   const t = owner && hasToken(owner) ? await getToken(owner) : null;
   return call({ action: 'list', owner: t?.owner ?? '', exp: t?.exp ?? 0, sig: t?.sig ?? '' });
 }
@@ -34,3 +39,12 @@ export async function saveBasket(owner: string, basket: Basket): Promise<Basket>
 export async function deleteBasket(owner: string, id: string) {
   const t = await getToken(owner); await call({ action: 'delete', ...t, id });
 }
+
+/** Opt a basket into server-side auto-rebalance. Sends the browser's TRADE-ONLY agent key to the server (stored encrypted). */
+export async function autoEnable(owner: string, id: string, maxTurnover: number) {
+  const agentKey = getAgentKey(owner);
+  if (!agentKey) throw new Error('No trading key in this browser. Enable trading on The Book first.');
+  const t = await getToken(owner); return call({ action: 'auto_enable', ...t, id, agentKey, maxTurnover });
+}
+export async function autoDisable(owner: string, id: string) { const t = await getToken(owner); return call({ action: 'auto_disable', ...t, id }); }
+export async function autoCheck(owner: string, id: string) { const t = await getToken(owner); return call({ action: 'auto_check', ...t, id }); }

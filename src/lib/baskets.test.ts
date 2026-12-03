@@ -20,3 +20,33 @@ test('basketOrders splits by weight and flips for short side', () => {
   const f = basketOrders(ok(), mk, 100, 2, true);
   assert.deepEqual(f.orders.map((o) => o.isBuy), [false, true]);
 });
+
+import { planRebalance } from './trading/basket-rebalance';
+const mkt = (name: string, mid: number): any => ({ name, dex: '', asset: 0, szDecimals: 3, maxLeverage: 10, onlyIsolated: false, mid, volume: 1 });
+const pos = (coin: string, side: 'long' | 'short', notional: number): any => ({ coin, side, notional, lev: 1, pnl: 0, roe: 0, entry: 1, szi: 1 });
+const legs: any[] = [{ market: 'BTC', side: 'long', weight: 50 }, { market: 'ETH', side: 'short', weight: 50 }];
+const M = [mkt('BTC', 100), mkt('ETH', 10)];
+
+test('planRebalance: within drift → no orders', () => {
+  const p: any = planRebalance(legs, 20, [pos('BTC', 'long', 520), pos('ETH', 'short', 480)], M, 1000);
+  assert.equal(p.status, 'ok'); assert.equal(p.orders.length, 0);
+});
+test('planRebalance: drifted → trims winner first (reduce-only), adds loser; gross preserved', () => {
+  const p: any = planRebalance(legs, 20, [pos('BTC', 'long', 700), pos('ETH', 'short', 300)], M, 1000);
+  assert.equal(p.status, 'ok'); assert.equal(p.orders.length, 2);
+  assert.equal(p.orders[0].market.name, 'BTC'); assert.equal(p.orders[0].reduceOnly, true); assert.equal(p.orders[0].isBuy, false);
+  assert.equal(Math.round(p.orders[0].usd), 200);
+  assert.equal(p.orders[1].market.name, 'ETH'); assert.equal(p.orders[1].reduceOnly, false); assert.equal(p.orders[1].isBuy, false); // add to a SHORT = sell
+});
+test('planRebalance: missing leg pauses, never reopens', () => {
+  const p: any = planRebalance(legs, 20, [pos('BTC', 'long', 700)], M, 1000);
+  assert.equal(p.status, 'paused');
+});
+test('planRebalance: wrong-side leg pauses, never flips', () => {
+  const p: any = planRebalance(legs, 20, [pos('BTC', 'short', 500), pos('ETH', 'short', 500)], M, 1000);
+  assert.equal(p.status, 'paused');
+});
+test('planRebalance: turnover cap pauses', () => {
+  const p: any = planRebalance(legs, 20, [pos('BTC', 'long', 900), pos('ETH', 'short', 100)], M, 100);
+  assert.equal(p.status, 'paused');
+});

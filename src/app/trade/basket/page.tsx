@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { TopNav } from '@/components/top-nav';
 import { MarketPicker } from '@/components/market-picker';
-import { loadMarkets, connectWallet, type Market } from '@/lib/trading/hl-browser';
-import { getToken, hasToken, listBaskets, saveBasket, deleteBasket } from '@/lib/baskets-client';
+import { loadMarkets, loadAccount, connectWallet, type Market } from '@/lib/trading/hl-browser';
+import { getToken, hasToken, listBaskets, saveBasket, deleteBasket, autoEnable, autoDisable, autoCheck, type AutoState, type BasketEvent } from '@/lib/baskets-client';
 import { validateBasket, type Basket } from '@/lib/baskets';
 
 // BYOB — build your own basket. Symbol, description, weighted long/short legs (must total 100%),
@@ -24,8 +24,11 @@ export default function BasketPage() {
   const [draft, setDraft] = useState<Basket | null>(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [auto, setAuto] = useState<Record<string, AutoState>>({});
+  const [events, setEvents] = useState<BasketEvent[]>([]);
+  const [autoOk, setAutoOk] = useState(false);
 
-  const reload = async (w = wallet) => { try { const r = await listBaskets(w || undefined); setMine(r.mine); setPub(r.public); } catch (e: any) { setMsg(e.message); } };
+  const reload = async (w = wallet) => { try { const r = await listBaskets(w || undefined); setMine(r.mine); setPub(r.public); setAuto(r.auto ?? {}); setEvents(r.events ?? []); setAutoOk(!!r.autoAvailable); } catch (e: any) { setMsg(e.message); } };
   useEffect(() => { loadMarkets().then(setMarkets).catch(() => {}); reload(''); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
   async function signIn() {
@@ -50,6 +53,29 @@ export default function BasketPage() {
     } catch (e: any) { setMsg(e.message); } finally { setBusy(false); }
   }
 
+  async function enableAuto(b: Basket) {
+    try {
+      const acct = await loadAccount(wallet);
+      const gross = acct.positions.filter((p) => !p.spot && b.legs.some((l) => l.market === p.coin)).reduce((t, p) => t + p.notional, 0);
+      if (!window.confirm(
+        `Turn on auto-rebalance for ${b.symbol}?\n\n` +
+        `This sends your TRADE-ONLY Hyperliquid agent key to myjunto's server, stored encrypted, so it can rebalance while your browser is closed. ` +
+        `It can place and close trades on your account but CANNOT withdraw funds. It only trims or adds to the legs you already hold, ` +
+        `never opens or flips a leg, and pauses itself on anything unexpected.\n\n` +
+        `You can turn it off any time (this deletes the key from the server), and you can also revoke the agent on Hyperliquid.`)) return;
+      const cap = window.prompt('Max total $ it may trade in a single rebalance (hard cap):', String(Math.max(10, Math.round(gross * 0.5))));
+      if (!cap) return;
+      setBusy(true); setMsg('');
+      await autoEnable(wallet, b.id!, Number(cap)); await reload(); setMsg(`Auto-rebalance is on for ${b.symbol}.`);
+    } catch (e: any) { setMsg(e.message); } finally { setBusy(false); }
+  }
+  async function disableAuto(b: Basket) {
+    try { setBusy(true); setMsg(''); await autoDisable(wallet, b.id!); await reload(); setMsg(`Auto-rebalance is off for ${b.symbol}.`); } catch (e: any) { setMsg(e.message); } finally { setBusy(false); }
+  }
+  async function checkNow(b: Basket) {
+    try { setBusy(true); setMsg(''); const r = await autoCheck(wallet, b.id!); await reload(); setMsg(`${b.symbol}: ${r.result.action}${r.result.note ? ' — ' + r.result.note : ''}`); } catch (e: any) { setMsg(e.message); } finally { setBusy(false); }
+  }
+
   const card = (b: Basket, own: boolean) => (
     <div key={b.id} className="rounded-[18px] border border-[rgb(var(--t-bd))] p-5 mb-3">
       <div className="flex flex-wrap items-baseline gap-3">
@@ -61,6 +87,22 @@ export default function BasketPage() {
       <div className="mt-3 flex flex-wrap gap-2 text-sm">
         {b.legs.map((l) => <span key={l.market} className={`rounded-full border px-3 py-1 ${l.side === 'long' ? 'border-bull/40 text-bull' : 'border-bear/40 text-bear'}`}>{l.side === 'long' ? 'Long' : 'Short'} {l.market} {l.weight}%</span>)}
       </div>
+      {own && autoOk && b.id && (() => {
+        const a = auto[b.id!];
+        return (
+          <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-parchment/60 border-t border-[rgb(var(--t-bd))] pt-3">
+            {a?.enabled ? (<>
+              <span className="text-bull">● Auto-rebalance on</span>
+              <span>cap ${Math.round(a.max_turnover_usd)}/rebalance · gross ${Math.round(a.gross_usd)}{a.last_checked_at ? ` · checked ${new Date(a.last_checked_at).toLocaleString()}` : ''}</span>
+              <button disabled={busy} onClick={() => checkNow(b)} className="underline hover:text-parchment">Check &amp; rebalance now</button>
+              <button disabled={busy} onClick={() => disableAuto(b)} className="underline hover:text-bear">Turn off</button>
+            </>) : (<>
+              <span>Auto-rebalance off{a?.status && a.status !== 'ok' ? ` — ${a.status}` : ''}</span>
+              <button disabled={busy} onClick={() => enableAuto(b)} className="underline hover:text-parchment">Turn on…</button>
+            </>)}
+          </div>
+        );
+      })()}
     </div>
   );
 
@@ -121,7 +163,13 @@ export default function BasketPage() {
         {!signed ? <p className="text-parchment/50 text-sm mb-6">Sign in to see and create your baskets.</p> : mine.length === 0 ? <p className="text-parchment/50 text-sm mb-6">None yet. Try 50/50 BTC/ETH.</p> : mine.map((b) => card(b, true))}
         <h2 className="text-xl mt-6 mb-3">Public baskets</h2>
         {pub.length === 0 ? <p className="text-parchment/50 text-sm">No public baskets yet.</p> : pub.map((b) => card(b, false))}
-        <p className="text-xs text-parchment/40 mt-8">Rebalancing is not automatic yet. The drift setting is saved with the basket for when it is.</p>
+        {events.length > 0 && (<>
+          <h2 className="text-xl mt-6 mb-3">Recent activity</h2>
+          <ul className="text-xs text-parchment/60 space-y-1">
+            {events.map((e, i) => <li key={i}>{new Date(e.at).toLocaleString()} · {mine.find((m) => m.id === e.basket_id)?.symbol ?? 'basket'} · <b>{e.kind}</b>{e.detail?.reason ? ` — ${e.detail.reason}` : ''}{e.detail?.fills ? ` — ${(e.detail.fills as string[]).join('; ')}` : ''}</li>)}
+          </ul>
+        </>)}
+        <p className="text-xs text-parchment/40 mt-8">Auto-rebalance is opt-in per basket: it checks every 30 minutes and restores your weights when a leg drifts past the threshold. Without it, a basket is just a saved recipe.</p>
       </div>
     </div>
   );

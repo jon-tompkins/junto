@@ -91,6 +91,10 @@
     {
       "path": "/api/cron/source-roster-expansion",
       "schedule": "0 14 * * 1"
+    },
+    {
+      "path": "/api/cron/basket-rebalance",
+      "schedule": "*/30 * * * *"
     }
   ]
 }
