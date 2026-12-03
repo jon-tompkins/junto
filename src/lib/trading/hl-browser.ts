@@ -27,7 +27,7 @@ export interface Market {
 }
 
 export interface Pos { coin: string; side: 'long' | 'short'; notional: number; lev: number; pnl: number; roe: number; entry: number; szi: number; spot?: boolean }
-export interface Acct { equity: number; margin: number; positions: Pos[]; perpEquity: number; spotUsdc: number }
+export interface Acct { equity: number; margin: number; positions: Pos[]; perpEquity: number; spotUsdc: number; pnl: Record<string, number> }
 
 let marketCache: { at: number; list: Market[] } | null = null;
 
@@ -98,7 +98,13 @@ export async function loadAccount(addr: string): Promise<Acct> {
       positions.push({ coin: name, side: 'long', notional: value, lev: 0, pnl: cost ? value - cost : 0, roe: cost ? ((value - cost) / cost) * 100 : 0, entry: total ? cost / total : 0, szi: total, spot: true });
     }
   } catch {}
-  return { equity: equity + spotUsdc, margin, positions, perpEquity: equity, spotUsdc };
+  // Realized+unrealized perp PnL over windows (cumulative series; last point = window total)
+  const pnl: Record<string, number> = {};
+  try {
+    const pf: [string, any][] = await info({ type: 'portfolio', user: addr });
+    for (const [k, v] of pf) { const h = v?.pnlHistory; if (h?.length) pnl[k] = Number(h[h.length - 1][1]); }
+  } catch {}
+  return { equity: equity + spotUsdc, margin, positions, perpEquity: equity, spotUsdc, pnl };
 }
 
 // ---- agent wallet -------------------------------------------------------

@@ -29,6 +29,9 @@ function Tile({ p, big, onClick }: { p: Pos; big?: boolean; onClick?: (p: Pos) =
   );
 }
 
+const sgn = (n: number) => `${n >= 0 ? '+' : '−'}${usd(Math.abs(n))}`;
+const pc = (n: number) => (n >= 0 ? 'text-bull' : 'text-bear');
+
 function Side({ title, total, side, positions, onAdd, onTile }: { title: string; total: number; side: 'long' | 'short'; positions: Pos[]; onAdd: (s: 'long' | 'short') => void; onTile: (p: Pos) => void }) {
   const [top, ...all] = [...positions].sort((a, b) => b.notional - a.notional);
   const rest = all.slice(0, 8), hidden = all.length - rest.length;
@@ -36,6 +39,7 @@ function Side({ title, total, side, positions, onAdd, onTile }: { title: string;
     <section>
       <h2 className="text-2xl font-[var(--font-oswald)] mb-3">
         {title} <span className={`text-base ${side === 'long' ? 'text-bull' : 'text-bear'}`}>({usd(total)})</span>
+        <span className={`ml-2 text-xs ${pc(positions.reduce((a, p) => a + p.pnl, 0))}`}>{sgn(positions.reduce((a, p) => a + p.pnl, 0))} uPnL</span>
       </h2>
       <div className="rounded-[22px] border border-[rgb(var(--t-bd))] p-3 space-y-3 min-h-[200px]">
         {top ? <Tile p={top} big onClick={onTile} /> : <p className="text-sm text-parchment/50 p-3">No {side} positions.</p>}
@@ -81,7 +85,7 @@ function Book() {
   const t = useMemo(() => {
     const longs = acct?.positions.filter((p) => p.side === 'long') ?? [], shorts = acct?.positions.filter((p) => p.side === 'short') ?? [];
     const L = longs.reduce((s, p) => s + p.notional, 0), S = shorts.reduce((s, p) => s + p.notional, 0);
-    return { longs, shorts, L, S, net: L - S, gross: L + S };
+    return { longs, shorts, L, S, net: L - S, gross: L + S, upnl: (acct?.positions ?? []).reduce((a, p) => a + p.pnl, 0) };
   }, [acct]);
 
   return (
@@ -130,6 +134,11 @@ function Book() {
               <div><p className="text-xs uppercase tracking-wider text-parchment/50">Margin</p><p className="text-3xl font-[var(--font-oswald)]">{usd(acct.equity)}</p><p className="text-xs text-parchment/50 mt-0.5">perp {usd(acct.perpEquity)} + spot USDC {usd(acct.spotUsdc)}</p></div>
               <div><p className="text-xs uppercase tracking-wider text-parchment/50">Net</p><p className="text-3xl font-[var(--font-oswald)]">{usd(t.net)} <span className="text-sm text-parchment/50">({ratio(t.net, acct.equity)})</span></p></div>
               <div><p className="text-xs uppercase tracking-wider text-parchment/50">Gross</p><p className="text-3xl font-[var(--font-oswald)]">{usd(t.gross)} <span className="text-sm text-parchment/50">({ratio(t.gross, acct.equity)})</span></p></div>
+              <div className="sm:col-span-3 border-t border-[rgb(var(--t-bd))] pt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+                <span><span className="text-parchment/50">Unrealized </span><span className={pc(t.upnl)}>{sgn(t.upnl)}</span></span>
+                {([['day', '24h'], ['week', '7d'], ['month', '30d'], ['allTime', 'All time']] as const).map(([k, l]) => acct.pnl[k] !== undefined && <span key={k}><span className="text-parchment/50">{l} </span><span className={pc(acct.pnl[k])}>{sgn(acct.pnl[k])}</span></span>)}
+                <span className="text-parchment/40 text-xs self-center">perp P&amp;L incl. realized</span>
+              </div>
             </div>
             <div className="grid md:grid-cols-2 gap-5">
               <Side title="Long" total={t.L} side="long" positions={t.longs} onAdd={openAdd} onTile={openClose} />
