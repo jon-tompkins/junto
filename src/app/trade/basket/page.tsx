@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { TopNav } from '@/components/top-nav';
+import { MarketPicker } from '@/components/market-picker';
 import { loadAccount, loadMarkets, connectWallet, getAgentKey, placeOrder, describe, type Acct, type Market, type OrderIntent } from '@/lib/trading/hl-browser';
 
 // BYOB — build your own basket. Pick legs + target weights + a rebalance threshold.
@@ -116,10 +117,9 @@ export default function BasketPage() {
               <label className="flex items-center gap-2">Leverage <input type="range" min={1} max={maxLevDraft} step={1} value={Math.min(draft.lev, maxLevDraft)} onChange={(e) => setDraft({ ...draft, lev: +e.target.value })} /><b>{Math.min(draft.lev, maxLevDraft)}x</b><span className="text-parchment/50">= {usd(draft.usd * Math.min(draft.lev, maxLevDraft))} position</span></label>
               <label>Rebalance at drift<input type="number" value={draft.threshold} onChange={(e) => setDraft({ ...draft, threshold: +e.target.value })} className="ml-1 w-16 rounded-full border border-[rgb(var(--t-bd))] bg-surface px-3 py-1.5" />%</label>
             </div>
-            <datalist id="byob-markets">{markets.map((m) => <option key={m.name} value={m.name} />)}</datalist>
             {draft.legs.map((l, i) => (
               <div key={i} className="flex gap-2 items-center">
-                <input list="byob-markets" value={l.coin} onChange={(e) => setDraft({ ...draft, legs: draft.legs.map((x, j) => j === i ? { ...x, coin: e.target.value } : x) })} placeholder="Market" className="rounded-full border border-[rgb(var(--t-bd))] bg-surface px-4 py-2 w-40" />
+                <div className="w-56"><MarketPicker markets={markets} value={l.coin} onChange={(v) => setDraft({ ...draft, legs: draft.legs.map((x, j) => j === i ? { ...x, coin: v } : x) })} placeholder="Search markets" className="w-full rounded-full border border-[rgb(var(--t-bd))] bg-surface px-4 py-2" /></div>
                 <input type="number" value={l.weight} onChange={(e) => setDraft({ ...draft, legs: draft.legs.map((x, j) => j === i ? { ...x, weight: +e.target.value } : x) })} className="w-20 rounded-full border border-[rgb(var(--t-bd))] bg-surface px-3 py-2" /><span className="text-parchment/50">weight</span>
                 {!byName.has(l.coin.toLowerCase()) && <span className="text-bear text-xs">unknown market</span>}
                 <button onClick={() => setDraft({ ...draft, legs: draft.legs.filter((_, j) => j !== i) })} className="text-parchment/40 hover:text-parchment ml-auto">✕</button>

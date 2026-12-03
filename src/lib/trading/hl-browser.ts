@@ -24,6 +24,7 @@ export interface Market {
   maxLeverage: number;
   onlyIsolated: boolean;
   mid: number;
+  volume: number;    // 24h notional volume (USD)
 }
 
 export interface Pos { coin: string; side: 'long' | 'short'; notional: number; lev: number; pnl: number; roe: number; entry: number; szi: number; spot?: boolean }
@@ -48,11 +49,11 @@ export async function loadMarkets(): Promise<Market[]> {
         name: u.name, dex, asset: dex ? 100000 + di * 10000 + i : i,
         szDecimals: u.szDecimals, maxLeverage: u.maxLeverage ?? 1,
         onlyIsolated: Boolean(u.onlyIsolated) || u.marginMode === 'strictIsolated' || u.marginMode === 'noCross',
-        mid,
+        mid, volume: Number(c?.dayNtlVlm ?? 0),
       });
     });
   }));
-  out.sort((a, b) => a.name.localeCompare(b.name));
+  out.sort((a, b) => b.volume - a.volume);
   marketCache = { at: Date.now(), list: out };
   return out;
 }

@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { TopNav } from '@/components/top-nav';
+import { MarketPicker } from '@/components/market-picker';
 
 // "The Book": a super simple Hyperliquid portfolio view — margin / net / gross,
 // longs on the left, shorts on the right, + to add to either side.
@@ -193,8 +194,7 @@ function Book() {
                 <h3 className="text-2xl mb-3">{sideTxt}</h3>
                 {!closing && (
                   <>
-                    <input list="hl-markets" value={coin} onChange={(e) => { setCoin(e.target.value); setArmed(false); }} placeholder="Market (BTC, ETH, xyz:TSLA…)" className="w-full rounded-full border border-[rgb(var(--t-bd))] bg-ink px-4 py-2 text-sm mb-2" />
-                    <datalist id="hl-markets">{markets.map((x) => <option key={x.name} value={x.name} />)}</datalist>
+                    <div className="mb-2"><MarketPicker markets={markets} value={coin} onChange={(v) => { setCoin(v); setArmed(false); }} placeholder="Search markets (BTC, bb, tsla…)" className="w-full rounded-full border border-[rgb(var(--t-bd))] bg-ink px-4 py-2 text-sm" /></div>
                     <input value={size} onChange={(e) => { setSize(e.target.value); setArmed(false); }} placeholder="Margin in USD" inputMode="decimal" className="w-full rounded-full border border-[rgb(var(--t-bd))] bg-ink px-4 py-2 text-sm mb-3" />
                     <div className="mb-2">
                       <div className="flex justify-between text-xs text-parchment/60 mb-1"><span>Leverage</span><span className="text-sm text-parchment">{levN}x</span></div>
