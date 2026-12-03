@@ -7,35 +7,18 @@ import { TopNav } from '@/components/top-nav';
 
 // "The Book": a super simple Hyperliquid portfolio view — margin / net / gross,
 // longs on the left, shorts on the right, + to add to either side.
-// Read-only for now: it reads public clearinghouse state for any address.
-// Order entry is previewed but not wired to signing yet (next step).
+// Reads any address (all dexes incl. HIP-3). Connect your wallet and enable trading once
+// (trade-only agent key kept in this browser, cannot withdraw) to add to or close positions.
 
-const HL = 'https://api.hyperliquid.xyz/info';
-
-interface Pos { coin: string; side: 'long' | 'short'; notional: number; lev: number; pnl: number; roe: number; entry: number }
-interface Acct { equity: number; margin: number; positions: Pos[] }
-
-async function load(addr: string): Promise<Acct> {
-  const r = await fetch(HL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'clearinghouseState', user: addr }) });
-  if (!r.ok) throw new Error(`Hyperliquid ${r.status}`);
-  const j = await r.json();
-  const positions: Pos[] = (j.assetPositions ?? []).map((a: any) => {
-    const p = a.position, szi = Number(p.szi);
-    return {
-      coin: p.coin, side: szi >= 0 ? 'long' : 'short', notional: Math.abs(Number(p.positionValue)),
-      lev: Number(p.leverage?.value ?? 1), pnl: Number(p.unrealizedPnl), roe: Number(p.returnOnEquity) * 100, entry: Number(p.entryPx),
-    } as Pos;
-  }).filter((p: Pos) => p.notional > 0);
-  return { equity: Number(j.marginSummary?.accountValue ?? 0), margin: Number(j.marginSummary?.totalMarginUsed ?? 0), positions };
-}
+import { loadAccount, loadMarkets, connectWallet, approveAgent, getAgentKey, placeOrder, describe, type Acct, type Market, type Pos } from '@/lib/trading/hl-browser';
 
 const usd = (n: number) => `$${Math.round(n).toLocaleString()}`;
 const ratio = (n: number, d: number) => (d ? (n / d).toFixed(2) : '0.00') + 'x';
 
-function Tile({ p, big }: { p: Pos; big?: boolean }) {
+function Tile({ p, big, onClick }: { p: Pos; big?: boolean; onClick?: (p: Pos) => void }) {
   const up = p.pnl >= 0;
   return (
-    <div className={`rounded-[18px] border border-[rgb(var(--t-bd))] bg-surface ${big ? 'p-5' : 'p-3'}`}>
+    <div onClick={() => onClick?.(p)} className={`${onClick ? 'cursor-pointer hover:border-brass transition ' : ''}rounded-[18px] border border-[rgb(var(--t-bd))] bg-surface ${big ? 'p-5' : 'p-3'}`}>
       <div className="flex items-baseline justify-between gap-2">
         <span className={`font-[var(--font-oswald)] ${big ? 'text-2xl' : 'text-lg'}`}>{p.coin}</span>
         <span className="text-xs text-parchment/50">{p.lev.toFixed(p.lev % 1 ? 1 : 0)}x</span>
@@ -46,7 +29,7 @@ function Tile({ p, big }: { p: Pos; big?: boolean }) {
   );
 }
 
-function Side({ title, total, side, positions, onAdd }: { title: string; total: number; side: 'long' | 'short'; positions: Pos[]; onAdd: (s: 'long' | 'short') => void }) {
+function Side({ title, total, side, positions, onAdd, onTile }: { title: string; total: number; side: 'long' | 'short'; positions: Pos[]; onAdd: (s: 'long' | 'short') => void; onTile: (p: Pos) => void }) {
   const [top, ...all] = [...positions].sort((a, b) => b.notional - a.notional);
   const rest = all.slice(0, 8), hidden = all.length - rest.length;
   return (
@@ -55,9 +38,9 @@ function Side({ title, total, side, positions, onAdd }: { title: string; total: 
         {title} <span className={`text-base ${side === 'long' ? 'text-bull' : 'text-bear'}`}>({usd(total)})</span>
       </h2>
       <div className="rounded-[22px] border border-[rgb(var(--t-bd))] p-3 space-y-3 min-h-[200px]">
-        {top ? <Tile p={top} big /> : <p className="text-sm text-parchment/50 p-3">No {side} positions.</p>}
+        {top ? <Tile p={top} big onClick={onTile} /> : <p className="text-sm text-parchment/50 p-3">No {side} positions.</p>}
         {hidden > 0 && <p className="text-xs text-parchment/50 px-1">+{hidden} smaller positions</p>}
-        {rest.length > 0 && <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">{rest.map((p) => <Tile key={p.coin} p={p} />)}</div>}
+        {rest.length > 0 && <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">{rest.map((p) => <Tile key={p.coin} p={p} onClick={onTile} />)}</div>}
         <button onClick={() => onAdd(side)} className="w-full rounded-[14px] border border-dashed border-[rgb(var(--t-bd))] py-3 text-xl text-parchment/60 hover:text-brass hover:border-brass transition" aria-label={`Add to ${side}`}>+</button>
       </div>
     </section>
@@ -70,9 +53,19 @@ function Book() {
   const [input, setInput] = useState('');
   const [acct, setAcct] = useState<Acct | null>(null);
   const [err, setErr] = useState('');
-  const [ticket, setTicket] = useState<null | 'long' | 'short'>(null);
+  const [ticket, setTicket] = useState<null | { mode: 'add'; side: 'long' | 'short' } | { mode: 'close'; pos: Pos }>(null);
   const [coin, setCoin] = useState('');
   const [size, setSize] = useState('');
+  const [lev, setLev] = useState('3');
+  const [markets, setMarkets] = useState<Market[]>([]);
+  const [wallet, setWallet] = useState('');
+  const [armed, setArmed] = useState(false); // confirm step
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const canTrade = Boolean(wallet && addr && wallet.toLowerCase() === addr.toLowerCase() && getAgentKey(addr));
+  const openAdd = (side: 'long' | 'short') => { setTicket({ mode: 'add', side }); setArmed(false); setMsg(''); };
+  const openClose = (pos: Pos) => { setTicket({ mode: 'close', pos }); setArmed(false); setMsg(''); };
+  useEffect(() => { loadMarkets().then(setMarkets).catch(() => {}); }, []);
 
   useEffect(() => {
     const a = sp.get('address') || (typeof window !== 'undefined' ? localStorage.getItem('book_addr') : '') || '';
@@ -81,7 +74,7 @@ function Book() {
 
   const refresh = useCallback(async () => {
     if (!/^0x[0-9a-fA-F]{40}$/.test(addr)) return;
-    try { setErr(''); setAcct(await load(addr)); localStorage.setItem('book_addr', addr); } catch (e: any) { setErr(e.message); }
+    try { setErr(''); setAcct(await loadAccount(addr)); localStorage.setItem('book_addr', addr); } catch (e: any) { setErr(e.message); }
   }, [addr]);
   useEffect(() => { refresh(); const t = setInterval(refresh, 15000); return () => clearInterval(t); }, [refresh]);
 
@@ -99,6 +92,18 @@ function Book() {
         <h1 className="text-4xl mt-2 mb-1">The Book</h1>
         <p className="text-parchment/60 text-sm mb-5">Your Hyperliquid portfolio at a glance. Long, short, net and gross.</p>
 
+        <div className="flex flex-wrap items-center gap-2 mb-3 text-sm">
+          {!wallet ? (
+            <button onClick={async () => { try { const w = await connectWallet(); setWallet(w); setAddr(w); setInput(w); } catch (e: any) { setErr(e.message); } }} className="rounded-full border border-[rgb(var(--t-bd))] px-4 py-1.5 hover:border-brass transition">Connect wallet to trade</button>
+          ) : canTrade ? (
+            <span className="text-bull">● Trading enabled for {wallet.slice(0, 6)}…{wallet.slice(-4)}</span>
+          ) : wallet.toLowerCase() === addr.toLowerCase() ? (
+            <button disabled={busy} onClick={async () => { setBusy(true); try { await approveAgent(wallet); setMsg('Trading enabled.'); } catch (e: any) { setErr(e.message); } setBusy(false); }} className="rounded-full bg-parchment text-ink px-4 py-1.5">{busy ? 'Waiting for signature…' : 'Enable trading (one signature)'}</button>
+          ) : (
+            <span className="text-parchment/60">Viewing a different wallet. Trading is off.</span>
+          )}
+          {msg && <span className="text-parchment/70">{msg}</span>}
+        </div>
         <form onSubmit={(e) => { e.preventDefault(); setAddr(input.trim()); }} className="flex gap-2 mb-6">
           <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Hyperliquid wallet address (0x…)" className="flex-1 min-w-0 rounded-full border border-[rgb(var(--t-bd))] bg-surface px-4 py-2 text-sm font-mono" />
           <button className="rounded-full bg-parchment text-ink px-5 py-2 text-sm">View</button>
@@ -115,27 +120,63 @@ function Book() {
               <div><p className="text-xs uppercase tracking-wider text-parchment/50">Gross</p><p className="text-3xl font-[var(--font-oswald)]">{usd(t.gross)} <span className="text-sm text-parchment/50">({ratio(t.gross, acct.equity)})</span></p></div>
             </div>
             <div className="grid md:grid-cols-2 gap-5">
-              <Side title="Long" total={t.L} side="long" positions={t.longs} onAdd={setTicket} />
-              <Side title="Short" total={t.S} side="short" positions={t.shorts} onAdd={setTicket} />
+              <Side title="Long" total={t.L} side="long" positions={t.longs} onAdd={openAdd} onTile={openClose} />
+              <Side title="Short" total={t.S} side="short" positions={t.shorts} onAdd={openAdd} onTile={openClose} />
             </div>
           </>
         )}
 
-        {ticket && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50" onClick={() => setTicket(null)}>
-            <div className="w-full sm:w-[380px] rounded-t-[22px] sm:rounded-[22px] bg-surface border border-[rgb(var(--t-bd))] p-5" onClick={(e) => e.stopPropagation()}>
-              <h3 className="text-2xl mb-3">Add to {ticket}</h3>
-              <input value={coin} onChange={(e) => setCoin(e.target.value.toUpperCase())} placeholder="Coin (BTC, ETH…)" className="w-full rounded-full border border-[rgb(var(--t-bd))] bg-ink px-4 py-2 text-sm mb-2" />
-              <input value={size} onChange={(e) => setSize(e.target.value)} placeholder="Size in USD" inputMode="decimal" className="w-full rounded-full border border-[rgb(var(--t-bd))] bg-ink px-4 py-2 text-sm mb-3" />
-              {coin && Number(size) > 0 && acct && (
-                <p className="text-xs text-parchment/60 mb-3">
-                  After: {ticket === 'long' ? 'long' : 'short'} +{usd(Number(size))} · net {usd(t.net + (ticket === 'long' ? 1 : -1) * Number(size))} · gross {usd(t.gross + Number(size))} ({ratio(t.gross + Number(size), acct.equity)})
-                </p>
-              )}
-              <button disabled className="w-full rounded-full bg-parchment/20 text-parchment/50 py-2 text-sm cursor-not-allowed">Order entry coming next, preview only</button>
+        {ticket && acct && (() => {
+          const closing = ticket.mode === 'close';
+          const m = markets.find((x) => x.name === (closing ? ticket.pos.coin : coin));
+          const isBuy = closing ? ticket.pos.side === 'short' : ticket.side === 'long';
+          const usdN = Number(size);
+          const intent = m ? (closing
+            ? { market: m, isBuy, sizeCoins: Math.abs(ticket.pos.szi), reduceOnly: true }
+            : { market: m, isBuy, usd: usdN, leverage: Number(lev) || undefined }) : null;
+          const ok = Boolean(intent && (closing || usdN > 0));
+          const sideTxt = closing ? `Close ${ticket.pos.coin} ${ticket.pos.side}` : `Add to ${ticket.side}`;
+          return (
+            <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50" onClick={() => setTicket(null)}>
+              <div className="w-full sm:w-[400px] rounded-t-[22px] sm:rounded-[22px] bg-surface border border-[rgb(var(--t-bd))] p-5" onClick={(e) => e.stopPropagation()}>
+                <h3 className="text-2xl mb-3">{sideTxt}</h3>
+                {!closing && (
+                  <>
+                    <input list="hl-markets" value={coin} onChange={(e) => { setCoin(e.target.value); setArmed(false); }} placeholder="Market (BTC, ETH, xyz:TSLA…)" className="w-full rounded-full border border-[rgb(var(--t-bd))] bg-ink px-4 py-2 text-sm mb-2" />
+                    <datalist id="hl-markets">{markets.map((x) => <option key={x.name} value={x.name} />)}</datalist>
+                    <div className="flex gap-2 mb-3">
+                      <input value={size} onChange={(e) => { setSize(e.target.value); setArmed(false); }} placeholder="Size in USD" inputMode="decimal" className="flex-1 min-w-0 rounded-full border border-[rgb(var(--t-bd))] bg-ink px-4 py-2 text-sm" />
+                      <input value={lev} onChange={(e) => { setLev(e.target.value); setArmed(false); }} inputMode="numeric" aria-label="Leverage" className="w-16 rounded-full border border-[rgb(var(--t-bd))] bg-ink px-3 py-2 text-sm text-center" />
+                      <span className="self-center text-sm text-parchment/50">x</span>
+                    </div>
+                    {coin && !m && <p className="text-xs text-bear mb-2">Unknown market.</p>}
+                    {m && usdN > 0 && (
+                      <p className="text-xs text-parchment/60 mb-3">
+                        After: net {usd(t.net + (isBuy ? 1 : -1) * usdN)} · gross {usd(t.gross + usdN)} ({ratio(t.gross + usdN, acct.equity)}){m.onlyIsolated ? ' · isolated margin' : ''}
+                      </p>
+                    )}
+                  </>
+                )}
+                {closing && m && <p className="text-sm text-parchment/70 mb-3">Closes the whole position at market (reduce-only).</p>}
+                {armed && intent && <p className="text-xs rounded-xl border border-brass/40 bg-brass/10 p-3 mb-3">{describe(intent)}</p>}
+                {msg && <p className="text-xs text-parchment/70 mb-3">{msg}</p>}
+                <button
+                  disabled={!ok || !canTrade || busy}
+                  onClick={async () => {
+                    if (!armed) { setArmed(true); setMsg(''); return; }
+                    if (!intent) return;
+                    setBusy(true);
+                    try { setMsg(await placeOrder(addr, intent)); setArmed(false); refresh(); } catch (e: any) { setMsg(`Failed: ${e.message}`); }
+                    setBusy(false);
+                  }}
+                  className={`w-full rounded-full py-2 text-sm ${ok && canTrade && !busy ? 'bg-parchment text-ink' : 'bg-parchment/20 text-parchment/50 cursor-not-allowed'}`}
+                >
+                  {!canTrade ? 'Connect your wallet and enable trading first' : busy ? 'Sending…' : armed ? 'Confirm order' : 'Review order'}
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
     </main>
   );
