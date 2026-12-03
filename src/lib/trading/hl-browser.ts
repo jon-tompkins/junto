@@ -109,8 +109,7 @@ export async function loadAccount(addr: string): Promise<Acct> {
   // perp "account value" is just a slice of it (shown as `hold` on the spot balance). Don't add them.
   let unified = false;
   try { const ab = await info({ type: 'userAbstraction', user: addr }); unified = ab === 'unifiedAccount' || ab === 'portfolioMargin'; } catch {}
-  const upnl = positions.filter((p) => !p.spot).reduce((a, p) => a + p.pnl, 0);
-  const equityTotal = unified ? spotUsdc + upnl : equity + spotUsdc;
+  const equityTotal = unified ? spotUsdc : equity + spotUsdc;
   const free = Math.max(0, unified ? spotUsdc - spotHold : equity + spotUsdc - margin - spotHold);
   return { equity: equityTotal, margin, positions, perpEquity: equity, spotUsdc, free, unified, pnl };
 }
