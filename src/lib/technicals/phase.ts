@@ -190,7 +190,9 @@ function decide(
   }
   // 6. Below the 50-day in a downtrend: still dropping, or basing off the low.
   if (!above50) {
-    const basing = slope >= 0 || (m.sinceLow60 >= 10 && s20 != null && last > s20);
+    // Basing = off the low and back over the 20-day, either for a while or with a strong bounce.
+    const over20 = s20 != null && last > s20;
+    const basing = slope >= 0 || (over20 && (m.sinceLow60 >= 10 || (m.sinceLow60 >= 5 && (m.d20 ?? 0) > 0.25 * k)));
     return basing ? 'bottoming' : 'dropping';
   }
   // 7. Back above a falling 50-day: repair underway.

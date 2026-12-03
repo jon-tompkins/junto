@@ -6,6 +6,8 @@ import { BENCHMARKS, BENCHMARK_BY_TICKER, sectorEtf, industryEtf } from './unive
 
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36';
 const PROFILE_TTL_DAYS = 90;
+// Pegged coins have no trend to read.
+const STABLES = new Set(['USDC', 'USDT', 'DAI', 'FRAX', 'TUSD', 'BUSD', 'UST', 'USDE', 'PYUSD', 'FDUSD', 'USD1']);
 
 async function nasdaqProfile(ticker: string): Promise<{ sector: string | null; industry: string | null } | null> {
   try {
@@ -37,7 +39,7 @@ async function nameUniverse(days: number): Promise<string[]> {
     if (error) throw error;
     for (const r of data ?? []) {
       const t = String(r.ticker || '').toUpperCase();
-      if (t && isPriceable(t, r.asset_class as AssetClass)) seen.add(t);
+      if (t && !STABLES.has(t) && isPriceable(t, r.asset_class as AssetClass)) seen.add(t);
     }
     if (!data || data.length < 1000) break;
   }

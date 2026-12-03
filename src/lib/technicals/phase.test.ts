@@ -48,3 +48,8 @@ test('stackScore weights tiers and skips missing ones', () => {
   assert.equal(stackScore([{ weight: 1, phase: null }, { weight: 2, phase: 'running' }]), 2);
   assert.equal(stackScore([]), null);
 });
+
+test('sharp bounce off a fresh low in a downtrend → bottoming, not dropping', () => {
+  const r = classifyPhase(bars(260, (i) => (i < 252 ? 100 * 0.995 ** i : 100 * 0.995 ** 252 * (1 + 0.035 * (i - 252)))))!;
+  assert.equal(r.phase, 'bottoming');
+});
