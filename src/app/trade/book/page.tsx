@@ -109,6 +109,18 @@ function Book() {
           <button className="rounded-full bg-parchment text-ink px-5 py-2 text-sm">View</button>
         </form>
 
+        <details className="mb-6 rounded-2xl border border-[rgb(var(--t-bd))] px-4 py-3 text-sm text-parchment/70">
+          <summary className="cursor-pointer text-parchment/90">How to connect and trade</summary>
+          <ol className="list-decimal pl-5 mt-3 space-y-1.5">
+            <li>Use a desktop browser with MetaMask (or another browser wallet) holding the wallet you use on Hyperliquid. Use a low-value test wallet first.</li>
+            <li>Make sure the wallet has USDC deposited on Hyperliquid (hyperliquid.xyz → Deposit). HIP-3 markets may need collateral in that market's dex.</li>
+            <li>Click <b>Connect wallet to trade</b> and approve the connection. Your book loads automatically.</li>
+            <li>Click <b>Enable trading</b> and sign once. This approves a trade-only key that can place orders but can never withdraw. It is stored in this browser only; clearing site data removes it.</li>
+            <li>Tap <b>+</b> on Long or Short, pick a market (e.g. BTC or xyz:TSLA), enter a USD size and leverage, then Review and Confirm. Tap any position tile to close it.</li>
+            <li>Start tiny (about $10). Orders are IOC limits with a 3% slippage cap; if nothing fills you will see a message and nothing is left resting.</li>
+          </ol>
+        </details>
+
         {err && <p className="text-bear text-sm mb-4">{err}</p>}
         {!acct && !err && <p className="text-parchment/50 text-sm">Enter a wallet address to see its book. Read-only, nothing is signed.</p>}
 
