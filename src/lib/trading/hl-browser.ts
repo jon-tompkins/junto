@@ -28,7 +28,7 @@ export interface Market {
 }
 
 export interface Pos { coin: string; side: 'long' | 'short'; notional: number; lev: number; pnl: number; roe: number; entry: number; szi: number; spot?: boolean }
-export interface Acct { equity: number; margin: number; positions: Pos[]; perpEquity: number; spotUsdc: number; free: number; pnl: Record<string, number> }
+export interface Acct { equity: number; margin: number; positions: Pos[]; perpEquity: number; spotUsdc: number; free: number; unified: boolean; pnl: Record<string, number> }
 
 let marketCache: { at: number; list: Market[] } | null = null;
 
@@ -105,7 +105,14 @@ export async function loadAccount(addr: string): Promise<Acct> {
     const pf: [string, any][] = await info({ type: 'portfolio', user: addr });
     for (const [k, v] of pf) { const h = v?.pnlHistory; if (h?.length) pnl[k] = Number(h[h.length - 1][1]); }
   } catch {}
-  return { equity: equity + spotUsdc, margin, positions, perpEquity: equity, spotUsdc, free: Math.max(0, equity + spotUsdc - margin - spotHold), pnl };
+  // Unified / portfolio-margin accounts: spot USDC is the single collateral pool and the per-dex
+  // perp "account value" is just a slice of it (shown as `hold` on the spot balance). Don't add them.
+  let unified = false;
+  try { const ab = await info({ type: 'userAbstraction', user: addr }); unified = ab === 'unifiedAccount' || ab === 'portfolioMargin'; } catch {}
+  const upnl = positions.filter((p) => !p.spot).reduce((a, p) => a + p.pnl, 0);
+  const equityTotal = unified ? spotUsdc + upnl : equity + spotUsdc;
+  const free = Math.max(0, unified ? spotUsdc - spotHold : equity + spotUsdc - margin - spotHold);
+  return { equity: equityTotal, margin, positions, perpEquity: equity, spotUsdc, free, unified, pnl };
 }
 
 // ---- agent wallet -------------------------------------------------------
