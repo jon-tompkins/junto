@@ -31,9 +31,9 @@ function TreeTile({ p, r, onClick }: { p: Pos; r: { x: number; y: number; w: num
       className={`absolute p-[3px] ${p.spot ? '' : 'cursor-pointer'} group`}
     >
       <div className={`h-full w-full overflow-hidden rounded-[10px] border bg-surface transition ${up ? 'border-bull/30' : 'border-bear/30'} ${p.spot ? '' : 'group-hover:border-brass'} ${lvl >= 2 ? 'p-2.5' : 'p-1'}`}>
-        <div className="flex items-baseline justify-between gap-1">
-          <span className={`font-[var(--font-oswald)] leading-tight truncate ${lvl === 3 ? 'text-2xl' : lvl === 2 ? 'text-lg' : 'text-[11px]'}`}>{p.coin}</span>
-          {lvl >= 2 && <span className="text-xs text-parchment/50 shrink-0"><span title={p.spot ? 'Spot' : 'Perp'} className="mr-1 rounded border border-[rgb(var(--t-bd))] px-1 text-[10px] uppercase">{p.spot ? 's' : 'p'}</span>{p.spot ? '' : `${p.lev.toFixed(p.lev % 1 ? 1 : 0)}x`}</span>}
+        <div className="flex items-baseline justify-between gap-1 min-w-0">
+          <span className={`min-w-0 font-[var(--font-oswald)] leading-tight truncate ${lvl === 3 ? 'text-2xl' : lvl === 2 ? 'text-lg' : 'text-[11px]'}`}>{p.coin}</span>
+          {lvl >= 2 && r.w >= 30 && <span className="text-xs text-parchment/50 shrink-0"><span title={p.spot ? 'Spot' : 'Perp'} className="mr-1 rounded border border-[rgb(var(--t-bd))] px-1 text-[10px] uppercase">{p.spot ? 's' : 'p'}</span>{p.spot ? '' : `${p.lev.toFixed(p.lev % 1 ? 1 : 0)}x`}</span>}
         </div>
         {lvl >= 2 && <p className={`${lvl === 3 ? 'text-3xl' : 'text-xl'} font-[var(--font-oswald)] mt-0.5`}>{usd(p.notional)}</p>}
         {lvl >= 1 && <p className={`text-[11px] mt-0.5 ${up ? 'text-bull' : 'text-bear'}`}>{up ? '+' : '−'}{usd(Math.abs(p.pnl))}{lvl >= 2 ? ` · ${p.roe >= 0 ? '+' : ''}${p.roe.toFixed(1)}%` : ''}</p>}
@@ -133,7 +133,7 @@ function Book() {
           <summary className="cursor-pointer text-parchment/90">How to connect and trade</summary>
           <ol className="list-decimal pl-5 mt-3 space-y-1.5">
             <li>Use a desktop browser with MetaMask (or another browser wallet) holding the wallet you use on Hyperliquid. Use a low-value test wallet first.</li>
-            <li>Make sure the wallet has USDC deposited on Hyperliquid (hyperliquid.xyz → Deposit). HIP-3 markets may need collateral in that market's dex.</li>
+            <li>Make sure the wallet has USDC deposited on Hyperliquid (hyperliquid.xyz → Deposit). HIP-3 markets may need collateral in that market&apos;s dex.</li>
             <li>Click <b>Connect wallet to trade</b> and approve the connection. Your book loads automatically.</li>
             <li>Click <b>Enable trading</b> and sign once. This approves a trade-only key that can place orders but can never withdraw. It is stored in this browser only; clearing site data removes it.</li>
             <li>Tap <b>+</b> on Long or Short, pick a market (e.g. BTC or xyz:TSLA), enter the margin you want to use, slide leverage to set the position size, then Review and Confirm. Tap any position tile to close it.</li>
