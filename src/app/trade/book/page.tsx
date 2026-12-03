@@ -140,6 +140,32 @@ function Book() {
                 <span className="text-parchment/40 text-xs self-center">perp P&amp;L incl. realized</span>
               </div>
             </div>
+            {(() => {
+              const gl = t.gross ? (t.L / t.gross) * 100 : 50;
+              const lev = acct.equity ? t.gross / acct.equity : 0, netLev = acct.equity ? t.net / acct.equity : 0;
+              const scale = Math.max(3, Math.ceil(lev));
+              const tone = lev < 1 ? 'bg-bull' : lev < 2 ? 'bg-brass' : 'bg-bear';
+              const bias = Math.abs(netLev) < 0.1 ? 'Roughly hedged' : netLev > 0 ? `Net long ${netLev.toFixed(2)}x` : `Net short ${Math.abs(netLev).toFixed(2)}x`;
+              return (
+                <div className="rounded-[22px] border border-[rgb(var(--t-bd))] bg-surface p-5 mb-6 grid sm:grid-cols-2 gap-6">
+                  <div>
+                    <div className="flex justify-between text-xs uppercase tracking-wider text-parchment/50 mb-2"><span>Long {gl.toFixed(0)}%</span><span>{(100 - gl).toFixed(0)}% Short</span></div>
+                    <div className="flex h-3 rounded-full overflow-hidden bg-parchment/10">
+                      <div className="bg-bull" style={{ width: `${gl}%` }} /><div className="bg-bear flex-1" />
+                    </div>
+                    <p className="text-sm mt-2">{bias} <span className="text-parchment/50">· {usd(t.L)} long vs {usd(t.S)} short</span></p>
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-xs uppercase tracking-wider text-parchment/50 mb-2"><span>Portfolio leverage</span><span className="text-parchment text-sm normal-case">{lev.toFixed(2)}x gross</span></div>
+                    <div className="relative h-3 rounded-full bg-parchment/10">
+                      <div className={`h-full rounded-full ${tone}`} style={{ width: `${Math.min(100, (lev / scale) * 100)}%` }} />
+                      {Array.from({ length: scale - 1 }, (_, i) => <div key={i} className="absolute top-0 h-full w-px bg-parchment/30" style={{ left: `${((i + 1) / scale) * 100}%` }} />)}
+                    </div>
+                    <div className="flex justify-between text-[10px] text-parchment/40 mt-1"><span>0x</span>{Array.from({ length: scale - 1 }, (_, i) => <span key={i}>{i + 1}x</span>)}<span>{scale}x</span></div>
+                  </div>
+                </div>
+              );
+            })()}
             <div className="grid md:grid-cols-2 gap-5">
               <Side title="Long" total={t.L} side="long" positions={t.longs} onAdd={openAdd} onTile={openClose} />
               <Side title="Short" total={t.S} side="short" positions={t.shorts} onAdd={openAdd} onTile={openClose} />
