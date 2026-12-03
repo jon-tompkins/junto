@@ -382,7 +382,7 @@ export default function SourceProfilePage() {
   const perf = { ...perfRaw, avgReturn: perfRaw.scored > 0 ? perfRaw.sumReturn / perfRaw.scored : 0 };
 
   return (
-    <main className="min-h-screen bg-ink text-parchment">
+    <main className="skin-folio min-h-screen bg-ink text-parchment">
       <TopNav />
 
       <div className="container mx-auto px-4 py-8 max-w-5xl">
@@ -396,16 +396,16 @@ export default function SourceProfilePage() {
             <img
               src={profile.source.avatar_url}
               alt={displayHandle}
-              className="w-16 h-16 rounded bg-raised object-cover shrink-0"
+              className="w-20 h-20 rounded-full bg-raised object-cover shrink-0"
             />
           ) : (
-            <div className="w-16 h-16 rounded bg-raised flex items-center justify-center text-parchment/80 text-xl font-bold shrink-0">
+            <div className="w-20 h-20 rounded-full bg-raised flex items-center justify-center text-parchment/80 text-3xl font-[var(--font-oswald)] shrink-0">
               {displayHandle[0]?.toUpperCase()}
             </div>
           )}
           <div className="min-w-0">
             <div className="flex items-center gap-2.5 mb-1">
-              <h1 className="text-2xl font-bold font-[var(--font-oswald)] uppercase tracking-wide">
+              <h1 className="text-3xl sm:text-4xl font-[var(--font-oswald)]">
                 {profile.source.display_name || `@${displayHandle}`}
               </h1>
               {trackRecord?.is_smart_money && trackRecord.smart ? (
@@ -456,7 +456,7 @@ export default function SourceProfilePage() {
 
         {/* Inferred-positions disclaimer — one line on top so cold visitors
             from X see the track record first; full wording one tap away. */}
-        <details className="group bg-[rgb(var(--t-warn) / 0.10)] border border-[rgb(var(--t-warn) / 0.40)] rounded px-4 py-2.5 mb-6 text-sm">
+        <details className="group bg-[rgb(var(--t-warn) / 0.10)] border border-[rgb(var(--t-warn) / 0.40)] rounded-2xl px-4 py-2.5 mb-6 text-sm">
           <summary className="cursor-pointer list-none flex items-center gap-2 text-parchment/80 [&::-webkit-details-marker]:hidden">
             <span className="text-[rgb(var(--t-warn))] leading-none">⚠</span>
             <span>
@@ -477,31 +477,31 @@ export default function SourceProfilePage() {
             history we're only now starting to accumulate. */}
         {(perf.scored > 0 || (hitRate?.total ?? 0) > 0) && (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
-            <div className="bg-surface border border-[rgb(var(--t-brass) / 0.28)] rounded p-4">
+            <div className="bg-surface border border-[rgb(var(--t-bd))] rounded-[18px] p-4">
               <p className="text-[10px] uppercase tracking-wider text-parchment/60 mb-1 font-[var(--font-oswald)]">Calls Working</p>
-              <p className="text-xl font-bold text-parchment">
+              <p className="text-3xl font-[var(--font-oswald)] text-parchment">
                 {perf.scored > 0 ? `${Math.round((perf.working / perf.scored) * 100)}%` : '—'}
                 {perf.scored > 0 && <span className="text-xs font-normal text-parchment/60 ml-1.5">{perf.working}/{perf.scored}</span>}
               </p>
               <p className="text-[10px] text-parchment/45 mt-0.5">open calls now</p>
             </div>
-            <div className="bg-surface border border-[rgb(var(--t-brass) / 0.28)] rounded p-4">
+            <div className="bg-surface border border-[rgb(var(--t-bd))] rounded-[18px] p-4">
               <p className="text-[10px] uppercase tracking-wider text-parchment/60 mb-1 font-[var(--font-oswald)]">Avg Return</p>
-              <p className={`text-xl font-bold ${perf.avgReturn >= 0 ? 'text-bull' : 'text-bear'}`}>
+              <p className={`text-3xl font-[var(--font-oswald)] ${perf.avgReturn >= 0 ? 'text-bull' : 'text-bear'}`}>
                 {perf.scored > 0 ? `${perf.avgReturn >= 0 ? '+' : ''}${perf.avgReturn.toFixed(1)}%` : '—'}
               </p>
               <p className="text-[10px] text-parchment/45 mt-0.5">open calls now</p>
             </div>
-            <div className="bg-surface border border-[rgb(var(--t-brass) / 0.28)] rounded p-4">
+            <div className="bg-surface border border-[rgb(var(--t-bd))] rounded-[18px] p-4">
               <p className="text-[10px] uppercase tracking-wider text-parchment/60 mb-1 font-[var(--font-oswald)]">Targets Hit</p>
-              <p className="text-xl font-bold text-parchment">
+              <p className="text-3xl font-[var(--font-oswald)] text-parchment">
                 {perf.targets > 0 ? `${perf.targetsHit}/${perf.targets}` : '—'}
               </p>
               <p className="text-[10px] text-parchment/45 mt-0.5">open calls now</p>
             </div>
-            <div className="bg-surface border border-[rgb(var(--t-brass) / 0.28)] rounded p-4">
+            <div className="bg-surface border border-[rgb(var(--t-bd))] rounded-[18px] p-4">
               <p className="text-[10px] uppercase tracking-wider text-brass/70 mb-1 font-[var(--font-oswald)]">Hit Rate</p>
-              <p className="text-xl font-bold text-parchment">
+              <p className="text-3xl font-[var(--font-oswald)] text-parchment">
                 {hitRate && hitRate.scored > 0 ? (
                   <>
                     {Math.round((hitRate.wins / hitRate.scored) * 100)}%
@@ -521,17 +521,17 @@ export default function SourceProfilePage() {
           </div>
         )}
 
-        {/* Signup CTA sits right under the track-record stats: on mobile the summary below is
-            ~2 screens tall, which pushed the CTA out of sight for cold search/X visitors. */}
-        <SignupCTA context="analyst" subject={displayHandle} />
-
         {/* Summary */}
         {profile.summary && (
-          <div className="bg-surface border border-[rgb(var(--t-brass) / 0.28)] rounded p-5 mb-8">
+          <div className="bg-surface border border-[rgb(var(--t-bd))] rounded-[22px] p-6 mb-8">
             <h2 className="text-xs font-semibold text-parchment/60 uppercase tracking-wider mb-2 font-[var(--font-oswald)]">Source Summary</h2>
             <p className="text-parchment/80 leading-relaxed">{profile.summary}</p>
           </div>
         )}
+
+        {/* Signup CTA sits right under the track-record stats: on mobile the summary below is
+            ~2 screens tall, which pushed the CTA out of sight for cold search/X visitors. */}
+        <SignupCTA context="analyst" subject={displayHandle} />
 
         {/* Ask about this source */}
         <div className="mb-8">
@@ -766,7 +766,7 @@ export default function SourceProfilePage() {
                 <Link
                   key={j.id}
                   href={`/junto/${j.id}`}
-                  className="block bg-surface border border-[rgb(var(--t-brass) / 0.18)] rounded p-4 hover:border-[rgb(var(--t-brass) / 0.4)] transition"
+                  className="block bg-surface border border-[rgb(var(--t-bd))] rounded-[18px] p-4 hover:border-[rgb(var(--t-brass) / 0.4)] transition"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -798,7 +798,7 @@ export default function SourceProfilePage() {
                 <Link
                   key={d.id}
                   href={`/newsletter/${d.id}`}
-                  className="block bg-surface border border-[rgb(var(--t-brass) / 0.18)] rounded p-4 hover:border-[rgb(var(--t-brass) / 0.4)] transition"
+                  className="block bg-surface border border-[rgb(var(--t-bd))] rounded-[18px] p-4 hover:border-[rgb(var(--t-brass) / 0.4)] transition"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -831,7 +831,7 @@ export default function SourceProfilePage() {
                 <Link
                   key={d.id}
                   href={`/newsletter/${d.id}`}
-                  className="block bg-surface border border-[rgb(var(--t-brass) / 0.18)] rounded p-4 hover:border-[rgb(var(--t-brass) / 0.4)] transition"
+                  className="block bg-surface border border-[rgb(var(--t-bd))] rounded-[18px] p-4 hover:border-[rgb(var(--t-brass) / 0.4)] transition"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
