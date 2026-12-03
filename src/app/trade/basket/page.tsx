@@ -12,7 +12,7 @@ import { loadAccount, loadMarkets, connectWallet, getAgentKey, placeOrder, descr
 // while this tab is open and the opt-in toggle is on.
 
 interface Leg { coin: string; weight: number }
-interface Basket { id: string; name: string; side: 'long' | 'short'; usd: number; lev: number; threshold: number; legs: Leg[]; auto?: boolean }
+interface Basket { id: string; name: string; side: 'long' | 'short'; usd: number; /* usd = margin; position = usd x lev */ lev: number; threshold: number; legs: Leg[]; auto?: boolean }
 
 const KEY = 'byob_baskets';
 const usd = (n: number) => `$${Math.round(n).toLocaleString()}`;
@@ -55,7 +55,7 @@ export default function BasketPage() {
   // orders to bring the basket to target. base = current value if held, else configured size
   function buildOrders(b: Basket): OrderIntent[] {
     const { rows, total } = status(b);
-    const base = total > 0 ? total : b.usd;
+    const base = total > 0 ? total : b.usd * b.lev;
     const out: OrderIntent[] = [];
     for (const r of rows) {
       const m = byName.get(r.coin.toLowerCase());
@@ -86,6 +86,7 @@ export default function BasketPage() {
   }, [acct]);
 
   const newDraft = (): Basket => ({ id: String(Date.now()), name: 'My basket', side: 'long', usd: 200, lev: 2, threshold: 20, legs: [{ coin: 'BTC', weight: 50 }, { coin: 'ETH', weight: 50 }] });
+  const maxLevDraft = draft ? Math.max(1, Math.min(50, ...draft.legs.map((l) => byName.get(l.coin.toLowerCase())?.maxLeverage ?? 50))) : 1;
   const dLegsOk = draft && draft.legs.length > 0 && draft.legs.every((l) => byName.has(l.coin.toLowerCase()) && l.weight > 0);
 
   return (
@@ -111,8 +112,8 @@ export default function BasketPage() {
               <select value={draft.side} onChange={(e) => setDraft({ ...draft, side: e.target.value as any })} className="rounded-full border border-[rgb(var(--t-bd))] bg-surface px-4 py-2"><option value="long">Long basket</option><option value="short">Short basket</option></select>
             </div>
             <div className="flex flex-wrap gap-3 items-center">
-              <label>Size $<input type="number" value={draft.usd} onChange={(e) => setDraft({ ...draft, usd: +e.target.value })} className="ml-1 w-24 rounded-full border border-[rgb(var(--t-bd))] bg-surface px-3 py-1.5" /></label>
-              <label>Leverage<input type="number" value={draft.lev} onChange={(e) => setDraft({ ...draft, lev: +e.target.value })} className="ml-1 w-16 rounded-full border border-[rgb(var(--t-bd))] bg-surface px-3 py-1.5" />x</label>
+              <label>Margin $<input type="number" value={draft.usd} onChange={(e) => setDraft({ ...draft, usd: +e.target.value })} className="ml-1 w-24 rounded-full border border-[rgb(var(--t-bd))] bg-surface px-3 py-1.5" /></label>
+              <label className="flex items-center gap-2">Leverage <input type="range" min={1} max={maxLevDraft} step={1} value={Math.min(draft.lev, maxLevDraft)} onChange={(e) => setDraft({ ...draft, lev: +e.target.value })} /><b>{Math.min(draft.lev, maxLevDraft)}x</b><span className="text-parchment/50">= {usd(draft.usd * Math.min(draft.lev, maxLevDraft))} position</span></label>
               <label>Rebalance at drift<input type="number" value={draft.threshold} onChange={(e) => setDraft({ ...draft, threshold: +e.target.value })} className="ml-1 w-16 rounded-full border border-[rgb(var(--t-bd))] bg-surface px-3 py-1.5" />%</label>
             </div>
             <datalist id="byob-markets">{markets.map((m) => <option key={m.name} value={m.name} />)}</datalist>
@@ -140,7 +141,7 @@ export default function BasketPage() {
             <div key={b.id} className="rounded-[18px] border border-[rgb(var(--t-bd))] p-5 mb-4">
               <div className="flex flex-wrap items-baseline gap-3">
                 <h2 className="text-2xl">{b.name}</h2>
-                <span className="text-parchment/60 text-sm">{b.side} · {usd(b.usd)} · {b.lev}x · rebalance at {b.threshold}% drift</span>
+                <span className="text-parchment/60 text-sm">{b.side} · {usd(b.usd)} margin × {b.lev}x = {usd(b.usd * b.lev)} · rebalance at {b.threshold}% drift</span>
                 <span className="ml-auto text-sm">{s.total ? <span className={over ? 'text-bear' : 'text-bull'}>{over ? 'Needs rebalance' : 'In balance'} (max drift {(s.maxDrift * 100).toFixed(0)}%)</span> : <span className="text-parchment/50">Not yet opened</span>}</span>
               </div>
               <div className="mt-3 space-y-2">
