@@ -6,6 +6,8 @@ import { TopNav } from '@/components/top-nav';
 import { SignupCTA } from '@/components/signup-cta';
 import { getPublicRunsByTicker } from '@/lib/db/newsletter-runs';
 import { getTickerStances } from '@/lib/db/source-analyst-profiles';
+import { HeadwindsCard } from '@/components/technicals/headwinds-card';
+import { getTechnicals } from '@/lib/technicals/read';
 
 const BASE = 'https://www.myjunto.xyz';
 
@@ -58,9 +60,9 @@ export default async function TickerCoveragePage({
 }) {
   const { ticker } = await params;
   const t = decodeURIComponent(ticker).toUpperCase();
-  const [runs, stances] = await Promise.all([getPublicRunsByTicker(t, 60), loadStances(t)]);
-  // A ticker with tracked analyst positions is worth a page even before any dispatch has covered it.
-  if (runs.length === 0 && stances.length === 0) notFound();
+  const [runs, stances, tech] = await Promise.all([getPublicRunsByTicker(t, 60), loadStances(t), getTechnicals([t])]);
+  // A ticker with tracked analyst positions (or a daily trend read) is worth a page even before any dispatch has covered it.
+  if (runs.length === 0 && stances.length === 0 && !tech.has(t)) notFound();
 
   const counts: Record<string, number> = {};
   for (const s of stances) counts[s.stance] = (counts[s.stance] ?? 0) + 1;
@@ -95,6 +97,8 @@ export default async function TickerCoveragePage({
             ? `${runs.length} public MyJunto dispatch${runs.length === 1 ? '' : 'es'} mentioning $${t}, newest first.`
             : `No dispatch has covered $${t} yet. Here is what the analysts we track are saying.`}
         </p>
+
+        <HeadwindsCard ticker={t} />
 
         {stances.length > 0 && (
           <section className="mb-8 rounded-lg border border-[rgb(var(--t-brass)/0.18)] bg-surface p-4">
