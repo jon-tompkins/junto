@@ -135,7 +135,7 @@ export default function ProfilePage() {
                 <thead>
                   <tr className="bg-surface border-b border-[rgb(var(--t-brass) / 0.28)]">
                     <th className="px-4 py-2.5 text-left text-xs font-semibold text-parchment/60 uppercase tracking-wide font-[var(--font-oswald)]">Name</th>
-                    <th className="px-4 py-2.5 text-left text-xs font-semibold text-parchment/60 uppercase tracking-wide font-[var(--font-oswald)]">Description</th>
+                    <th className="hidden md:table-cell px-4 py-2.5 text-left text-xs font-semibold text-parchment/60 uppercase tracking-wide font-[var(--font-oswald)]">Description</th>
                     <th className="px-4 py-2.5 text-right text-xs font-semibold text-parchment/60 uppercase tracking-wide font-[var(--font-oswald)]">Subs</th>
                     <th className="px-4 py-2.5"></th>
                   </tr>
@@ -143,7 +143,7 @@ export default function ProfilePage() {
                 <tbody>
                   {created.map((nl) => (
                     <tr key={nl.id} className="border-b border-[rgb(var(--t-brass) / 0.18)] hover:bg-surface last:border-b-0">
-                      <td className="px-4 py-3 whitespace-nowrap">
+                      <td className="px-4 py-3 md:whitespace-nowrap">
                         <Link href={`/newsletter/${nl.id}`} className="text-sm font-medium hover:text-brass">
                           {nl.name}
                         </Link>
@@ -151,7 +151,7 @@ export default function ProfilePage() {
                           <span className="ml-2 text-xs px-1.5 py-0.5 rounded-sm bg-raised text-parchment/60">Private</span>
                         )}
                       </td>
-                      <td className="px-4 py-3 max-w-sm">
+                      <td className="hidden md:table-cell px-4 py-3 max-w-sm">
                         <p className="text-xs text-parchment/55 line-clamp-1">{nl.description || '—'}</p>
                       </td>
                       <td className="px-4 py-3 text-right text-xs text-parchment/55 font-mono">

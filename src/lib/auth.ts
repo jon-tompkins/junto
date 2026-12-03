@@ -19,6 +19,8 @@ export const authOptions: NextAuthOptions = {
   ],
   callbacks: {
     async jwt({ token, account, profile }) {
+      // Never keep the provider's OAuth token: nothing uses it, and /api/auth/session is readable by page JS.
+      delete token.accessToken;
       if (account && profile) {
         if (account.provider === 'twitter') {
           const twitterProfile = profile as { data?: { id: string; username: string } };
@@ -30,7 +32,6 @@ export const authOptions: NextAuthOptions = {
           token.email = googleProfile.email;
         }
         token.provider = account.provider;
-        token.accessToken = account.access_token;
       }
       return token;
     },
@@ -39,7 +40,6 @@ export const authOptions: NextAuthOptions = {
       (session.user as any).twitterHandle = token.twitterHandle as string;
       (session.user as any).googleId = token.googleId as string;
       (session.user as any).provider = token.provider as string;
-      (session as any).accessToken = token.accessToken as string;
       return session;
     },
     async signIn({ account, profile }) {

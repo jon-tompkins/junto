@@ -9,7 +9,6 @@ declare module "next-auth" {
       twitterId?: string;
       twitterHandle?: string;
     };
-    accessToken?: string;
   }
 }
 
