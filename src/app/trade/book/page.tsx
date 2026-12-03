@@ -222,7 +222,7 @@ function Book() {
                     if (!armed) { setArmed(true); setMsg(''); return; }
                     if (!intent) return;
                     setBusy(true);
-                    try { setMsg(await placeOrder(addr, intent)); setArmed(false); refresh(); } catch (e: any) { setMsg(`Failed: ${e.message}`); }
+                    try { setMsg(await placeOrder(addr, intent)); setArmed(false); setTicket(null); setSize(''); refresh(); setTimeout(refresh, 2500); } catch (e: any) { setMsg(`Failed: ${e.message}`); }
                     setBusy(false);
                   }}
                   className={`w-full rounded-full py-2 text-sm ${ok && canTrade && !busy ? 'bg-parchment text-ink' : 'bg-parchment/20 text-parchment/50 cursor-not-allowed'}`}
