@@ -60,6 +60,7 @@ export const REGISTRY: Record<string, PageMeta> = {
   '/history': { group: 'Signal: build & manage', title: 'History', purpose: 'Your past dispatch runs.', access: 'login' },
 
   '/trade': { group: 'Trade', title: 'Trade hub', purpose: 'Overview of the Trade product.', access: 'public' },
+  '/trade/basket': { group: 'Trade', title: 'Baskets (BYOB)', purpose: 'Build weighted Hyperliquid baskets and rebalance at a drift threshold.', access: 'public' },
   '/trade/book': { group: 'Trade', title: 'The Book', purpose: 'Hyperliquid portfolio (long/short/net/gross) with order entry.', access: 'public' },
   '/trade/top-traders': { group: 'Trade', title: 'HL Top 10', purpose: 'Live Hyperliquid roster the mandate copies.', access: 'public' },
   '/trades': { group: 'Trade', title: 'Best trades', purpose: 'Filterable browser of source positions.', access: 'public' },

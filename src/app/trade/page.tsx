@@ -25,6 +25,7 @@ export default function TradeHome() {
   const cards: Card[] = [
     { href: '/leaderboard', title: 'Discover Traders', blurb: 'Ranked by real, tracked track record — hit rate and returns, not follower count.' },
     { href: '/trade/book', title: 'The Book', blurb: 'Your Hyperliquid portfolio at a glance: long, short, net and gross.' },
+    { href: '/trade/basket', title: 'Baskets', blurb: 'Build your own basket, e.g. 50/50 BTC/ETH, and rebalance at a drift threshold.' },
     { href: '/trade/top-traders', title: 'Hyperliquid Top 10', blurb: "What HL's best-performing traders hold right now — consensus by coin and each trader's 30-day curve." },
     { href: '/trades', title: 'Best Trades', blurb: 'Every tracked position across sources, filterable by ticker, stance, and outcome.' },
     { href: '/positions', title: 'Live Positions', blurb: 'What the desk holds right now, aggregated across the traders you follow.' },

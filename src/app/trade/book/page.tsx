@@ -90,7 +90,7 @@ function Book() {
       <div className="container mx-auto px-4 py-8 max-w-4xl">
         <Link href="/trade" className="text-parchment/60 hover:text-parchment/80 text-sm">← Trade</Link>
         <h1 className="text-4xl mt-2 mb-1">The Book</h1>
-        <p className="text-parchment/60 text-sm mb-5">Your Hyperliquid portfolio at a glance. Long, short, net and gross.</p>
+        <p className="text-parchment/60 text-sm mb-5">Your Hyperliquid portfolio at a glance. Long, short, net and gross. <Link href="/trade/basket" className="underline">Baskets →</Link></p>
 
         <div className="flex flex-wrap items-center gap-2 mb-3 text-sm">
           {!wallet ? (

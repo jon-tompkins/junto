@@ -883,11 +883,12 @@
   {
    "route": "/trade",
    "file": "src/app/trade/page.tsx",
-   "loc": 71,
+   "loc": 72,
    "linksTo": [
     "/explore",
     "/leaderboard",
     "/positions",
+    "/trade/basket",
     "/trade/book",
     "/trade/top-traders",
     "/trades",
@@ -901,15 +902,28 @@
    ]
   },
   {
+   "route": "/trade/basket",
+   "file": "src/app/trade/basket/page.tsx",
+   "loc": 175,
+   "linksTo": [
+    "/trade/book"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/trade"
+   ]
+  },
+  {
    "route": "/trade/book",
    "file": "src/app/trade/book/page.tsx",
-   "loc": 188,
+   "loc": 200,
    "linksTo": [
     "/trade"
    ],
    "redirectsTo": null,
    "from": [
-    "/trade"
+    "/trade",
+    "/trade/basket"
    ]
   },
   {
