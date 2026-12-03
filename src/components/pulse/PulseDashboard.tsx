@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { PageChatWidget, askPageChat } from '@/components/page-chat-widget';
 
 interface Mix { ticker: string; asset_class: string | null; sources: number; bullish: number; bearish: number; neutral: number; avg_conviction?: number | null }
 interface NewCall { handle: string; display_name: string | null; ticker: string; stance: string; conviction: number | null; note: string; since: string }
@@ -122,6 +123,12 @@ function Heatmap({ rows }: { rows: Mix[] }) {
                 {net >= 0 ? '+' : ''}{Math.round(net * 100)}<span className="text-white/65"> net</span>
               </div>
               <div className="text-[10px] text-white/70 tabular-nums">{r.sources} accts</div>
+              <button
+                type="button"
+                aria-label={`Ask about ${r.ticker}`}
+                onClick={(e) => { e.preventDefault(); e.stopPropagation(); askPageChat({ ticker: r.ticker, question: `Why is $${r.ticker} showing this sentiment right now?` }); }}
+                className="absolute top-1.5 right-1.5 hidden group-hover:flex h-5 w-5 items-center justify-center rounded-full bg-black/35 text-[11px] text-white"
+              >✦</button>
             </div>
           </Link>
         );
@@ -456,6 +463,12 @@ export function PulseDashboard({ compactHeader = false, variant = 'full' }: { co
           </div>
         )}
       </div>
+      <PageChatWidget
+        page="pulse"
+        context={{ days, asset: asset || undefined }}
+        suggestions={['What is the market mood telling me right now?', 'Which names are the most contested and why?', 'What changed in the fresh calls today?']}
+        title="Ask about Pulse"
+      />
     </div>
   );
 }
