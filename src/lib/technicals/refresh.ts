@@ -26,7 +26,7 @@ async function nasdaqProfile(ticker: string): Promise<{ sector: string | null; i
 }
 
 /** Names worth a daily read: anything a tracked source has talked about in ~4 months. */
-async function nameUniverse(days: number): Promise<string[]> {
+export async function nameUniverse(days: number): Promise<string[]> {
   const supabase = getSupabase();
   const since = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
   const seen = new Set<string>();
