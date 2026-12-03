@@ -18,10 +18,10 @@ const ratio = (n: number, d: number) => (d ? (n / d).toFixed(2) : '0.00') + 'x';
 function Tile({ p, big, onClick }: { p: Pos; big?: boolean; onClick?: (p: Pos) => void }) {
   const up = p.pnl >= 0;
   return (
-    <div onClick={() => onClick?.(p)} className={`${onClick ? 'cursor-pointer hover:border-brass transition ' : ''}rounded-[18px] border border-[rgb(var(--t-bd))] bg-surface ${big ? 'p-5' : 'p-3'}`}>
+    <div onClick={() => !p.spot && onClick?.(p)} className={`${onClick && !p.spot ? 'cursor-pointer hover:border-brass transition ' : ''}rounded-[18px] border border-[rgb(var(--t-bd))] bg-surface ${big ? 'p-5' : 'p-3'}`}>
       <div className="flex items-baseline justify-between gap-2">
         <span className={`font-[var(--font-oswald)] ${big ? 'text-2xl' : 'text-lg'}`}>{p.coin}</span>
-        <span className="text-xs text-parchment/50">{p.lev.toFixed(p.lev % 1 ? 1 : 0)}x</span>
+        <span className="text-xs text-parchment/50"><span title={p.spot ? 'Spot' : 'Perp'} className="mr-1.5 rounded border border-[rgb(var(--t-bd))] px-1 text-[10px] uppercase">{p.spot ? 's' : 'p'}</span>{p.spot ? '' : `${p.lev.toFixed(p.lev % 1 ? 1 : 0)}x`}</span>
       </div>
       <p className={`${big ? 'text-3xl' : 'text-xl'} font-[var(--font-oswald)] mt-1`}>{usd(p.notional)}</p>
       <p className={`text-xs mt-1 ${up ? 'text-bull' : 'text-bear'}`}>{up ? '+' : '−'}{usd(Math.abs(p.pnl))} · {p.roe >= 0 ? '+' : ''}{p.roe.toFixed(1)}%</p>
@@ -40,7 +40,7 @@ function Side({ title, total, side, positions, onAdd, onTile }: { title: string;
       <div className="rounded-[22px] border border-[rgb(var(--t-bd))] p-3 space-y-3 min-h-[200px]">
         {top ? <Tile p={top} big onClick={onTile} /> : <p className="text-sm text-parchment/50 p-3">No {side} positions.</p>}
         {hidden > 0 && <p className="text-xs text-parchment/50 px-1">+{hidden} smaller positions</p>}
-        {rest.length > 0 && <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">{rest.map((p) => <Tile key={p.coin} p={p} onClick={onTile} />)}</div>}
+        {rest.length > 0 && <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">{rest.map((p) => <Tile key={p.coin + (p.spot ? ":s" : ":p")} p={p} onClick={onTile} />)}</div>}
         <button onClick={() => onAdd(side)} className="w-full rounded-[14px] border border-dashed border-[rgb(var(--t-bd))] py-3 text-xl text-parchment/60 hover:text-brass hover:border-brass transition" aria-label={`Add to ${side}`}>+</button>
       </div>
     </section>
@@ -127,7 +127,7 @@ function Book() {
         {acct && (
           <>
             <div className="rounded-[22px] border border-[rgb(var(--t-bd))] bg-surface p-5 mb-6 grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div><p className="text-xs uppercase tracking-wider text-parchment/50">Margin</p><p className="text-3xl font-[var(--font-oswald)]">{usd(acct.equity)}</p></div>
+              <div><p className="text-xs uppercase tracking-wider text-parchment/50">Margin</p><p className="text-3xl font-[var(--font-oswald)]">{usd(acct.equity)}</p><p className="text-xs text-parchment/50 mt-0.5">perp {usd(acct.perpEquity)} + spot USDC {usd(acct.spotUsdc)}</p></div>
               <div><p className="text-xs uppercase tracking-wider text-parchment/50">Net</p><p className="text-3xl font-[var(--font-oswald)]">{usd(t.net)} <span className="text-sm text-parchment/50">({ratio(t.net, acct.equity)})</span></p></div>
               <div><p className="text-xs uppercase tracking-wider text-parchment/50">Gross</p><p className="text-3xl font-[var(--font-oswald)]">{usd(t.gross)} <span className="text-sm text-parchment/50">({ratio(t.gross, acct.equity)})</span></p></div>
             </div>

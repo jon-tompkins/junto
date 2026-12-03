@@ -26,8 +26,8 @@ export interface Market {
   mid: number;
 }
 
-export interface Pos { coin: string; side: 'long' | 'short'; notional: number; lev: number; pnl: number; roe: number; entry: number; szi: number }
-export interface Acct { equity: number; margin: number; positions: Pos[] }
+export interface Pos { coin: string; side: 'long' | 'short'; notional: number; lev: number; pnl: number; roe: number; entry: number; szi: number; spot?: boolean }
+export interface Acct { equity: number; margin: number; positions: Pos[]; perpEquity: number; spotUsdc: number }
 
 let marketCache: { at: number; list: Market[] } | null = null;
 
@@ -76,7 +76,25 @@ export async function loadAccount(addr: string): Promise<Acct> {
       });
     }
   }
-  return { equity, margin, positions };
+  // Spot: USDC counts as margin (perp + spot USDC both back trades); other tokens show as long positions.
+  let spotUsdc = 0;
+  try {
+    const [sp, meta] = await Promise.all([info({ type: 'spotClearinghouseState', user: addr }), info({ type: 'spotMetaAndAssetCtxs' })]);
+    const toks: any[] = meta[0].tokens, uni: any[] = meta[0].universe, ctxs: any[] = meta[1];
+    const px = new Map<number, number>();
+    uni.forEach((u, i) => { if (u.tokens[1] === 0) px.set(u.tokens[0], Number(ctxs[i]?.markPx ?? ctxs[i]?.midPx ?? 0)); });
+    for (const b of sp.balances ?? []) {
+      const total = Number(b.total); if (!total) continue;
+      if (b.coin === 'USDC') { spotUsdc += total; continue; }
+      const stable = /^USD/.test(b.coin);
+      const mark = stable ? 1 : px.get(b.token) ?? 0;
+      const value = total * mark, cost = Number(b.entryNtl);
+      if (value < 1) continue;
+      const name = toks[b.token]?.name ?? b.coin;
+      positions.push({ coin: name, side: 'long', notional: value, lev: 0, pnl: cost ? value - cost : 0, roe: cost ? ((value - cost) / cost) * 100 : 0, entry: total ? cost / total : 0, szi: total, spot: true });
+    }
+  } catch {}
+  return { equity: equity + spotUsdc, margin, positions, perpEquity: equity, spotUsdc };
 }
 
 // ---- agent wallet -------------------------------------------------------

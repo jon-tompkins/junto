@@ -40,7 +40,7 @@ export default function BasketPage() {
   // per-leg status
   function status(b: Basket) {
     const tw = b.legs.reduce((s, l) => s + l.weight, 0) || 1;
-    const cur = b.legs.map((l) => acct?.positions.find((p) => p.coin.toLowerCase() === l.coin.toLowerCase() && p.side === b.side)?.notional ?? 0);
+    const cur = b.legs.map((l) => acct?.positions.find((p) => p.coin.toLowerCase() === l.coin.toLowerCase() && p.side === b.side && !p.spot)?.notional ?? 0);
     const total = cur.reduce((s, x) => s + x, 0);
     const rows = b.legs.map((l, i) => {
       const target = l.weight / tw;
