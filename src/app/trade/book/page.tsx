@@ -116,7 +116,7 @@ function Book() {
             <li>Make sure the wallet has USDC deposited on Hyperliquid (hyperliquid.xyz → Deposit). HIP-3 markets may need collateral in that market's dex.</li>
             <li>Click <b>Connect wallet to trade</b> and approve the connection. Your book loads automatically.</li>
             <li>Click <b>Enable trading</b> and sign once. This approves a trade-only key that can place orders but can never withdraw. It is stored in this browser only; clearing site data removes it.</li>
-            <li>Tap <b>+</b> on Long or Short, pick a market (e.g. BTC or xyz:TSLA), enter a USD size and leverage, then Review and Confirm. Tap any position tile to close it.</li>
+            <li>Tap <b>+</b> on Long or Short, pick a market (e.g. BTC or xyz:TSLA), enter the margin you want to use, slide leverage to set the position size, then Review and Confirm. Tap any position tile to close it.</li>
             <li>Start tiny (about $10). Orders are IOC limits with a 3% slippage cap; if nothing fills you will see a message and nothing is left resting.</li>
           </ol>
         </details>
@@ -142,10 +142,14 @@ function Book() {
           const closing = ticket.mode === 'close';
           const m = markets.find((x) => x.name === (closing ? ticket.pos.coin : coin));
           const isBuy = closing ? ticket.pos.side === 'short' : ticket.side === 'long';
-          const usdN = Number(size);
+          const maxLev = m?.maxLeverage ?? 20;
+          const levN = Math.min(Math.max(Math.round(Number(lev)) || 1, 1), maxLev);
+          const marginN = Number(size);
+          const usdN = marginN * levN; // position size = margin x leverage
+          const dir = isBuy ? 1 : -1;
           const intent = m ? (closing
             ? { market: m, isBuy, sizeCoins: Math.abs(ticket.pos.szi), reduceOnly: true }
-            : { market: m, isBuy, usd: usdN, leverage: Number(lev) || undefined }) : null;
+            : { market: m, isBuy, usd: usdN, leverage: levN }) : null;
           const ok = Boolean(intent && (closing || usdN > 0));
           const sideTxt = closing ? `Close ${ticket.pos.coin} ${ticket.pos.side}` : `Add to ${ticket.side}`;
           return (
@@ -156,16 +160,21 @@ function Book() {
                   <>
                     <input list="hl-markets" value={coin} onChange={(e) => { setCoin(e.target.value); setArmed(false); }} placeholder="Market (BTC, ETH, xyz:TSLA…)" className="w-full rounded-full border border-[rgb(var(--t-bd))] bg-ink px-4 py-2 text-sm mb-2" />
                     <datalist id="hl-markets">{markets.map((x) => <option key={x.name} value={x.name} />)}</datalist>
-                    <div className="flex gap-2 mb-3">
-                      <input value={size} onChange={(e) => { setSize(e.target.value); setArmed(false); }} placeholder="Size in USD" inputMode="decimal" className="flex-1 min-w-0 rounded-full border border-[rgb(var(--t-bd))] bg-ink px-4 py-2 text-sm" />
-                      <input value={lev} onChange={(e) => { setLev(e.target.value); setArmed(false); }} inputMode="numeric" aria-label="Leverage" className="w-16 rounded-full border border-[rgb(var(--t-bd))] bg-ink px-3 py-2 text-sm text-center" />
-                      <span className="self-center text-sm text-parchment/50">x</span>
+                    <input value={size} onChange={(e) => { setSize(e.target.value); setArmed(false); }} placeholder="Margin in USD" inputMode="decimal" className="w-full rounded-full border border-[rgb(var(--t-bd))] bg-ink px-4 py-2 text-sm mb-3" />
+                    <div className="mb-2">
+                      <div className="flex justify-between text-xs text-parchment/60 mb-1"><span>Leverage</span><span className="text-sm text-parchment">{levN}x</span></div>
+                      <input type="range" min={1} max={maxLev} step={1} value={levN} onChange={(e) => { setLev(e.target.value); setArmed(false); }} aria-label="Leverage" className="w-full accent-[rgb(var(--t-brass,200_160_90))]" />
+                      <div className="flex justify-between text-[10px] text-parchment/40"><span>1x</span><span>{maxLev}x</span></div>
                     </div>
                     {coin && !m && <p className="text-xs text-bear mb-2">Unknown market.</p>}
                     {m && usdN > 0 && (
-                      <p className="text-xs text-parchment/60 mb-3">
-                        After: net {usd(t.net + (isBuy ? 1 : -1) * usdN)} · gross {usd(t.gross + usdN)} ({ratio(t.gross + usdN, acct.equity)}){m.onlyIsolated ? ' · isolated margin' : ''}
-                      </p>
+                      <div className="mb-3">
+                        <p className="text-sm">Position size <b>{usd(usdN)}</b> <span className="text-parchment/50">({usd(marginN)} margin × {levN})</span></p>
+                        <p className="text-[11px] text-parchment/50 mt-1 leading-relaxed">
+                          Net {dir > 0 ? '+' : '−'}{usd(usdN)} → {usd(t.net + dir * usdN)} ({ratio(t.net + dir * usdN, acct.equity)})<br />
+                          Gross +{usd(usdN)} → {usd(t.gross + usdN)} ({ratio(t.gross + usdN, acct.equity)}){m.onlyIsolated ? ' · isolated margin' : ''}
+                        </p>
+                      </div>
                     )}
                   </>
                 )}
