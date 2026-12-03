@@ -17,7 +17,7 @@ import { MarketPicker } from '@/components/market-picker';
 
 import { loadAccount, loadMarkets, connectWallet, approveAgent, getAgentKey, placeOrder, describe, type Acct, type Market, type Pos } from '@/lib/trading/hl-browser';
 
-const usd = (n: number) => `$${Math.round(n).toLocaleString()}`;
+const usd = (n: number) => `${n < 0 ? '−' : ''}$${Math.round(Math.abs(n)).toLocaleString()}`;
 const ratio = (n: number, d: number) => (d ? (n / d).toFixed(2) : '0.00') + 'x';
 
 const sgn = (n: number) => `${n >= 0 ? '+' : '−'}${usd(Math.abs(n))}`;
@@ -48,10 +48,22 @@ function TreeTile({ p, r, onClick }: { p: Pos; r: { x: number; y: number; w: num
 
 // Block area is proportional to position size, within a side and (via height) across sides.
 const BOX_W = 100, BOX_H = 120, MAX_H = 440;
+// Positions under TAIL_PCT of a side would get tiles thinner than their own padding (unreadable dots
+// spilling outside the box), so they roll up into one "Other" tile plus a compact list underneath.
+const TAIL_PCT = 0.015;
+type Cell = { p: Pos | null; v: number };
 function Side({ title, total, side, positions, maxTotal, onAdd, onTile }: { title: string; total: number; side: 'long' | 'short'; positions: Pos[]; maxTotal: number; onAdd: (s: 'long' | 'short') => void; onTile: (p: Pos) => void }) {
-  const rects = useMemo(() => squarify(positions, (p) => p.notional, BOX_W, BOX_H), [positions]);
+  const { rects, tail } = useMemo(() => {
+    const sum = positions.reduce((a, p) => a + p.notional, 0);
+    let small = sum ? positions.filter((p) => p.notional / sum < TAIL_PCT) : [];
+    if (small.length < 2) small = [];
+    const cells: Cell[] = positions.filter((p) => !small.includes(p)).map((p) => ({ p, v: p.notional }));
+    if (small.length) cells.push({ p: null, v: small.reduce((a, p) => a + p.notional, 0) });
+    return { rects: squarify(cells, (c) => c.v, BOX_W, BOX_H), tail: [...small].sort((a, b) => b.notional - a.notional) };
+  }, [positions]);
   const h = Math.round(Math.max(150, MAX_H * (maxTotal ? total / maxTotal : 1)));
   const upnl = positions.reduce((a, p) => a + p.pnl, 0);
+  const pct = (r: { x: number; y: number; w: number; h: number }) => ({ x: (r.x / BOX_W) * 100, y: (r.y / BOX_H) * 100, w: (r.w / BOX_W) * 100, h: (r.h / BOX_H) * 100 });
   return (
     <section>
       <h2 className="text-2xl font-[var(--font-oswald)] mb-3">
@@ -60,10 +72,30 @@ function Side({ title, total, side, positions, maxTotal, onAdd, onTile }: { titl
       </h2>
       <div className="rounded-[22px] border border-[rgb(var(--t-bd))] p-2">
         {rects.length ? (
-          <div className="relative w-full" style={{ height: h }}>
-            {rects.map((r) => <TreeTile key={r.item.coin + (r.item.spot ? ':s' : ':p')} p={r.item} r={{ x: (r.x / BOX_W) * 100, y: (r.y / BOX_H) * 100, w: (r.w / BOX_W) * 100, h: (r.h / BOX_H) * 100 }} onClick={onTile} />)}
+          <div className="relative w-full overflow-hidden" style={{ height: h }}>
+            {rects.map((r) => r.item.p
+              ? <TreeTile key={r.item.p.coin + (r.item.p.spot ? ':s' : ':p')} p={r.item.p} r={pct(r)} onClick={onTile} />
+              : (() => { const q = pct(r); return (
+                <div key="__other" title={`${tail.length} smaller positions · ${usd(r.item.v)}`} style={{ left: `${q.x}%`, top: `${q.y}%`, width: `${q.w}%`, height: `${q.h}%` }} className="absolute p-[3px]">
+                  <div className="h-full w-full overflow-hidden rounded-[10px] border border-dashed border-[rgb(var(--t-bd))] bg-surface p-1 flex flex-col justify-center items-center text-center">
+                    <span className="text-[11px] leading-tight text-parchment/70">+{tail.length}</span>
+                  </div>
+                </div>); })())}
           </div>
         ) : <p className="text-sm text-parchment/50 p-3">No {side} positions.</p>}
+        {tail.length > 0 && (
+          <div className="mt-2 px-1">
+            <p className="text-[11px] uppercase tracking-wider text-parchment/40 mb-1.5">{tail.length} smaller · {usd(tail.reduce((a, p) => a + p.notional, 0))}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {tail.map((p) => (
+                <button key={p.coin + (p.spot ? ':s' : ':p')} type="button" disabled={p.spot} onClick={() => onTile(p)}
+                  className={`rounded-full border px-2.5 py-1 text-[11px] leading-none bg-surface ${p.pnl >= 0 ? 'border-bull/30' : 'border-bear/30'} ${p.spot ? 'cursor-default' : 'hover:border-brass'}`}>
+                  <span className="text-parchment">{p.coin}</span> <span className="text-parchment/60">{usd(p.notional)}</span> <span className={pc(p.pnl)}>{sgn(p.pnl)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <button onClick={() => onAdd(side)} className="mt-2 w-full rounded-[14px] border border-dashed border-[rgb(var(--t-bd))] py-3 text-xl text-parchment/60 hover:text-brass hover:border-brass transition" aria-label={`Add to ${side}`}>+</button>
       </div>
     </section>
