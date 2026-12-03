@@ -57,6 +57,9 @@ export async function loadMarkets(): Promise<Market[]> {
   return out;
 }
 
+/** Spot tokens hidden from the Book (spam/airdrop coins), matched case-insensitively. */
+const HIDDEN_SPOT = new Set(['max']);
+
 /** Account across all dexes; equity is summed because each dex holds its own margin. */
 export async function loadAccount(addr: string): Promise<Acct> {
   const dexs: ({ name: string } | null)[] = await info({ type: 'perpDexs' });
@@ -86,6 +89,7 @@ export async function loadAccount(addr: string): Promise<Acct> {
     for (const b of sp.balances ?? []) {
       const total = Number(b.total); if (!total) continue;
       if (b.coin === 'USDC') { spotUsdc += total; continue; }
+      if (HIDDEN_SPOT.has(String(toks[b.token]?.name ?? b.coin).toLowerCase())) continue;
       const stable = /^USD/.test(b.coin);
       const mark = stable ? 1 : px.get(b.token) ?? 0;
       const value = total * mark, cost = Number(b.entryNtl);
