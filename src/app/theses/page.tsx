@@ -184,7 +184,50 @@ export default function ThesesDashboard() {
             </Link>
           </div>
         ) : (
-          <div className="rounded border border-[rgb(var(--t-brass) / 0.28)] overflow-x-auto">
+          <>
+          <div className="sm:hidden space-y-3">
+            {theses.map((t) => (
+              <Link
+                key={t.id}
+                href={`/theses/${t.id}`}
+                className="block rounded border border-[rgb(var(--t-brass) / 0.28)] bg-surface p-4"
+              >
+                <div className="flex items-start justify-between gap-3 mb-2">
+                  <span className="text-sm font-semibold uppercase tracking-wide text-parchment font-[var(--font-oswald)] leading-snug">
+                    {t.title}
+                  </span>
+                  <span className="font-mono text-sm shrink-0" style={{ color: CONV_COLOR[t.conviction] || 'rgb(var(--t-parchment))' }}>
+                    <span className="font-bold">{t.conviction}</span>
+                    <span className="text-[10px] opacity-60">/5</span>
+                  </span>
+                </div>
+                {(t.tags || []).length > 0 && (
+                  <div className="flex flex-wrap gap-1 mb-2">
+                    {(t.tags || []).slice(0, 4).map((tag) => (
+                      <span
+                        key={tag}
+                        className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 font-mono"
+                        style={{ color: 'rgb(var(--t-brass) / 0.85)', border: '1px solid rgb(var(--t-brass) / 0.28)' }}
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div className="flex items-center justify-between text-xs font-mono text-parchment/55">
+                  <span>{t.horizon || '—'}</span>
+                  <span>
+                    <span className="text-bull">{t.validation_count}</span>
+                    <span className="text-parchment/45 mx-1">/</span>
+                    <span className="text-bear">{t.invalidation_count}</span>
+                    <span className="text-parchment/45 mx-1">/</span>
+                    <span className="text-parchment">{t.trade_count}</span>
+                  </span>
+                </div>
+              </Link>
+            ))}
+          </div>
+          <div className="hidden sm:block rounded border border-[rgb(var(--t-brass) / 0.28)] overflow-x-auto">
             <table className="w-full min-w-[560px]">
               <thead>
                 <tr className="bg-surface border-b border-[rgb(var(--t-brass) / 0.28)]">
@@ -244,6 +287,7 @@ export default function ThesesDashboard() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
     </main>

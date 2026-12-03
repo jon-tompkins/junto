@@ -33,6 +33,18 @@ interface PortfolioSummary {
   mandate_count: number;
 }
 
+type Groups = { paper: PortfolioSummary; live: PortfolioSummary };
+
+function pickLive(g: PortfolioSummary) {
+  return {
+    total_capital: g.total_capital,
+    total_equity: g.total_equity,
+    total_cash: g.total_cash,
+    cash_pct: g.cash_pct,
+    total_unrealized_pnl: g.total_unrealized_pnl,
+  };
+}
+
 function fmtUsd(n: number): string {
   const sign = n < 0 ? '-' : '';
   return `${sign}$${Math.abs(n).toFixed(2)}`;
@@ -43,7 +55,7 @@ export default function AdminTradingPage() {
   const screenshotBypass = process.env.NEXT_PUBLIC_LOCAL_SCREENSHOT_BYPASS === '1';
   const isAuthed = status === 'authenticated' || screenshotBypass;
   const [mandates, setMandates] = useState<MandateRow[]>([]);
-  const [portfolio, setPortfolio] = useState<PortfolioSummary | null>(null);
+  const [groups, setGroups] = useState<Groups | null>(null);
   const [lastTickAt, setLastTickAt] = useState<string | null>(null);
   const [livePulse, setLivePulse] = useState(false);
   const [juntos, setJuntos] = useState<Junto[]>([]);
@@ -99,7 +111,7 @@ export default function AdminTradingPage() {
     ])
       .then(([m, j, tg, ba]) => {
         setMandates(m.mandates || []);
-        setPortfolio(m.portfolio || null);
+        setGroups(m.groups || null);
         setJuntos(j.juntos || []);
         setTelegramLinked(!!tg.linked);
         setManagedAccount(ba.account || null);
@@ -122,13 +134,9 @@ export default function AdminTradingPage() {
         if (!res.ok) return;
         const data = await res.json();
         if (cancelled) return;
-        setPortfolio(prev => prev ? {
-          ...prev,
-          total_capital: data.portfolio.total_capital,
-          total_equity: data.portfolio.total_equity,
-          total_cash: data.portfolio.total_cash,
-          cash_pct: data.portfolio.cash_pct,
-          total_unrealized_pnl: data.portfolio.total_unrealized_pnl,
+        setGroups(prev => prev && data.groups ? {
+          paper: { ...prev.paper, ...pickLive(data.groups.paper) },
+          live: { ...prev.live, ...pickLive(data.groups.live) },
         } : prev);
         setMandates(prev => prev.map(m => {
           const snap = data.mandates[m.id];
@@ -278,54 +286,65 @@ export default function AdminTradingPage() {
           </div>
         </div>
 
-        {portfolio && portfolio.mandate_count > 0 && (
-          <div className="bg-surface border border-[rgb(var(--t-brass) / 0.28)] rounded p-4 sm:p-5 mb-6">
-            <div className="flex items-center justify-between mb-3">
-              <div className="text-[10px] uppercase tracking-wider text-parchment/60 font-[var(--font-oswald)]">
-                Portfolio
-              </div>
-              <div className="flex items-center gap-1.5 text-[10px] text-parchment/60 font-mono">
-                <span
-                  className="inline-block w-1.5 h-1.5 rounded-full transition-all"
-                  style={{
-                    background: livePulse ? 'rgb(var(--t-bull))' : 'rgba(62,207,106,0.45)',
-                    boxShadow: livePulse ? '0 0 6px rgb(var(--t-bull))' : 'none',
-                  }}
-                />
-                {lastTickAt ? `live · ${new Date(lastTickAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : 'live'}
-              </div>
-            </div>
+        {groups && (groups.live.mandate_count > 0 || groups.paper.mandate_count > 0) && (
+          <div className="mb-6 space-y-3">
+            {([
+              ['live', 'Live · real money', groups.live],
+              ['paper', 'Paper · simulated', groups.paper],
+            ] as const).filter(([, , g]) => g.mandate_count > 0).map(([key, title, g]) => (
+              <div
+                key={key}
+                className="bg-surface border rounded p-4 sm:p-5"
+                style={{ borderColor: key === 'live' ? 'rgb(var(--t-bull) / 0.45)' : 'rgb(var(--t-brass) / 0.28)' }}
+              >
+                <div className="flex items-center justify-between mb-3">
+                  <div className="text-[10px] uppercase tracking-wider text-parchment/60 font-[var(--font-oswald)]">
+                    {title}
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[10px] text-parchment/60 font-mono">
+                    <span
+                      className="inline-block w-1.5 h-1.5 rounded-full transition-all"
+                      style={{
+                        background: livePulse ? 'rgb(var(--t-bull))' : 'rgba(62,207,106,0.45)',
+                        boxShadow: livePulse ? '0 0 6px rgb(var(--t-bull))' : 'none',
+                      }}
+                    />
+                    {lastTickAt ? `live · ${new Date(lastTickAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : 'live'}
+                  </div>
+                </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
               <SummaryStat
                 label="Equity"
-                value={portfolio.total_equity == null ? '—' : fmtUsd(portfolio.total_equity)}
-                sub={`capital ${fmtUsd(portfolio.total_capital)}`}
+                value={g.total_equity == null ? '—' : fmtUsd(g.total_equity)}
+                sub={`capital ${fmtUsd(g.total_capital)}`}
               />
               <SummaryStat
                 label="Cash"
-                value={portfolio.total_cash == null ? '—' : fmtUsd(portfolio.total_cash)}
-                sub={portfolio.cash_pct == null ? undefined : `${portfolio.cash_pct.toFixed(1)}% of equity`}
+                value={g.total_cash == null ? '—' : fmtUsd(g.total_cash)}
+                sub={g.cash_pct == null ? undefined : `${g.cash_pct.toFixed(1)}% of equity`}
               />
               <SummaryStat
                 label="Unrealized P/L"
-                value={fmtUsd(portfolio.total_unrealized_pnl)}
-                accent={portfolio.total_unrealized_pnl >= 0 ? 'rgb(var(--t-bull))' : 'rgb(var(--t-bear))'}
+                value={fmtUsd(g.total_unrealized_pnl)}
+                accent={g.total_unrealized_pnl >= 0 ? 'rgb(var(--t-bull))' : 'rgb(var(--t-bear))'}
               />
               <SummaryStat
                 label="Realized P/L"
-                value={fmtUsd(portfolio.total_realized_pnl)}
-                accent={portfolio.total_realized_pnl >= 0 ? 'rgb(var(--t-bull))' : 'rgb(var(--t-bear))'}
+                value={fmtUsd(g.total_realized_pnl)}
+                accent={g.total_realized_pnl >= 0 ? 'rgb(var(--t-bull))' : 'rgb(var(--t-bear))'}
               />
               <SummaryStat
                 label="Total P/L"
-                value={fmtUsd(portfolio.total_realized_pnl + portfolio.total_unrealized_pnl)}
-                accent={(portfolio.total_realized_pnl + portfolio.total_unrealized_pnl) >= 0 ? 'rgb(var(--t-bull))' : 'rgb(var(--t-bear))'}
+                value={fmtUsd(g.total_realized_pnl + g.total_unrealized_pnl)}
+                accent={(g.total_realized_pnl + g.total_unrealized_pnl) >= 0 ? 'rgb(var(--t-bull))' : 'rgb(var(--t-bear))'}
               />
               <SummaryStat
                 label="Mandates"
-                value={String(portfolio.mandate_count)}
+                value={String(g.mandate_count)}
               />
             </div>
+              </div>
+            ))}
           </div>
         )}
 

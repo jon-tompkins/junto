@@ -5,14 +5,7 @@ import { getUserTelegramChatId } from '@/lib/telegram/link';
 import { alpacaForMandate } from '@/lib/trading/client';
 import { encryptSecret } from '@/lib/trading/crypto';
 import { sliceUnrealized } from '@/lib/trading/pnl';
-
-// Stable key for the underlying broker account so two mandates on one account
-// don't double-count its equity/cash in the rollup.
-function accountKey(m: any): string {
-  if (m.broker === 'hyperliquid') return `h:${m.hl_wallet_address || m.id}`;
-  if (m.account_kind === 'managed') return `m:${m.alpaca_account_id || m.id}`;
-  return `a:${m.alpaca_key_id || m.id}`;
-}
+import { rollupGroups, accountKey } from '@/lib/trading/rollup';
 
 export async function GET() {
   const access = await getTradingAccess();
@@ -147,6 +140,12 @@ export async function GET() {
     }
   }
   const cashPct = hasAnyEquity && totalEquity > 0 ? (totalCash / totalEquity) * 100 : null;
+  const groups = rollupGroups(mandates || [], (id) => ({
+    equity: accountByMandate.get(id)?.equity ?? null,
+    cash: accountByMandate.get(id)?.cash ?? null,
+    unrealized: statsByMandate.get(id)?.unrealized ?? null,
+    realized: statsByMandate.get(id)?.pnl ?? 0,
+  }));
 
   return NextResponse.json({
     portfolio: {
@@ -158,6 +157,7 @@ export async function GET() {
       total_unrealized_pnl: totalUnrealized,
       mandate_count: (mandates || []).length,
     },
+    groups,
     mandates: (mandates || []).map((m: any) => ({
       ...m,
       junto_name: m.junto_id ? juntoNameById.get(m.junto_id) || null : null,

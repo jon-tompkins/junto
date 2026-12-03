@@ -3,16 +3,9 @@ import { getTradingAccess } from '@/lib/trading/access';
 import { getSupabase } from '@/lib/db/client';
 import { alpacaForMandate } from '@/lib/trading/client';
 import { sliceUnrealized } from '@/lib/trading/pnl';
+import { rollupGroups, accountKey } from '@/lib/trading/rollup';
 
 export const dynamic = 'force-dynamic';
-
-// Stable key for the underlying broker account so two mandates sharing one
-// account don't double-count its equity/cash in the rollup.
-function accountKey(m: any): string {
-  if (m.broker === 'hyperliquid') return `h:${m.hl_wallet_address || m.id}`;
-  if (m.account_kind === 'managed') return `m:${m.alpaca_account_id || m.id}`;
-  return `a:${m.alpaca_key_id || m.id}`;
-}
 
 // Lightweight live-prices endpoint for the trading dashboard.
 // Only pulls Alpaca account + positions per mandate — no juntos joins.
@@ -114,6 +107,7 @@ export async function GET() {
       cash_pct: cashPct,
       total_unrealized_pnl: totalUnrealized,
     },
+    groups: rollupGroups(mandates || [], (id) => snapByMandate.get(id) || { equity: null, cash: null, unrealized: null }),
     mandates: perMandate,
     fetched_at: new Date().toISOString(),
   });
