@@ -126,7 +126,7 @@ export async function trackSignalOutcomes(opts: { mandateId?: string; maxSignals
     const ticks = list.map((s) => Date.parse(s.tick_at));
     const from = Math.min(...ticks) - 2 * barMs;
     const to = Math.min(now, Math.max(...ticks) + (WINDOW_H + 1) * H);
-    let bars: Bar[] = [];
+    const bars: Bar[] = [];
     let note: string | null = null;
     try {
       // HL caps a candleSnapshot at 5000 bars (~17d of 5m); chunk to stay under.

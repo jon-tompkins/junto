@@ -5,6 +5,9 @@ import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { TopNav } from '@/components/top-nav';
 import { squarify } from '@/lib/treemap';
+import { listBaskets } from '@/lib/baskets-client';
+import { basketOrders } from '@/lib/trading/basket-orders';
+import type { Basket } from '@/lib/baskets';
 import { MarketPicker } from '@/components/market-picker';
 
 // "The Book": a super simple Hyperliquid portfolio view — margin / net / gross,
@@ -78,14 +81,17 @@ function Book() {
   const [size, setSize] = useState('');
   const [lev, setLev] = useState('3');
   const [markets, setMarkets] = useState<Market[]>([]);
+  const [baskets, setBaskets] = useState<Basket[]>([]);
+  const [basket, setBasket] = useState<Basket | null>(null);
   const [wallet, setWallet] = useState('');
   const [armed, setArmed] = useState(false); // confirm step
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const canTrade = Boolean(wallet && addr && wallet.toLowerCase() === addr.toLowerCase() && getAgentKey(addr));
-  const openAdd = (side: 'long' | 'short') => { setTicket({ mode: 'add', side }); setArmed(false); setMsg(''); };
+  const openAdd = (side: 'long' | 'short') => { setTicket({ mode: 'add', side }); setBasket(null); setArmed(false); setMsg(''); };
   const openClose = (pos: Pos) => { setTicket({ mode: 'close', pos }); setArmed(false); setMsg(''); };
   useEffect(() => { loadMarkets().then(setMarkets).catch(() => {}); }, []);
+  useEffect(() => { listBaskets(addr || undefined).then((r) => setBaskets([...r.mine, ...r.public])).catch(() => {}); }, [addr]);
 
   useEffect(() => {
     const a = sp.get('address') || (typeof window !== 'undefined' ? localStorage.getItem('book_addr') : '') || '';
@@ -193,15 +199,18 @@ function Book() {
           const closing = ticket.mode === 'close';
           const m = markets.find((x) => x.name === (closing ? ticket.pos.coin : coin));
           const isBuy = closing ? ticket.pos.side === 'short' : ticket.side === 'long';
-          const maxLev = m?.maxLeverage ?? 20;
+          const bo = !closing && basket ? basketOrders(basket, markets, Number(size) || 0, 1, false) : null;
+          const maxLev = bo ? bo.maxLev : m?.maxLeverage ?? 20;
           const levN = Math.min(Math.max(Math.round(Number(lev)) || 1, 1), maxLev);
           const marginN = Number(size);
           const usdN = marginN * levN; // position size = margin x leverage
           const dir = isBuy ? 1 : -1;
-          const intent = m ? (closing
+          const flip = !closing && ticket.mode === 'add' && ticket.side === 'short';
+          const bx = !closing && basket ? basketOrders(basket, markets, marginN, levN, flip) : null;
+          const intent = bx ? null : m ? (closing
             ? { market: m, isBuy, sizeCoins: Math.abs(ticket.pos.szi), reduceOnly: true }
             : { market: m, isBuy, usd: usdN, leverage: levN }) : null;
-          const ok = Boolean(intent && (closing || (usdN > 0 && marginN <= acct.free)));
+          const ok = bx ? Boolean(bx.orders.length && bx.missing.length === 0 && usdN > 0 && marginN <= acct.free) : Boolean(intent && (closing || (usdN > 0 && marginN <= acct.free)));
           const sideTxt = closing ? `Close ${ticket.pos.coin} ${ticket.pos.side}` : `Add to ${ticket.side}`;
           return (
             <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50" onClick={() => setTicket(null)}>
@@ -209,36 +218,52 @@ function Book() {
                 <h3 className="text-2xl mb-3">{sideTxt}</h3>
                 {!closing && (
                   <>
-                    <div className="mb-2"><MarketPicker markets={markets} value={coin} onChange={(v) => { setCoin(v); setArmed(false); }} placeholder="Search markets (BTC, bb, tsla…)" className="w-full rounded-full border border-[rgb(var(--t-bd))] bg-ink px-4 py-2 text-sm" /></div>
+                    <div className="mb-2"><MarketPicker markets={markets} baskets={baskets} onPickBasket={(b) => { setBasket(b); setCoin(`★ ${b.symbol}`); setArmed(false); }} value={coin} onChange={(v) => { setCoin(v); setBasket(null); setArmed(false); }} placeholder="Search markets (BTC, bb, tsla…)" className="w-full rounded-full border border-[rgb(var(--t-bd))] bg-ink px-4 py-2 text-sm" /></div>
                     <input value={size} onChange={(e) => { setSize(e.target.value); setArmed(false); }} placeholder="Margin in USD" inputMode="decimal" className="w-full rounded-full border border-[rgb(var(--t-bd))] bg-ink px-4 py-2 text-sm mb-3" />
                     <div className="mb-2">
                       <div className="flex justify-between text-xs text-parchment/60 mb-1"><span>Leverage</span><span className="text-sm text-parchment">{levN}x</span></div>
                       <input type="range" min={1} max={maxLev} step={1} value={levN} onChange={(e) => { setLev(e.target.value); setArmed(false); }} aria-label="Leverage" className="w-full accent-[rgb(var(--t-brass,200_160_90))]" />
                       <div className="flex justify-between text-[10px] text-parchment/40"><span>1x</span><span>{maxLev}x</span></div>
                     </div>
-                    {coin && !m && <p className="text-xs text-bear mb-2">Unknown market.</p>}
+                    {coin && !m && !basket && <p className="text-xs text-bear mb-2">Unknown market.</p>}
+                    {bx && (
+                      <div className="mb-2 text-xs text-parchment/70">
+                        {basket?.description && <p className="mb-1 text-parchment/50">{basket.description}</p>}
+                        {flip && <p className="mb-1 text-brass">Short side: every leg is inverted.</p>}
+                        {bx.legs.map((x) => <div key={x.leg.market} className="flex justify-between"><span>{x.isBuy ? 'Buy' : 'Sell'} {x.leg.market} <span className="text-parchment/40">{x.leg.weight}%</span></span><span>{usd(x.usd)}</span></div>)}
+                        {bx.missing.length > 0 && <p className="text-bear mt-1">Unavailable now: {bx.missing.join(', ')}</p>}
+                        {bx.small.length > 0 && <p className="text-bear mt-1">Below the $10 minimum: {bx.small.join(', ')}. Increase margin or leverage.</p>}
+                      </div>
+                    )}
                     <p className={`text-xs mb-2 ${marginN > acct.free ? 'text-bear' : 'text-parchment/50'}`}>Free margin {usd(acct.free)}{marginN > acct.free ? ' — margin exceeds what is available' : ''} <button type="button" className="underline ml-1" onClick={() => { setSize(String(Math.floor(acct.free))); setArmed(false); }}>Max</button></p>
-                    {m && usdN > 0 && (
+                    {(m || bx) && usdN > 0 && (
                       <div className="mb-3">
                         <p className="text-sm">Position size <b>{usd(usdN)}</b> <span className="text-parchment/50">({usd(marginN)} margin × {levN})</span></p>
                         <p className="text-[11px] text-parchment/50 mt-1 leading-relaxed">
-                          Net {dir > 0 ? '+' : '−'}{usd(usdN)} → {usd(t.net + dir * usdN)} ({ratio(t.net + dir * usdN, acct.equity)})<br />
-                          Gross +{usd(usdN)} → {usd(t.gross + usdN)} ({ratio(t.gross + usdN, acct.equity)}){m.onlyIsolated ? ' · isolated margin' : ''}
+                          Net {(bx ? bx.net : dir * usdN) >= 0 ? '+' : '−'}{usd(Math.abs(bx ? bx.net : dir * usdN))} → {usd(t.net + (bx ? bx.net : dir * usdN))} ({ratio(t.net + (bx ? bx.net : dir * usdN), acct.equity)})<br />
+                          Gross +{usd(usdN)} → {usd(t.gross + usdN)} ({ratio(t.gross + usdN, acct.equity)}){m?.onlyIsolated ? ' · isolated margin' : ''}
                         </p>
                       </div>
                     )}
                   </>
                 )}
                 {closing && m && <p className="text-sm text-parchment/70 mb-3">Closes the whole position at market (reduce-only).</p>}
+                {armed && bx && <p className="whitespace-pre-line text-xs rounded-xl border border-brass/40 bg-brass/10 p-3 mb-3">{bx.orders.map((o) => describe(o)).join('\n')}</p>}
                 {armed && intent && <p className="text-xs rounded-xl border border-brass/40 bg-brass/10 p-3 mb-3">{describe(intent)}</p>}
                 {msg && <p className="text-xs text-parchment/70 mb-3">{msg}</p>}
                 <button
                   disabled={!ok || !canTrade || busy}
                   onClick={async () => {
                     if (!armed) { setArmed(true); setMsg(''); return; }
-                    if (!intent) return;
+                    if (!intent && !bx) return;
                     setBusy(true);
-                    try { setMsg(await placeOrder(addr, intent)); setArmed(false); setTicket(null); setSize(''); refresh(); setTimeout(refresh, 2500); } catch (e: any) { setMsg(`Failed: ${e.message}`); }
+                    try {
+                      if (bx) {
+                        const log: string[] = [];
+                        for (const o of bx.orders) { try { log.push(`${o.market.name}: ${await placeOrder(addr, o)}`); } catch (e: any) { log.push(`${o.market.name} FAILED: ${e.message}`); } }
+                        setMsg(log.join(' · ')); setArmed(false); setTicket(null); setSize(''); setBasket(null); refresh(); setTimeout(refresh, 2500); setBusy(false); return;
+                      }
+                      if (!intent) return; setMsg(await placeOrder(addr, intent)); setArmed(false); setTicket(null); setSize(''); refresh(); setTimeout(refresh, 2500); } catch (e: any) { setMsg(`Failed: ${e.message}`); }
                     setBusy(false);
                   }}
                   className={`w-full rounded-full py-2 text-sm ${ok && canTrade && !busy ? 'bg-parchment text-ink' : 'bg-parchment/20 text-parchment/50 cursor-not-allowed'}`}

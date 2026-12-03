@@ -83,7 +83,7 @@ export async function buildRosterCard(): Promise<{ png: Buffer; caption: string 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', height: 100 }}>
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           <div style={{ display: 'flex', fontSize: 22, color: dim }}>Followed traders · {rows.length} · position heat map</div>
-          <div style={{ display: 'flex', fontSize: 16, color: dim, marginTop: 6 }}>cell = notional + % of the trader's account · colour intensity = same % · green long / red short</div>
+          <div style={{ display: 'flex', fontSize: 16, color: dim, marginTop: 6 }}>cell = notional + % of the trader&apos;s account · colour intensity = same % · green long / red short</div>
         </div>
         <div style={{ display: 'flex', fontSize: 18, color: dim }}>{new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC</div>
       </div>
