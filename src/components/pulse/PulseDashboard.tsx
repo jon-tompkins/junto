@@ -24,6 +24,8 @@ const ASSETS = [{ k: '', label: 'All' }, { k: 'equity', label: 'Equities' }, { k
 
 const pct = (n: number | null | undefined) => (n === null || n === undefined ? '–' : `${n > 0 ? '+' : ''}${n.toFixed(1)}%`);
 const brass = (a: number) => `rgb(var(--t-brass) / ${a})`;
+// Borders/dividers follow the skin's --t-bd when present, else brass.
+const bd = (a: number) => `rgb(var(--t-bd, var(--t-brass)) / ${a})`;
 const display = { fontFamily: 'var(--font-oswald)' } as const;
 
 /** Eases a number up to its target so the dashboard feels alive on load and on every refresh. */
@@ -50,17 +52,17 @@ function useCountUp(target: number, ms = 900) {
 function Stat({ label, value, suffix = '', hint }: { label: string; value: number | null; suffix?: string; hint?: string }) {
   const v = useCountUp(value ?? 0);
   return (
-    <div className="px-4 py-3.5" title={hint}>
-      <div className="text-[10px] uppercase tracking-[0.18em] text-parchment/45">{label}</div>
-      <div className="mt-1 font-mono text-2xl font-semibold tabular-nums">
+    <div className="rounded-[18px] px-4 py-3.5" title={hint} style={{ background: 'rgb(var(--t-surface))', border: `1px solid ${bd(1)}` }}>
+      <div className="text-3xl tabular-nums" style={display}>
         {value === null ? '–' : `${Math.round(v).toLocaleString()}${suffix}`}
       </div>
+      <div className="mt-0.5 text-xs text-parchment/55">{label}</div>
     </div>
   );
 }
 
 /** Semicircle mood gauge: share of directional calls that are bullish. */
-function MoodGauge({ bull, bear, captionClassName = 'text-[10px] uppercase tracking-[0.2em] text-parchment/50 mt-0.5' }: { bull: number; bear: number; captionClassName?: string }) {
+function MoodGauge({ bull, bear, captionClassName = 'text-xs uppercase tracking-[0.14em] text-parchment/55 mt-1' }: { bull: number; bear: number; captionClassName?: string }) {
   const total = Math.max(bull + bear, 1);
   const share = bull / total; // 0..1
   const animated = useCountUp(share * 100, 1100) / 100;
@@ -88,7 +90,7 @@ function MoodGauge({ bull, bear, captionClassName = 'text-[10px] uppercase track
         <circle cx={cx} cy={cy} r="6" fill="rgb(var(--t-parchment))" />
       </svg>
       <div className="-mt-1 text-center">
-        <div className="font-mono text-3xl font-bold tabular-nums" style={{ color: `rgb(${color})` }}>{Math.round(animated * 100)}%</div>
+        <div className="text-5xl tabular-nums" style={{ ...display, color: `rgb(${color})` }}>{Math.round(animated * 100)}%</div>
         <div className={captionClassName}>{label} · bullish share</div>
       </div>
     </div>
@@ -103,24 +105,23 @@ function Heatmap({ rows }: { rows: Mix[] }) {
       {rows.map((r, i) => {
         const directional = Math.max(r.bullish + r.bearish, 1);
         const net = (r.bullish - r.bearish) / directional; // -1..1
-        const strength = Math.min(Math.abs(net) * 0.75 + 0.15, 0.9);
-        const tone = net >= 0.08 ? 'var(--t-bull)' : net <= -0.08 ? 'var(--t-bear)' : 'var(--t-neutral)';
+        const step = net <= -0.6 ? '--s1' : net < -0.15 ? '--s2' : net < 0.15 ? '--s3' : net < 0.6 ? '--s4' : '--s5';
         const span = i === 0 ? 'col-span-4 row-span-2 sm:col-span-3' : i < 3 ? 'col-span-2 row-span-2' : i < 8 ? 'col-span-2' : 'col-span-1';
         const big = i < 3;
         return (
           <Link
             key={r.ticker}
             href={`/tickers/${encodeURIComponent(r.ticker)}`}
-            className={`${span} group relative overflow-hidden rounded-sm p-2 sm:p-2.5 flex flex-col justify-between transition hover:brightness-125 hover:z-10`}
-            style={{ background: `linear-gradient(145deg, rgb(${tone} / ${strength}), rgb(${tone} / ${strength * 0.45}))`, boxShadow: `inset 0 0 0 1px rgb(${tone} / 0.45)` }}
+            className={`${span} group relative overflow-hidden rounded-xl p-2.5 sm:p-3 flex flex-col justify-between text-white transition hover:brightness-110 hover:z-10`}
+            style={{ background: `rgb(var(${step}, var(--t-neutral)))` }}
             title={`${r.ticker}: ${r.bullish} bullish · ${r.bearish} bearish · ${r.neutral} neutral across ${r.sources} accounts`}
           >
-            <div className={`font-mono font-bold leading-none text-parchment ${big ? (i === 0 ? 'text-3xl' : 'text-xl') : 'text-sm'}`}>{r.ticker}</div>
+            <div className={`font-mono font-medium leading-none text-white ${big ? (i === 0 ? 'text-3xl' : 'text-xl') : 'text-sm'}`}>{r.ticker}</div>
             <div>
-              <div className={`font-mono tabular-nums text-parchment/90 ${big ? 'text-sm' : 'text-[11px]'}`}>
-                {net >= 0 ? '+' : ''}{Math.round(net * 100)}<span className="text-parchment/50"> net</span>
+              <div className={`font-mono tabular-nums text-white/90 ${big ? 'text-sm' : 'text-[11px]'}`}>
+                {net >= 0 ? '+' : ''}{Math.round(net * 100)}<span className="text-white/65"> net</span>
               </div>
-              <div className="text-[10px] text-parchment/60 tabular-nums">{r.sources} accts</div>
+              <div className="text-[10px] text-white/70 tabular-nums">{r.sources} accts</div>
             </div>
           </Link>
         );
@@ -157,19 +158,18 @@ function CompactTiles({ rows }: { rows: Mix[] }) {
   );
 }
 
-function Panel({ title, sub, children, className = '', glow }: { title: string; sub?: string; children: React.ReactNode; className?: string; glow?: boolean }) {
+function Panel({ title, sub, children, className = '' }: { title: string; sub?: string; children: React.ReactNode; className?: string; glow?: boolean }) {
   return (
     <section
-      className={`relative flex flex-col rounded-md p-4 sm:p-5 ${className}`}
+      className={`relative flex flex-col rounded-[22px] p-5 sm:p-6 ${className}`}
       style={{
-        background: 'linear-gradient(180deg, rgb(var(--t-surface)), rgb(var(--t-ink)))',
-        border: `1px solid ${brass(0.22)}`,
-        boxShadow: glow ? `0 0 40px -12px ${brass(0.35)}` : undefined,
+        background: 'rgb(var(--t-surface))',
+        border: `1px solid ${bd(1)}`,
       }}
     >
-      <div className="mb-3 flex items-baseline justify-between gap-3">
-        <h2 className="text-[13px] uppercase tracking-[0.2em] text-brass" style={display}>{title}</h2>
-        {sub && <p className="text-[11px] text-parchment/40 text-right">{sub}</p>}
+      <div className="mb-4 flex items-baseline justify-between gap-3">
+        <h2 className="text-2xl text-parchment" style={display}>{title}</h2>
+        {sub && <p className="text-[13px] text-parchment/55 text-right">{sub}</p>}
       </div>
       {children}
     </section>
@@ -192,7 +192,7 @@ function ReturnBars({ rows, max }: { rows: { handle: string; ticker: string; lab
         const w = Math.min(Math.abs(c.value) / Math.max(max, 1), 1) * 100;
         const up = c.value >= 0;
         return (
-          <li key={i} className="relative text-sm rounded-sm overflow-hidden">
+          <li key={i} className="relative text-sm rounded-lg overflow-hidden">
             <div
               className="absolute inset-y-0 left-0"
               style={{ width: `${w}%`, background: `rgb(var(${up ? '--t-bull' : '--t-bear'}) / 0.16)`, borderRight: `2px solid rgb(var(${up ? '--t-bull' : '--t-bear'}) / 0.7)` }}
@@ -248,7 +248,7 @@ export function PulseDashboard({ compactHeader = false, variant = 'full' }: { co
 
   const chip = (on: boolean) => {
     const size = variant === 'compact' ? 'text-xs' : 'text-[11px]';
-    return `px-3 py-1.5 ${size} tracking-widest rounded-sm border transition ${on ? 'bg-brass text-ink border-brass font-semibold' : 'border-brass/30 text-parchment/60 hover:text-parchment hover:border-brass/60'}`;
+    return `px-3.5 py-1.5 ${size} rounded-full border transition ${on ? 'bg-parchment text-ink border-parchment font-medium' : 'skin-pill border-brass/30 text-parchment/60 hover:text-parchment'}`;
   };
 
   // Heatmap pool: hot names first, then consensus names not already shown.
@@ -330,31 +330,20 @@ export function PulseDashboard({ compactHeader = false, variant = 'full' }: { co
 
   return (
     <div className="relative">
-      {/* ambient glow + grid backdrop */}
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[520px] -z-10" style={{
-        background: `radial-gradient(60% 60% at 20% 0%, ${brass(0.14)}, transparent 70%), radial-gradient(40% 50% at 90% 10%, rgb(var(--t-bull) / 0.06), transparent 70%)`,
-      }} />
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[520px] -z-10 opacity-[0.35]" style={{
-        backgroundImage: `linear-gradient(${brass(0.07)} 1px, transparent 1px), linear-gradient(90deg, ${brass(0.07)} 1px, transparent 1px)`,
-        backgroundSize: '44px 44px',
-        maskImage: 'linear-gradient(to bottom, black, transparent)',
-        WebkitMaskImage: 'linear-gradient(to bottom, black, transparent)',
-      }} />
-
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
         <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
           <div>
-            <p className="flex items-center gap-2 text-[11px] uppercase tracking-[0.25em] text-brass/80 mb-2" style={display}>
+            <p className="flex items-center gap-2 text-xs uppercase tracking-[0.14em] text-parchment/55 mb-2">
               <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-bull opacity-60" /><span className="relative inline-flex h-2 w-2 rounded-full bg-bull" /></span>
               Live · Market Pulse
             </p>
             {!compactHeader && (
-              <h1 className="text-3xl sm:text-5xl font-bold leading-[1.05] tracking-tight" style={display}>
+              <h1 className="text-4xl sm:text-5xl leading-[1.05]" style={display}>
                 What the smartest voices<br className="hidden sm:block" /> are betting on <span className="text-brass">right now.</span>
               </h1>
             )}
-            {compactHeader && <h1 className="text-2xl sm:text-3xl font-bold" style={display}>What the analysts we track are doing</h1>}
-            <p className="text-sm text-parchment/50 mt-2">
+            {compactHeader && <h1 className="text-4xl sm:text-5xl leading-[1.05] max-w-3xl" style={display}>What the analysts we track are doing.</h1>}
+            <p className="text-base text-parchment/60 mt-3 max-w-xl">
               {data ? `Updated ${new Date(data.generated_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Loading…'} · refreshes every minute · wire accounts excluded
             </p>
           </div>
@@ -372,7 +361,7 @@ export function PulseDashboard({ compactHeader = false, variant = 'full' }: { co
 
         {data && k && (
           <div className={loading ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 rounded-md overflow-hidden mb-4 divide-x divide-y lg:divide-y-0" style={{ border: `1px solid ${brass(0.22)}`, background: 'rgb(var(--t-surface))', ['--tw-divide-opacity' as string]: 1 }}>
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-5">
               <Stat label="Accounts tracked" value={k.tracked_sources} />
               <Stat label="Open positions" value={k.open_positions} />
               <Stat label={`Active · ${win}`} value={k.active_in_window} />
@@ -384,10 +373,10 @@ export function PulseDashboard({ compactHeader = false, variant = 'full' }: { co
             <div className="grid lg:grid-cols-3 gap-4">
               <Panel title="Sentiment map" sub="Size = accounts covering · colour = net bull/bear" className="lg:col-span-2" glow>
                 <Heatmap rows={heat} />
-                <div className="mt-3 flex items-center gap-3 text-[10px] uppercase tracking-widest text-parchment/45">
-                  <span className="text-bear">Bearish</span>
-                  <span className="h-1.5 flex-1 rounded-full" style={{ background: 'linear-gradient(90deg, rgb(var(--t-bear)), rgb(var(--t-neutral)), rgb(var(--t-bull)))' }} />
-                  <span className="text-bull">Bullish</span>
+                <div className="mt-4 flex items-center gap-3 text-xs text-parchment/55">
+                  <span>Bearish</span>
+                  <span className="h-2 flex-1 rounded-full" style={{ background: 'linear-gradient(90deg, rgb(var(--s1, var(--t-bear))), rgb(var(--s2, var(--t-neutral))), rgb(var(--s3, var(--t-neutral))), rgb(var(--s4, var(--t-bull))), rgb(var(--s5, var(--t-bull))))' }} />
+                  <span>Bullish</span>
                 </div>
               </Panel>
 
@@ -413,13 +402,13 @@ export function PulseDashboard({ compactHeader = false, variant = 'full' }: { co
               </div>
 
               <Panel title="Crowded longs & shorts" sub="Where accounts agree most">
-                <p className="text-[10px] uppercase tracking-widest text-bull/80 mb-1">Crowded long</p>
+                <p className="text-xs uppercase tracking-[0.12em] text-bull mb-1.5">Crowded long</p>
                 <div className="flex flex-wrap gap-1.5 mb-3">
-                  {crowdedBull.map((m) => <span key={m.ticker} className="rounded-sm px-2 py-1 text-sm" style={{ background: 'rgb(var(--t-bull) / 0.12)', border: '1px solid rgb(var(--t-bull) / 0.35)' }}><Tk t={m.ticker} /> <span className="text-[10px] text-parchment/50">{Math.round(share(m) * 100)}%</span></span>)}
+                  {crowdedBull.map((m) => <span key={m.ticker} className="rounded-full px-3 py-1 text-sm" style={{ background: 'rgb(var(--t-bull) / 0.12)', border: '1px solid rgb(var(--t-bull) / 0.35)' }}><Tk t={m.ticker} /> <span className="text-[10px] text-parchment/50">{Math.round(share(m) * 100)}%</span></span>)}
                 </div>
-                <p className="text-[10px] uppercase tracking-widest text-bear/80 mb-1">Crowded short</p>
+                <p className="text-xs uppercase tracking-[0.12em] text-bear mb-1.5">Crowded short</p>
                 <div className="flex flex-wrap gap-1.5">
-                  {crowdedBear.map((m) => <span key={m.ticker} className="rounded-sm px-2 py-1 text-sm" style={{ background: 'rgb(var(--t-bear) / 0.12)', border: '1px solid rgb(var(--t-bear) / 0.35)' }}><Tk t={m.ticker} /> <span className="text-[10px] text-parchment/50">{Math.round((1 - share(m)) * 100)}%</span></span>)}
+                  {crowdedBear.map((m) => <span key={m.ticker} className="rounded-full px-3 py-1 text-sm" style={{ background: 'rgb(var(--t-bear) / 0.12)', border: '1px solid rgb(var(--t-bear) / 0.35)' }}><Tk t={m.ticker} /> <span className="text-[10px] text-parchment/50">{Math.round((1 - share(m)) * 100)}%</span></span>)}
                 </div>
               </Panel>
 
@@ -427,7 +416,7 @@ export function PulseDashboard({ compactHeader = false, variant = 'full' }: { co
                 {data.new_calls.length ? (
                   <ul className="grid sm:grid-cols-2 gap-x-6">
                     {data.new_calls.map((c, i) => (
-                      <li key={i} className="py-2 border-b text-sm" style={{ borderColor: brass(0.1) }}>
+                      <li key={i} className="py-2 border-b text-sm" style={{ borderColor: bd(1) }}>
                         <div className="flex items-baseline justify-between gap-2">
                           <span className="truncate">
                             <span className={`mr-1 ${c.stance === 'bullish' ? 'text-bull' : 'text-bear'}`}>{c.stance === 'bullish' ? '▲' : '▼'}</span>

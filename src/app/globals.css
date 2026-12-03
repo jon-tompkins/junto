@@ -191,3 +191,47 @@ h1, h2, h3, h4 {
   background: rgb(var(--t-brass) / 0.08);
 }
 @media (max-width: 768px) { .research-content .chart-img { max-width: 100%; } }
+
+
+/* ── Folio skin ───────────────────────────────────────────────────
+ * Opt-in page skin (Pulse, source profiles…): warm paper palette, Fraunces
+ * display + Outfit body, rounded cards. Works by re-pointing the same --t-*
+ * tokens and --font-oswald, so every existing utility (bg-surface,
+ * text-parchment/45, …) restyles without touching component code.
+ * Wrap a page in <main className="skin-folio …">. */
+.skin-folio {
+  --t-ink: 22 18 14;
+  --t-surface: 30 25 19;
+  --t-raised: 42 35 27;
+  --t-brass: 210 162 87;
+  --t-brasslit: 226 184 114;
+  --t-parchment: 239 231 217;
+  --t-bull: 95 184 138;
+  --t-bear: 208 112 92;
+  --t-warn: 210 162 87;
+  --t-neutral: 141 116 64;
+  --t-bd: 51 43 34;
+  --s1: 181 81 63; --s2: 140 90 74; --s3: 141 116 64; --s4: 79 127 96; --s5: 63 154 107;
+  --font-oswald: var(--font-fraunces), Georgia, serif;
+  font-family: var(--font-outfit), -apple-system, BlinkMacSystemFont, sans-serif;
+  background: rgb(var(--t-ink));
+  color: rgb(var(--t-parchment));
+}
+[data-theme="light"] .skin-folio {
+  --t-ink: 245 242 234;
+  --t-surface: 251 249 244;
+  --t-raised: 239 233 219;
+  --t-brass: 138 90 18;
+  --t-brasslit: 169 132 69;
+  --t-parchment: 42 33 27;
+  --t-bull: 31 107 74;
+  --t-bear: 143 61 50;
+  --t-warn: 138 90 18;
+  --t-neutral: 107 95 85;
+  --t-bd: 224 217 202;
+  --s1: 143 61 50; --s2: 181 132 114; --s3: 184 153 90; --s4: 111 154 122; --s5: 31 107 74;
+}
+.skin-folio h1, .skin-folio h2, .skin-folio h3 { font-weight: 400; letter-spacing: -0.01em; }
+.skin-folio nav .uppercase { text-transform: none; letter-spacing: 0; }
+.skin-folio .skin-pill { border-color: rgb(var(--t-bd)); }
+.skin-folio .skin-pill:hover { border-color: rgb(var(--t-parchment) / 0.4); }

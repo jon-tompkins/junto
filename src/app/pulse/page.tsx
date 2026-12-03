@@ -5,7 +5,7 @@ import { PulseDashboard } from '@/components/pulse/PulseDashboard';
 
 export default function PulsePage() {
   return (
-    <main className="min-h-screen bg-ink text-parchment">
+    <main className="skin-folio min-h-screen bg-ink text-parchment">
       <TopNav />
       <PulseDashboard compactHeader />
     </main>

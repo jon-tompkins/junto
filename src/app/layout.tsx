@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Space_Grotesk, Oswald, IBM_Plex_Mono } from "next/font/google";
+import { Space_Grotesk, Oswald, IBM_Plex_Mono, Fraunces, Outfit } from "next/font/google";
 import { AuthProvider } from "@/components/auth-provider";
 import { PageViewTracker } from "@/components/page-view-tracker";
 import { Suspense } from "react";
@@ -21,6 +21,21 @@ const oswald = Oswald({
 const ibmPlexMono = IBM_Plex_Mono({
   subsets: ["latin"],
   variable: "--font-mono",
+  weight: ["400", "500", "600"],
+  display: "swap",
+});
+
+// Folio skin fonts (see .skin-folio in globals.css) — opt-in per page.
+const fraunces = Fraunces({
+  subsets: ["latin"],
+  variable: "--font-fraunces",
+  weight: ["400", "500"],
+  display: "swap",
+});
+
+const outfit = Outfit({
+  subsets: ["latin"],
+  variable: "--font-outfit",
   weight: ["400", "500", "600"],
   display: "swap",
 });
@@ -111,7 +126,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" data-theme="dark" suppressHydrationWarning>
-      <body className={`${spaceGrotesk.variable} ${oswald.variable} ${ibmPlexMono.variable}`}>
+      <body className={`${spaceGrotesk.variable} ${oswald.variable} ${ibmPlexMono.variable} ${fraunces.variable} ${outfit.variable}`}>
         {/* Apply the saved theme before paint to avoid a flash of the wrong palette. */}
         <script
           dangerouslySetInnerHTML={{
