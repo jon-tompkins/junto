@@ -327,7 +327,7 @@ export default function SourcesPage() {
   };
 
   return (
-    <main className="min-h-screen bg-ink text-parchment">
+    <main className="skin-folio min-h-screen bg-ink text-parchment">
       <TopNav />
 
       <div className="container mx-auto px-4 py-8 max-w-5xl">

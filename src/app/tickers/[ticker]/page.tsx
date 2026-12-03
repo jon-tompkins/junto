@@ -83,7 +83,7 @@ export default async function TickerCoveragePage({
   };
 
   return (
-    <div className="min-h-screen bg-ink text-parchment">
+    <div className="skin-folio min-h-screen bg-ink text-parchment">
       <TopNav />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       <main className="max-w-3xl mx-auto px-5 py-8">
