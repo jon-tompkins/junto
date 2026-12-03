@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { TopNav } from '@/components/top-nav';
+import { squarify } from '@/lib/treemap';
 import { MarketPicker } from '@/components/market-picker';
 
 // "The Book": a super simple Hyperliquid portfolio view — margin / net / gross,
@@ -16,37 +17,51 @@ import { loadAccount, loadMarkets, connectWallet, approveAgent, getAgentKey, pla
 const usd = (n: number) => `$${Math.round(n).toLocaleString()}`;
 const ratio = (n: number, d: number) => (d ? (n / d).toFixed(2) : '0.00') + 'x';
 
-function Tile({ p, big, onClick }: { p: Pos; big?: boolean; onClick?: (p: Pos) => void }) {
-  const up = p.pnl >= 0;
+const sgn = (n: number) => `${n >= 0 ? '+' : '−'}${usd(Math.abs(n))}`;
+const pc = (n: number) => (n >= 0 ? 'text-bull' : 'text-bear');
+
+function TreeTile({ p, r, onClick }: { p: Pos; r: { x: number; y: number; w: number; h: number }; onClick: (p: Pos) => void }) {
+  const up = p.pnl >= 0, area = (r.w * r.h) / 100; // % of the whole box
+  const lvl = area >= 12 ? 3 : area >= 4 ? 2 : area >= 1.2 ? 1 : 0;
   return (
-    <div onClick={() => !p.spot && onClick?.(p)} className={`${onClick && !p.spot ? 'cursor-pointer hover:border-brass transition ' : ''}rounded-[18px] border border-[rgb(var(--t-bd))] bg-surface ${big ? 'p-5' : 'p-3'}`}>
-      <div className="flex items-baseline justify-between gap-2">
-        <span className={`font-[var(--font-oswald)] ${big ? 'text-2xl' : 'text-lg'}`}>{p.coin}</span>
-        <span className="text-xs text-parchment/50"><span title={p.spot ? 'Spot' : 'Perp'} className="mr-1.5 rounded border border-[rgb(var(--t-bd))] px-1 text-[10px] uppercase">{p.spot ? 's' : 'p'}</span>{p.spot ? '' : `${p.lev.toFixed(p.lev % 1 ? 1 : 0)}x`}</span>
+    <div
+      title={`${p.coin} ${p.spot ? 'spot' : 'perp'} ${usd(p.notional)} · ${up ? '+' : '−'}${usd(Math.abs(p.pnl))}`}
+      onClick={() => !p.spot && onClick(p)}
+      style={{ left: `${r.x}%`, top: `${r.y}%`, width: `${r.w}%`, height: `${r.h}%` }}
+      className={`absolute p-[3px] ${p.spot ? '' : 'cursor-pointer'} group`}
+    >
+      <div className={`h-full w-full overflow-hidden rounded-[10px] border bg-surface transition ${up ? 'border-bull/30' : 'border-bear/30'} ${p.spot ? '' : 'group-hover:border-brass'} ${lvl >= 2 ? 'p-2.5' : 'p-1'}`}>
+        <div className="flex items-baseline justify-between gap-1">
+          <span className={`font-[var(--font-oswald)] leading-tight truncate ${lvl === 3 ? 'text-2xl' : lvl === 2 ? 'text-lg' : 'text-[11px]'}`}>{p.coin}</span>
+          {lvl >= 2 && <span className="text-xs text-parchment/50 shrink-0"><span title={p.spot ? 'Spot' : 'Perp'} className="mr-1 rounded border border-[rgb(var(--t-bd))] px-1 text-[10px] uppercase">{p.spot ? 's' : 'p'}</span>{p.spot ? '' : `${p.lev.toFixed(p.lev % 1 ? 1 : 0)}x`}</span>}
+        </div>
+        {lvl >= 2 && <p className={`${lvl === 3 ? 'text-3xl' : 'text-xl'} font-[var(--font-oswald)] mt-0.5`}>{usd(p.notional)}</p>}
+        {lvl >= 1 && <p className={`text-[11px] mt-0.5 ${up ? 'text-bull' : 'text-bear'}`}>{up ? '+' : '−'}{usd(Math.abs(p.pnl))}{lvl >= 2 ? ` · ${p.roe >= 0 ? '+' : ''}${p.roe.toFixed(1)}%` : ''}</p>}
+        {lvl === 0 && <p className="text-[9px] text-parchment/50 leading-none">{p.spot ? 's' : 'p'}</p>}
       </div>
-      <p className={`${big ? 'text-3xl' : 'text-xl'} font-[var(--font-oswald)] mt-1`}>{usd(p.notional)}</p>
-      <p className={`text-xs mt-1 ${up ? 'text-bull' : 'text-bear'}`}>{up ? '+' : '−'}{usd(Math.abs(p.pnl))} · {p.roe >= 0 ? '+' : ''}{p.roe.toFixed(1)}%</p>
     </div>
   );
 }
 
-const sgn = (n: number) => `${n >= 0 ? '+' : '−'}${usd(Math.abs(n))}`;
-const pc = (n: number) => (n >= 0 ? 'text-bull' : 'text-bear');
-
-function Side({ title, total, side, positions, onAdd, onTile }: { title: string; total: number; side: 'long' | 'short'; positions: Pos[]; onAdd: (s: 'long' | 'short') => void; onTile: (p: Pos) => void }) {
-  const [top, ...all] = [...positions].sort((a, b) => b.notional - a.notional);
-  const rest = all.slice(0, 8), hidden = all.length - rest.length;
+// Block area is proportional to position size, within a side and (via height) across sides.
+const BOX_W = 100, BOX_H = 120, MAX_H = 440;
+function Side({ title, total, side, positions, maxTotal, onAdd, onTile }: { title: string; total: number; side: 'long' | 'short'; positions: Pos[]; maxTotal: number; onAdd: (s: 'long' | 'short') => void; onTile: (p: Pos) => void }) {
+  const rects = useMemo(() => squarify(positions, (p) => p.notional, BOX_W, BOX_H), [positions]);
+  const h = Math.round(Math.max(150, MAX_H * (maxTotal ? total / maxTotal : 1)));
+  const upnl = positions.reduce((a, p) => a + p.pnl, 0);
   return (
     <section>
       <h2 className="text-2xl font-[var(--font-oswald)] mb-3">
         {title} <span className={`text-base ${side === 'long' ? 'text-bull' : 'text-bear'}`}>({usd(total)})</span>
-        <span className={`ml-2 text-xs ${pc(positions.reduce((a, p) => a + p.pnl, 0))}`}>{sgn(positions.reduce((a, p) => a + p.pnl, 0))} uPnL</span>
+        <span className={`ml-2 text-xs ${pc(upnl)}`}>{sgn(upnl)} uPnL</span>
       </h2>
-      <div className="rounded-[22px] border border-[rgb(var(--t-bd))] p-3 space-y-3 min-h-[200px]">
-        {top ? <Tile p={top} big onClick={onTile} /> : <p className="text-sm text-parchment/50 p-3">No {side} positions.</p>}
-        {hidden > 0 && <p className="text-xs text-parchment/50 px-1">+{hidden} smaller positions</p>}
-        {rest.length > 0 && <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">{rest.map((p) => <Tile key={p.coin + (p.spot ? ":s" : ":p")} p={p} onClick={onTile} />)}</div>}
-        <button onClick={() => onAdd(side)} className="w-full rounded-[14px] border border-dashed border-[rgb(var(--t-bd))] py-3 text-xl text-parchment/60 hover:text-brass hover:border-brass transition" aria-label={`Add to ${side}`}>+</button>
+      <div className="rounded-[22px] border border-[rgb(var(--t-bd))] p-2">
+        {rects.length ? (
+          <div className="relative w-full" style={{ height: h }}>
+            {rects.map((r) => <TreeTile key={r.item.coin + (r.item.spot ? ':s' : ':p')} p={r.item} r={{ x: (r.x / BOX_W) * 100, y: (r.y / BOX_H) * 100, w: (r.w / BOX_W) * 100, h: (r.h / BOX_H) * 100 }} onClick={onTile} />)}
+          </div>
+        ) : <p className="text-sm text-parchment/50 p-3">No {side} positions.</p>}
+        <button onClick={() => onAdd(side)} className="mt-2 w-full rounded-[14px] border border-dashed border-[rgb(var(--t-bd))] py-3 text-xl text-parchment/60 hover:text-brass hover:border-brass transition" aria-label={`Add to ${side}`}>+</button>
       </div>
     </section>
   );
@@ -168,8 +183,8 @@ function Book() {
               );
             })()}
             <div className="grid md:grid-cols-2 gap-5">
-              <Side title="Long" total={t.L} side="long" positions={t.longs} onAdd={openAdd} onTile={openClose} />
-              <Side title="Short" total={t.S} side="short" positions={t.shorts} onAdd={openAdd} onTile={openClose} />
+              <Side title="Long" total={t.L} maxTotal={Math.max(t.L, t.S)} side="long" positions={t.longs} onAdd={openAdd} onTile={openClose} />
+              <Side title="Short" total={t.S} maxTotal={Math.max(t.L, t.S)} side="short" positions={t.shorts} onAdd={openAdd} onTile={openClose} />
             </div>
           </>
         )}
