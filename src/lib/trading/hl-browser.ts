@@ -28,7 +28,7 @@ export interface Market {
 }
 
 export interface Pos { coin: string; side: 'long' | 'short'; notional: number; lev: number; pnl: number; roe: number; entry: number; szi: number; spot?: boolean }
-export interface Acct { equity: number; margin: number; positions: Pos[]; perpEquity: number; spotUsdc: number; pnl: Record<string, number> }
+export interface Acct { equity: number; margin: number; positions: Pos[]; perpEquity: number; spotUsdc: number; free: number; pnl: Record<string, number> }
 
 let marketCache: { at: number; list: Market[] } | null = null;
 
@@ -81,7 +81,7 @@ export async function loadAccount(addr: string): Promise<Acct> {
     }
   }
   // Spot: USDC counts as margin (perp + spot USDC both back trades); other tokens show as long positions.
-  let spotUsdc = 0;
+  let spotUsdc = 0, spotHold = 0;
   try {
     const [sp, meta] = await Promise.all([info({ type: 'spotClearinghouseState', user: addr }), info({ type: 'spotMetaAndAssetCtxs' })]);
     const toks: any[] = meta[0].tokens, uni: any[] = meta[0].universe, ctxs: any[] = meta[1];
@@ -89,7 +89,7 @@ export async function loadAccount(addr: string): Promise<Acct> {
     uni.forEach((u, i) => { if (u.tokens[1] === 0) px.set(u.tokens[0], Number(ctxs[i]?.markPx ?? ctxs[i]?.midPx ?? 0)); });
     for (const b of sp.balances ?? []) {
       const total = Number(b.total); if (!total) continue;
-      if (b.coin === 'USDC') { spotUsdc += total; continue; }
+      if (b.coin === 'USDC') { spotUsdc += total; spotHold += Number(b.hold) || 0; continue; }
       if (HIDDEN_SPOT.has(String(toks[b.token]?.name ?? b.coin).toLowerCase())) continue;
       const stable = /^USD/.test(b.coin);
       const mark = stable ? 1 : px.get(b.token) ?? 0;
@@ -105,7 +105,7 @@ export async function loadAccount(addr: string): Promise<Acct> {
     const pf: [string, any][] = await info({ type: 'portfolio', user: addr });
     for (const [k, v] of pf) { const h = v?.pnlHistory; if (h?.length) pnl[k] = Number(h[h.length - 1][1]); }
   } catch {}
-  return { equity: equity + spotUsdc, margin, positions, perpEquity: equity, spotUsdc, pnl };
+  return { equity: equity + spotUsdc, margin, positions, perpEquity: equity, spotUsdc, free: Math.max(0, equity + spotUsdc - margin - spotHold), pnl };
 }
 
 // ---- agent wallet -------------------------------------------------------

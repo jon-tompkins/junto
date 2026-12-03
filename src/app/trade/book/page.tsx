@@ -147,7 +147,7 @@ function Book() {
         {acct && (
           <>
             <div className="rounded-[22px] border border-[rgb(var(--t-bd))] bg-surface p-5 mb-6 grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div><p className="text-xs uppercase tracking-wider text-parchment/50">Margin</p><p className="text-3xl font-[var(--font-oswald)]">{usd(acct.equity)}</p><p className="text-xs text-parchment/50 mt-0.5">perp {usd(acct.perpEquity)} + spot USDC {usd(acct.spotUsdc)}</p></div>
+              <div><p className="text-xs uppercase tracking-wider text-parchment/50">Margin</p><p className="text-3xl font-[var(--font-oswald)]">{usd(acct.equity)}</p><p className="text-xs text-parchment/50 mt-0.5">perp {usd(acct.perpEquity)} + spot USDC {usd(acct.spotUsdc)}</p><p className="text-xs text-parchment/70 mt-0.5">Free margin <b>{usd(acct.free)}</b> <span className="text-parchment/40">({usd(acct.equity - acct.free)} in use)</span></p></div>
               <div><p className="text-xs uppercase tracking-wider text-parchment/50">Net</p><p className="text-3xl font-[var(--font-oswald)]">{usd(t.net)} <span className="text-sm text-parchment/50">({ratio(t.net, acct.equity)})</span></p></div>
               <div><p className="text-xs uppercase tracking-wider text-parchment/50">Gross</p><p className="text-3xl font-[var(--font-oswald)]">{usd(t.gross)} <span className="text-sm text-parchment/50">({ratio(t.gross, acct.equity)})</span></p></div>
               <div className="sm:col-span-3 border-t border-[rgb(var(--t-bd))] pt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
@@ -201,7 +201,7 @@ function Book() {
           const intent = m ? (closing
             ? { market: m, isBuy, sizeCoins: Math.abs(ticket.pos.szi), reduceOnly: true }
             : { market: m, isBuy, usd: usdN, leverage: levN }) : null;
-          const ok = Boolean(intent && (closing || usdN > 0));
+          const ok = Boolean(intent && (closing || (usdN > 0 && marginN <= acct.free)));
           const sideTxt = closing ? `Close ${ticket.pos.coin} ${ticket.pos.side}` : `Add to ${ticket.side}`;
           return (
             <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50" onClick={() => setTicket(null)}>
@@ -217,6 +217,7 @@ function Book() {
                       <div className="flex justify-between text-[10px] text-parchment/40"><span>1x</span><span>{maxLev}x</span></div>
                     </div>
                     {coin && !m && <p className="text-xs text-bear mb-2">Unknown market.</p>}
+                    <p className={`text-xs mb-2 ${marginN > acct.free ? 'text-bear' : 'text-parchment/50'}`}>Free margin {usd(acct.free)}{marginN > acct.free ? ' — margin exceeds what is available' : ''} <button type="button" className="underline ml-1" onClick={() => { setSize(String(Math.floor(acct.free))); setArmed(false); }}>Max</button></p>
                     {m && usdN > 0 && (
                       <div className="mb-3">
                         <p className="text-sm">Position size <b>{usd(usdN)}</b> <span className="text-parchment/50">({usd(marginN)} margin × {levN})</span></p>
