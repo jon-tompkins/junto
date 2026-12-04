@@ -695,8 +695,20 @@
    "redirectsTo": null,
    "from": [
     "(shared) components/technicals/headwinds-card.tsx",
-    "(shared) components/top-nav.tsx"
+    "(shared) components/top-nav.tsx",
+    "/sectors/[etf]"
    ]
+  },
+  {
+   "route": "/sectors/[etf]",
+   "file": "src/app/sectors/[etf]/page.tsx",
+   "loc": 237,
+   "linksTo": [
+    "/sectors",
+    "/tickers/[ticker]"
+   ],
+   "redirectsTo": null,
+   "from": []
   },
   {
    "route": "/settings",
@@ -867,7 +879,8 @@
    ],
    "redirectsTo": null,
    "from": [
-    "/sectors"
+    "/sectors",
+    "/sectors/[etf]"
    ]
   },
   {

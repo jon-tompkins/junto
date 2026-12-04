@@ -28,6 +28,7 @@ export const REGISTRY: Record<string, PageMeta> = {
   '/about': { group: 'Entry & marketing', title: 'About (old landing)', purpose: 'Original marketing landing page, moved off the home route.', access: 'public' },
   '/pulse': { group: 'Entry & marketing', title: 'Pulse', purpose: 'Market heatmap + sentiment gauge from tracked sources.', access: 'public' },
   '/sectors': { group: 'Signal: discover', title: 'Sectors & trend phases', purpose: 'Daily price-only trend phase for market, sectors, industries and every tracked name.', access: 'public' },
+  '/sectors/[etf]': { group: 'Signal: discover', title: 'Sector / industry page', purpose: 'One market, sector or industry ETF: its phase, its tracked names by phase, and recent turns (SEO landing).', access: 'public' },
   '/pricing': { group: 'Entry & marketing', title: 'Pricing', purpose: 'Tiers (Free / Pro / Operator) and upgrade.', access: 'public' },
   '/demos': { group: 'Entry & marketing', title: 'Demos', purpose: 'Sample dispatches / product demos.', access: 'public' },
   '/login': { group: 'Entry & marketing', title: 'Log in', purpose: 'Sign in / sign up (Google, X, email link).', access: 'public' },

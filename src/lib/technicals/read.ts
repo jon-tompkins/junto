@@ -120,3 +120,43 @@ export async function getBoard() {
     .limit(500);
   return { bench, names: (names ?? []) as TechRow[], changes: (changes ?? []) as Array<{ ticker: string; from_phase: Phase | null; to_phase: Phase; as_of: string }> };
 }
+
+/** One benchmark page: the ETF itself, its tracked member names, and their recent turns.
+ *  Members = names mapped to it as sector_etf / industry_etf; BTC → coins (sector 'Crypto');
+ *  SPY/QQQ/IWM have no name mapping, so their "members" are the sector + industry ETFs. */
+export async function getBenchmarkPage(etf: string, turnDays = 14) {
+  const t = etf.toUpperCase();
+  const supabase = getSupabase();
+  const bench = BENCHMARK_BY_TICKER.get(t);
+  if (!bench) return null;
+  const self = (await getTechnicals([t])).get(t) ?? null;
+  let members: TechRow[] = [];
+  let membersAreEtfs = false;
+  if (bench.tier === 'market' && t !== 'BTC') {
+    membersAreEtfs = true;
+    const m = await getTechnicals(BENCHMARKS.filter((b) => b.tier !== 'market').map((b) => b.ticker));
+    members = [...m.values()];
+  } else {
+    let q = supabase.from('ticker_technicals').select(COLS).eq('kind', 'name').limit(3000);
+    q = t === 'BTC' ? q.eq('sector', 'Crypto') : bench.tier === 'sector' ? q.eq('sector_etf', t) : q.eq('industry_etf', t);
+    const { data } = await q;
+    members = ((data ?? []) as TechRow[]).filter((r) => r.ticker !== t);
+  }
+  let changes: Array<{ ticker: string; from_phase: Phase | null; to_phase: Phase; as_of: string }> = [];
+  const tickers = members.map((m) => m.ticker);
+  if (tickers.length) {
+    const since = new Date(Date.now() - turnDays * 864e5).toISOString().slice(0, 10);
+    for (let i = 0; i < tickers.length; i += 300) {
+      const { data } = await supabase
+        .from('ticker_phase_changes')
+        .select('ticker, from_phase, to_phase, as_of')
+        .in('ticker', tickers.slice(i, i + 300))
+        .gte('as_of', since)
+        .order('as_of', { ascending: false })
+        .limit(500);
+      changes.push(...((data ?? []) as typeof changes));
+    }
+    changes = changes.sort((a, b) => b.as_of.localeCompare(a.as_of));
+  }
+  return { bench, self, members, membersAreEtfs, changes };
+}

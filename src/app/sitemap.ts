@@ -1,6 +1,7 @@
 import { MetadataRoute } from 'next';
 import { getSupabase } from '@/lib/db/client';
 import { getPublicDeliveredRuns } from '@/lib/db/newsletter-runs';
+import { BENCHMARKS } from '@/lib/technicals/universe';
 import { buildSourcePages, buildTickerPages, buildDispatchPages } from '@/lib/seo/sitemap';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
@@ -12,6 +13,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${baseUrl}/trade/top-traders`, lastModified: new Date(), changeFrequency: 'daily', priority: 0.8 },
     { url: `${baseUrl}/pulse`, lastModified: new Date(), changeFrequency: 'hourly', priority: 0.9 },
     { url: `${baseUrl}/sectors`, lastModified: new Date(), changeFrequency: 'daily', priority: 0.8 },
+    ...BENCHMARKS.map((b) => ({
+      url: `${baseUrl}/sectors/${b.ticker.toLowerCase()}`,
+      lastModified: new Date(),
+      changeFrequency: 'daily' as const,
+      priority: 0.7,
+    })),
     { url: `${baseUrl}/explore`, lastModified: new Date(), changeFrequency: 'daily', priority: 0.9 },
     { url: `${baseUrl}/juntos`, lastModified: new Date(), changeFrequency: 'daily', priority: 0.8 },
     { url: `${baseUrl}/leaderboard`, lastModified: new Date(), changeFrequency: 'daily', priority: 0.8 },

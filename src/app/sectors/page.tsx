@@ -27,7 +27,7 @@ function BenchRow({ row, label, ticker, mix }: { row?: TechRow; label: string; t
     <li className="py-2">
       <div className="flex items-center justify-between gap-3">
         <span className="min-w-0 truncate">
-          <Link href={mix ? `/sectors?s=${ticker}#names` : `/tickers/${ticker}`} className="text-sm text-parchment/90 hover:text-brass">
+          <Link href={`/sectors/${ticker.toLowerCase()}`} className="text-sm text-parchment/90 hover:text-brass">
             {label}
           </Link>{' '}
           <span className="text-xs font-mono text-parchment/45">{ticker}</span>
