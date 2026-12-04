@@ -17,6 +17,9 @@ export const metadata: Metadata = {
 
 const fmt = (x: number | null | undefined) => (x == null ? '—' : `${x >= 0 ? '+' : ''}${x.toFixed(1)}%`);
 const NAME_CAP = 24;
+const NAME_CAP_MOBILE = 8;
+const TURN_CAP = 30;
+const TURN_PHASES: Phase[] = ['breaking_out', 'bottoming', 'rolling_over'];
 
 function BenchRow({ row, label, ticker, mix }: { row?: TechRow; label: string; ticker: string; mix?: Partial<Record<Phase, number>> }) {
   const total = mix ? Object.values(mix).reduce((s, n) => s + (n ?? 0), 0) : 0;
@@ -121,16 +124,32 @@ export default async function SectorsPage({ searchParams }: { searchParams: Prom
 
         {breakouts.length > 0 && (
           <section className="mb-8">
-            <h2 className="text-[11px] uppercase tracking-wide text-brass/70 font-[var(--font-oswald)] mb-2">Turns this week</h2>
-            <div className="flex flex-wrap gap-2">
-              {breakouts.slice(0, 40).map((c) => (
-                <Link key={`${c.ticker}-${c.as_of}`} href={`/tickers/${c.ticker}`} className="flex items-center gap-1.5 rounded border border-[rgb(var(--t-brass)/0.18)] px-2 py-1 hover:bg-surface">
-                  <span className="text-sm text-brass">${c.ticker}</span>
-                  <PhaseChip phase={c.to_phase} small />
-                  <span className="text-[10px] font-mono text-parchment/40">{c.as_of.slice(5)}</span>
-                </Link>
-              ))}
-            </div>
+            <h2 className="text-[11px] uppercase tracking-wide text-brass/70 font-[var(--font-oswald)] mb-2">
+              Turns this week
+              <span className="normal-case tracking-normal font-mono text-parchment/40"> · {breakouts.length} names, latest {breakouts.reduce((m, c) => (c.as_of > m ? c.as_of : m), '').slice(5)}</span>
+            </h2>
+            <ul className="rounded-lg border border-[rgb(var(--t-brass)/0.12)] divide-y divide-[rgb(var(--t-brass)/0.12)]">
+              {TURN_PHASES.map((p) => {
+                const list = breakouts.filter((c) => c.to_phase === p);
+                if (!list.length) return null;
+                return (
+                  <li key={p} className="flex flex-col sm:flex-row sm:items-baseline gap-1.5 sm:gap-3 px-3 py-2">
+                    <span className="flex items-center gap-2 shrink-0 sm:w-40">
+                      <PhaseChip phase={p} small />
+                      <span className="text-[11px] font-mono text-parchment/45">{list.length}</span>
+                    </span>
+                    <span className="flex flex-wrap gap-x-3 gap-y-1 text-xs font-mono">
+                      {list.slice(0, TURN_CAP).map((c) => (
+                        <Link key={`${c.ticker}-${c.as_of}`} href={`/tickers/${c.ticker}`} title={`${c.from_phase ? PHASE_LABEL[c.from_phase] : 'new'} → ${PHASE_LABEL[c.to_phase]} on ${c.as_of}`} className="text-brass hover:underline">
+                          ${c.ticker}
+                        </Link>
+                      ))}
+                      {list.length > TURN_CAP && <span className="text-parchment/40">+{list.length - TURN_CAP}</span>}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
           </section>
         )}
 
@@ -155,8 +174,8 @@ export default async function SectorsPage({ searchParams }: { searchParams: Prom
                     <span className="text-[11px] font-mono text-parchment/45">{list.length}</span>
                   </div>
                   <ul className="space-y-0.5">
-                    {list.slice(0, NAME_CAP).map((n) => (
-                      <li key={n.ticker} className="flex items-baseline justify-between text-xs font-mono">
+                    {list.slice(0, NAME_CAP).map((n, i) => (
+                      <li key={n.ticker} className={`${i >= NAME_CAP_MOBILE ? 'hidden sm:flex' : 'flex'} items-baseline justify-between text-xs font-mono`}>
                         <Link href={`/tickers/${n.ticker}`} className="text-parchment/85 hover:text-brass">
                           ${n.ticker}
                         </Link>
@@ -164,7 +183,8 @@ export default async function SectorsPage({ searchParams }: { searchParams: Prom
                       </li>
                     ))}
                   </ul>
-                  {list.length > NAME_CAP && <div className="mt-1 text-[11px] text-parchment/40">+{list.length - NAME_CAP} more</div>}
+                  {list.length > NAME_CAP_MOBILE && <div className="mt-1 text-[11px] text-parchment/40 sm:hidden">+{list.length - NAME_CAP_MOBILE} more</div>}
+                  {list.length > NAME_CAP && <div className="mt-1 text-[11px] text-parchment/40 hidden sm:block">+{list.length - NAME_CAP} more</div>}
                 </div>
               );
             })}
