@@ -65,9 +65,9 @@ export function PhaseChart({ series, className = '' }: { series: PhaseSeries; cl
           ))}
           <path d={path(series.c)} fill="none" stroke="rgb(var(--t-parchment))" strokeWidth={1.75} vectorEffect="non-scaling-stroke" />
         </svg>
-        <span className="pointer-events-none absolute left-1 top-0.5 text-[10px] font-mono text-parchment/45">{fmtPx(maxC)}</span>
-        <span className="pointer-events-none absolute left-1 bottom-5 text-[10px] font-mono text-parchment/45">{fmtPx(minC)}</span>
-        <span className="pointer-events-none absolute right-1 top-0.5 text-[10px] font-mono text-parchment/80">last {fmtPx(last)}</span>
+        <span className="pointer-events-none absolute left-1 top-0.5 text-[10px] font-mono text-parchment/60 bg-black/60 rounded-sm px-0.5">{fmtPx(maxC)}</span>
+        <span className="pointer-events-none absolute left-1 bottom-5 text-[10px] font-mono text-parchment/60 bg-black/60 rounded-sm px-0.5">{fmtPx(minC)}</span>
+        <span className="pointer-events-none absolute right-1 top-0.5 text-[10px] font-mono text-parchment/85 bg-black/60 rounded-sm px-0.5">last {fmtPx(last)}</span>
       </div>
       <div className="flex justify-between text-[10px] font-mono text-parchment/40 mt-0.5">
         <span>{monthDay(series.d[0])}</span>
