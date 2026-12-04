@@ -60,10 +60,10 @@ export async function HeadwindsCard({ ticker }: { ticker: string }) {
         {tiers.map((x) => (
           <li key={x.tier} className={`flex items-center${x.tier === 'Narrative' ? ' border-t border-dashed border-[rgb(var(--t-brass)/0.25)]' : ''} justify-between gap-3 py-1.5`}>
             <span className="flex items-baseline gap-2 min-w-0">
-              <span className="text-[10px] uppercase tracking-wide text-parchment/45 w-14 shrink-0">{x.tier}</span>
+              <span className="text-[10px] uppercase tracking-wide text-parchment/45 w-[4.75rem] shrink-0">{x.tier}</span>
               <span className="text-sm text-parchment/85 truncate">
-                {x.tier === 'Name' ? x.label : `${x.label} `}
-                {x.tier !== 'Name' && <span className="text-parchment/45 font-mono text-xs">{x.ticker}</span>}
+                {x.row && x.tier !== 'Name' ? `${x.label} ` : x.label}
+                {x.row && x.tier !== 'Name' && <span className="text-parchment/45 font-mono text-xs">{x.ticker}</span>}
               </span>
             </span>
             <span className="flex items-center gap-3 shrink-0">
