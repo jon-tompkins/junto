@@ -375,11 +375,13 @@ export async function getTickerStances(ticker: string): Promise<TickerStance[]> 
   }
   const { data: sources } = await supabase
     .from('sources')
-    .select('id, handle_or_url, display_name')
+    .select('id, handle_or_url, display_name, is_reporter')
     .in('id', rows.map((r) => r.source_id));
   const byId = new Map((sources ?? []).map((s) => [s.id, s]));
   return rows.flatMap((r) => {
     const src = byId.get(r.source_id);
+    // Wire/news accounts report, they don't make calls: keep them off the stance board.
+    if (src?.is_reporter) return [];
     // Non-Twitter sources store a URL here — no /sources/[handle] page to link.
     const handle = src?.handle_or_url?.replace(/^@/, '');
     if (!handle || handle.includes('/')) return [];
