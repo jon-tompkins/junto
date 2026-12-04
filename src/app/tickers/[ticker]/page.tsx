@@ -8,6 +8,9 @@ import { getPublicRunsByTicker } from '@/lib/db/newsletter-runs';
 import { getTickerStances } from '@/lib/db/source-analyst-profiles';
 import { HeadwindsCard } from '@/components/technicals/headwinds-card';
 import { getTechnicals } from '@/lib/technicals/read';
+import { TickerChat } from '@/components/ticker-chat';
+import { ResearchReports } from '@/components/research-reports';
+import { classifyTicker } from '@/lib/prices';
 
 const BASE = 'https://www.myjunto.xyz';
 
@@ -100,6 +103,10 @@ export default async function TickerCoveragePage({
 
         <HeadwindsCard ticker={t} />
 
+        <div className="mb-8">
+          <TickerChat ticker={t} />
+        </div>
+
         {stances.length > 0 && (
           <section className="mb-8 rounded-lg border border-[rgb(var(--t-brass)/0.18)] bg-surface p-4">
             <div className="flex items-baseline justify-between gap-3 mb-3">
@@ -145,6 +152,8 @@ export default async function TickerCoveragePage({
             </Link>
           </section>
         )}
+
+        {classifyTicker(t) === 'equity' && <ResearchReports ticker={t} />}
 
         <SignupCTA context="ticker" subject={t} />
 
