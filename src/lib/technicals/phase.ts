@@ -201,9 +201,11 @@ function decide(
 }
 
 /** Net headwind (−) / tailwind (+) across tiers, weighted toward the name itself. */
-export function stackScore(tiers: Array<{ weight: number; phase: Phase | null }>): number | null {
-  const live = tiers.filter((t) => t.phase);
+export function stackScore(tiers: Array<{ weight: number; phase: Phase | null; score?: number | null }>): number | null {
+  // A tier contributes its phase score, or an explicit score (narrative/memetics); tiers with neither are skipped.
+  const val = (t: (typeof tiers)[number]) => (t.phase ? PHASE_SCORE[t.phase] : t.score ?? null);
+  const live = tiers.filter((t) => val(t) != null);
   if (!live.length) return null;
   const w = live.reduce((s, t) => s + t.weight, 0);
-  return Math.round((live.reduce((s, t) => s + t.weight * PHASE_SCORE[t.phase!], 0) / w) * 100) / 100;
+  return Math.round((live.reduce((s, t) => s + t.weight * val(t)!, 0) / w) * 100) / 100;
 }

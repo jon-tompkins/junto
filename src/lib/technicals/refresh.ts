@@ -70,6 +70,18 @@ export async function refreshTechnicals(opts: { budgetMs?: number; concurrency?:
   const names = opts.only ?? (await nameUniverse(opts.days ?? 120));
   const all = [...new Set([...BENCHMARKS.map((b) => b.ticker), ...names.map((n) => n.toUpperCase())])];
 
+  // Coins missing from prices.ts CRYPTO_TICKERS (ZEC, HYPE…) would be fetched as stocks;
+  // trust the extractor's asset_class label instead.
+  const cryptoHint = new Set<string>();
+  for (let i = 0; i < all.length; i += 300) {
+    const { data } = await supabase
+      .from('source_positions')
+      .select('ticker')
+      .eq('asset_class', 'crypto')
+      .in('ticker', all.slice(i, i + 300));
+    for (const r of data ?? []) cryptoHint.add(String(r.ticker).toUpperCase());
+  }
+
   const existing = new Map<string, { phase: string; phase_since: string | null; updated_at: string; profile_checked_at: string | null; sector: string | null; industry: string | null }>();
   for (let i = 0; i < all.length; i += 300) {
     const { data, error } = await supabase
@@ -98,7 +110,7 @@ export async function refreshTechnicals(opts: { budgetMs?: number; concurrency?:
 
   async function one(ticker: string) {
     const bench = BENCHMARK_BY_TICKER.get(ticker);
-    const got = await fetchBars(ticker, bench && ticker !== 'BTC' ? 'etf' : undefined);
+    const got = await fetchBars(ticker, bench && ticker !== 'BTC' ? 'etf' : cryptoHint.has(ticker) ? 'crypto' : undefined);
     const res = got && classifyPhase(got.bars);
     if (!got || !res) {
       noData++;
@@ -109,13 +121,18 @@ export async function refreshTechnicals(opts: { budgetMs?: number; concurrency?:
 
     let sector = prev?.sector ?? null, industry = prev?.industry ?? null;
     let profileAt = prev?.profile_checked_at ?? null;
-    const isEquityName = !bench && classifyTicker(ticker) === 'equity';
+    const isEquityName = !bench && classifyTicker(ticker) === 'equity' && !cryptoHint.has(ticker) && got.source !== 'hyperliquid';
     const profileStale = !profileAt || Date.now() - new Date(profileAt).getTime() > PROFILE_TTL_DAYS * 864e5;
     if (isEquityName && profileStale && profiles < 200) {
       const p = await nasdaqProfile(ticker);
       profiles++;
       profileAt = new Date().toISOString();
       if (p) ({ sector, industry } = p);
+    }
+    // Coins: 'Crypto' sector (no ETF) so the Tape uses BTC, not SPY, as the market tier.
+    if (!bench && (cryptoHint.has(ticker) || classifyTicker(ticker) === 'crypto')) {
+      sector = 'Crypto';
+      industry = null;
     }
 
     const row = {

@@ -59,15 +59,44 @@ async function nasdaqBars(symbol: string, assetclass: 'stocks' | 'etf' | 'crypto
   }
 }
 
+/** Hyperliquid perp daily candles: free, no key, covers HL-listed coins Nasdaq lacks (ZEC, HYPE…).
+ *  Drops the in-progress candle and empty pre-listing placeholders (n = 0). */
+async function hyperliquidBars(coin: string): Promise<Bars | null> {
+  try {
+    const startTime = Date.now() - 430 * 864e5;
+    const r = await fetch('https://api.hyperliquid.xyz/info', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'candleSnapshot', req: { coin, interval: '1d', startTime } }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!r.ok) return null;
+    const rows = (await r.json()) as Array<{ t: number; T: number; c: string; n: number }>;
+    if (!Array.isArray(rows)) return null;
+    const out: Bars = { d: [], c: [] };
+    for (const x of rows) {
+      const c = parseFloat(x.c);
+      if (x.T > Date.now() || !x.n || !(c > 0)) continue;
+      out.d.push(new Date(x.t).toISOString().slice(0, 10));
+      out.c.push(c);
+    }
+    return out.c.length ? out : null;
+  } catch {
+    return null;
+  }
+}
+
 /** `kind` hint lets ETFs skip the stocks→etf retry on Nasdaq. */
-export async function fetchBars(ticker: string, kind?: 'etf'): Promise<{ bars: Bars; source: 'yahoo' | 'nasdaq' } | null> {
-  const type = classifyTicker(ticker);
+export async function fetchBars(ticker: string, kind?: 'etf' | 'crypto'): Promise<{ bars: Bars; source: 'yahoo' | 'nasdaq' | 'hyperliquid' } | null> {
+  const type = kind === 'crypto' ? 'crypto' : classifyTicker(ticker);
   if (type === 'theme') return null;
   const y = await yahooBars(type === 'crypto' ? `${ticker}-USD` : ticker);
   if (y) return { bars: y, source: 'yahoo' };
   if (type === 'crypto') {
     const b = await nasdaqBars(ticker, 'crypto');
-    return b ? { bars: b, source: 'nasdaq' } : null;
+    if (b) return { bars: b, source: 'nasdaq' };
+    const h = await hyperliquidBars(ticker);
+    return h ? { bars: h, source: 'hyperliquid' } : null;
   }
   const order: Array<'stocks' | 'etf'> = kind === 'etf' ? ['etf', 'stocks'] : ['stocks', 'etf'];
   for (const cls of order) {

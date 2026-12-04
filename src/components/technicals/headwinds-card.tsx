@@ -1,7 +1,27 @@
 import Link from 'next/link';
 import { getStack } from '@/lib/technicals/read';
 import { PHASE_BLURB } from '@/lib/technicals/phase';
+import { MEME_LABEL, NARRATIVE_LABEL, type MemeRead, type NarrativeRead } from '@/lib/technicals/sentiment';
 import { PhaseChip } from './phase-chip';
+
+function toneCls(score: number | null | undefined) {
+  if (score == null || Math.abs(score) < 0.3) return 'border-parchment/20 text-parchment/60';
+  return score > 0 ? 'border-bull/40 text-bull' : 'border-bear/40 text-bear';
+}
+
+function CrowdChip({ text, score, title }: { text: string; score: number | null | undefined; title: string }) {
+  return (
+    <span title={title} className={`inline-flex items-center rounded border font-mono whitespace-nowrap px-1 py-0 text-[10px] ${toneCls(score)}`}>
+      {text}
+    </span>
+  );
+}
+
+function crowdDetail(tier: string, n: NarrativeRead | null, m: MemeRead | null): string {
+  if (tier === 'Narrative' && n) return `${n.bulls} bull · ${n.bears} bear · ${n.live} live`;
+  if (tier === 'Memetics' && m) return `${m.active7} active 7d · ${m.new7} new`;
+  return '';
+}
 
 const fmt = (x: number | null | undefined) => (x == null ? '—' : `${x >= 0 ? '+' : ''}${x.toFixed(1)}%`);
 
@@ -17,7 +37,7 @@ function netLabel(net: number): { text: string; cls: string } {
 export async function HeadwindsCard({ ticker }: { ticker: string }) {
   const stack = await getStack(ticker).catch(() => null);
   if (!stack || !stack.self) return null;
-  const { tiers, net, self } = stack;
+  const { tiers, net, self, narrative, memetics } = stack;
   const nl = net == null ? null : netLabel(net);
   const m = self.metrics;
 
@@ -38,7 +58,7 @@ export async function HeadwindsCard({ ticker }: { ticker: string }) {
 
       <ul className="divide-y divide-[rgb(var(--t-brass)/0.12)] mb-3">
         {tiers.map((x) => (
-          <li key={x.tier} className="flex items-center justify-between gap-3 py-1.5">
+          <li key={x.tier} className={`flex items-center${x.tier === 'Narrative' ? ' border-t border-dashed border-[rgb(var(--t-brass)/0.25)]' : ''} justify-between gap-3 py-1.5`}>
             <span className="flex items-baseline gap-2 min-w-0">
               <span className="text-[10px] uppercase tracking-wide text-parchment/45 w-14 shrink-0">{x.tier}</span>
               <span className="text-sm text-parchment/85 truncate">
@@ -48,9 +68,25 @@ export async function HeadwindsCard({ ticker }: { ticker: string }) {
             </span>
             <span className="flex items-center gap-3 shrink-0">
               <span className="hidden sm:inline text-[11px] font-mono text-parchment/50">
-                {x.row ? `vs 50d ${fmt(x.row.metrics.d50)}` : ''}
+                {x.row ? `vs 50d ${fmt(x.row.metrics.d50)}` : crowdDetail(x.tier, narrative, memetics)}
               </span>
-              {x.row ? <PhaseChip phase={x.row.phase} small /> : <span className="text-[11px] text-parchment/40">—</span>}
+              {x.tier === 'Narrative' && narrative ? (
+                <CrowdChip
+                  text={NARRATIVE_LABEL[narrative.state]}
+                  score={narrative.score}
+                  title="Conviction-weighted stance of tracked analysts who restated it in the last 30 days (news/wire accounts excluded)"
+                />
+              ) : x.tier === 'Memetics' && memetics ? (
+                <CrowdChip
+                  text={MEME_LABEL[memetics.state]}
+                  score={memetics.score}
+                  title="How much attention tracked analysts are paying this week vs the last 30 days. Counts as a tailwind when the crowd is bullish, a headwind when bearish."
+                />
+              ) : x.row ? (
+                <PhaseChip phase={x.row.phase} small />
+              ) : (
+                <span className="text-[11px] text-parchment/40">—</span>
+              )}
             </span>
           </li>
         ))}

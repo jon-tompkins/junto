@@ -53,3 +53,8 @@ test('sharp bounce off a fresh low in a downtrend → bottoming, not dropping', 
   const r = classifyPhase(bars(260, (i) => (i < 252 ? 100 * 0.995 ** i : 100 * 0.995 ** 252 * (1 + 0.035 * (i - 252)))))!;
   assert.equal(r.phase, 'bottoming');
 });
+
+test('stackScore folds in explicit scores for phase-less tiers', () => {
+  assert.equal(stackScore([{ weight: 1, phase: 'running', score: null }, { weight: 1, phase: null, score: -2 }]), 0);
+  assert.equal(stackScore([{ weight: 1, phase: null, score: null }]), null);
+});

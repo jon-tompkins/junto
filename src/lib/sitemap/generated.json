@@ -686,6 +686,19 @@
    ]
   },
   {
+   "route": "/sectors",
+   "file": "src/app/sectors/page.tsx",
+   "loc": 200,
+   "linksTo": [
+    "/tickers/[ticker]"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/technicals/headwinds-card.tsx",
+    "(shared) components/top-nav.tsx"
+   ]
+  },
+  {
    "route": "/settings",
    "file": "src/app/settings/page.tsx",
    "loc": 629,
@@ -847,13 +860,15 @@
   {
    "route": "/tickers/[ticker]",
    "file": "src/app/tickers/[ticker]/page.tsx",
-   "loc": 167,
+   "loc": 171,
    "linksTo": [
     "/newsletter/[id]/[runId]",
     "/sources/[handle]"
    ],
    "redirectsTo": null,
-   "from": []
+   "from": [
+    "/sectors"
+   ]
   },
   {
    "route": "/today",
@@ -904,21 +919,23 @@
   {
    "route": "/trade/basket",
    "file": "src/app/trade/basket/page.tsx",
-   "loc": 175,
+   "loc": 177,
    "linksTo": [
     "/trade/book"
    ],
    "redirectsTo": null,
    "from": [
-    "/trade"
+    "/trade",
+    "/trade/book"
    ]
   },
   {
    "route": "/trade/book",
    "file": "src/app/trade/book/page.tsx",
-   "loc": 200,
+   "loc": 317,
    "linksTo": [
-    "/trade"
+    "/trade",
+    "/trade/basket"
    ],
    "redirectsTo": null,
    "from": [
@@ -1113,6 +1130,9 @@
   "components/signup-cta.tsx": [
    "/login"
   ],
+  "components/technicals/headwinds-card.tsx": [
+   "/sectors"
+  ],
   "components/top-nav.tsx": [
    "/",
    "/dashboard",
@@ -1127,6 +1147,7 @@
    "/positions",
    "/pricing",
    "/pulse",
+   "/sectors",
    "/settings",
    "/sources",
    "/theses",
@@ -1218,6 +1239,14 @@
    "schedule": "30 21 * * *"
   },
   {
+   "path": "/api/cron/technicals",
+   "schedule": "15 22 * * *"
+  },
+  {
+   "path": "/api/cron/technicals",
+   "schedule": "15 23 * * *"
+  },
+  {
    "path": "/api/cron/hl-roster",
    "schedule": "5 0 * * *"
   },
@@ -1232,16 +1261,21 @@
   {
    "path": "/api/cron/source-roster-expansion",
    "schedule": "0 14 * * 1"
+  },
+  {
+   "path": "/api/cron/basket-rebalance",
+   "schedule": "*/30 * * * *"
   }
  ],
  "apiGroups": {
   "/api/admin": 52,
   "/api/ailmanack": 1,
   "/api/auth": 1,
+  "/api/baskets": 1,
   "/api/broker": 2,
   "/api/clubs": 1,
   "/api/credits": 1,
-  "/api/cron": 17,
+  "/api/cron": 19,
   "/api/email": 1,
   "/api/featured": 1,
   "/api/feed": 1,
