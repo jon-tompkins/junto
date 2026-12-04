@@ -139,6 +139,14 @@ export default async function TickerCoveragePage({
                 </span>
               ))}
             </div>
+            <div className="flex items-baseline justify-between gap-3 pb-1 text-[10px] uppercase tracking-wide text-parchment/45 border-b border-[rgb(var(--t-brass)/0.12)]">
+              <span>Analyst</span>
+              <span className="flex items-baseline gap-3 font-mono">
+                <span title="Return of the call since it was made (shorts count a drop as a gain)">Call return</span>
+                <span className="w-12 text-right">Since</span>
+                <span className="w-14 text-right">Stance</span>
+              </span>
+            </div>
             <ul className="divide-y divide-[rgb(var(--t-brass)/0.12)]">
               {stances.slice(0, MAX_ANALYSTS).map((s) => (
                 <li key={s.handle} className="flex items-baseline justify-between gap-3 py-1.5">
@@ -146,13 +154,18 @@ export default async function TickerCoveragePage({
                     @{s.handle}
                   </Link>
                   <span className="flex items-baseline gap-3 text-xs font-mono whitespace-nowrap">
-                    {s.mark_return_pct != null && (
+                    {s.mark_return_pct != null ? (
                       <span className={s.mark_return_pct >= 0 ? 'text-bull' : 'text-bear'}>
                         {s.mark_return_pct >= 0 ? '+' : ''}
                         {s.mark_return_pct.toFixed(1)}%
                       </span>
+                    ) : (
+                      <span className="text-parchment/35">—</span>
                     )}
-                    <span className={STANCE_TEXT[s.stance] ?? 'text-parchment/60'}>{s.stance}</span>
+                    <span className="w-12 text-right text-parchment/50">
+                      {s.since ? new Date(`${s.since}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : '—'}
+                    </span>
+                    <span className={`w-14 text-right ${STANCE_TEXT[s.stance] ?? 'text-parchment/60'}`}>{s.stance}</span>
                   </span>
                 </li>
               ))}
