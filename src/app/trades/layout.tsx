@@ -10,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function TradesLayout({ children }: { children: React.ReactNode }) {
-  return children;
+  return <div className="skin-folio min-h-screen bg-ink text-parchment">{children}</div>;
 }

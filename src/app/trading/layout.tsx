@@ -14,7 +14,7 @@ export default async function TradingLayout({ children }: { children: React.Reac
   const access = await getTradingAccess();
   if (!access) redirect('/pricing?upgrade=operator');
   return (
-    <>
+    <div className="skin-folio min-h-screen bg-ink text-parchment">
       {children}
       <footer className="max-w-6xl mx-auto px-4 sm:px-6 pb-10 pt-2 text-[11px] text-parchment/50 font-[var(--font-oswald)] uppercase tracking-wide flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2">
         <span>Powered by</span>
@@ -28,6 +28,6 @@ export default async function TradingLayout({ children }: { children: React.Reac
         </a>
         <span className="leading-relaxed sm:leading-none">orders, positions, and protective brackets execute in your own Alpaca account.</span>
       </footer>
-    </>
+    </div>
   );
 }
