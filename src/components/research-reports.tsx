@@ -126,7 +126,30 @@ export function ResearchReports({ ticker }: { ticker: string }) {
           </a>.
         </div>
       ) : (
-        <div className="bg-surface border border-[rgb(var(--t-brass) / 0.28)] rounded overflow-x-auto">
+        <>
+        {/* Phones: tappable cards (the table pushed Title + View off-screen) */}
+        <ul className="sm:hidden bg-surface border border-[rgb(var(--t-brass) / 0.28)] rounded divide-y divide-[rgb(var(--t-brass) / 0.1)]">
+          {reports.map((r) => (
+            <li key={r.id}>
+              <a href={reportPath(r)} target="_blank" rel="noopener" className="block px-4 py-3 hover:bg-raised transition">
+                <div className="flex items-center gap-2 font-mono text-xs">
+                  <span className="text-parchment/60">{new Date(r.date).toLocaleDateString()}</span>
+                  {r.report_price != null && (
+                    <span className="text-parchment/80">${r.report_price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  )}
+                  {r.rating && (
+                    <span className={`text-[10px] uppercase font-semibold px-2 py-0.5 rounded-sm border ${ratingClass(r.rating)}`}>
+                      {r.rating}
+                    </span>
+                  )}
+                  <span className="ml-auto text-brass whitespace-nowrap">View →</span>
+                </div>
+                <div className="mt-1 text-sm text-parchment/80 leading-snug">{r.title}</div>
+              </a>
+            </li>
+          ))}
+        </ul>
+        <div className="hidden sm:block bg-surface border border-[rgb(var(--t-brass) / 0.28)] rounded overflow-x-auto">
           <table className="w-full min-w-[560px] text-sm">
             <thead>
               <tr className="border-b border-[rgb(var(--t-brass) / 0.28)] text-[10px] uppercase tracking-wider text-parchment/45 font-[var(--font-oswald)]">
@@ -177,6 +200,7 @@ export function ResearchReports({ ticker }: { ticker: string }) {
             </tbody>
           </table>
         </div>
+        </>
       )}
     </section>
   );
