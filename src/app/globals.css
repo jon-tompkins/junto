@@ -231,6 +231,18 @@ h1, h2, h3, h4 {
   --t-bd: 224 217 202;
   --s1: 143 61 50; --s2: 181 132 114; --s3: 184 153 90; --s4: 111 154 122; --s5: 31 107 74;
 }
+/* @theme --color-* tokens are resolved at :root, so a skin-folio WRAPPER
+ * (layout) wouldn't reach nested bg-ink/text-parchment. Re-resolve them here. */
+.skin-folio {
+  --color-ink:       rgb(var(--t-ink));
+  --color-surface:   rgb(var(--t-surface));
+  --color-raised:    rgb(var(--t-raised));
+  --color-brass:     rgb(var(--t-brass));
+  --color-brasslit:  rgb(var(--t-brasslit));
+  --color-parchment: rgb(var(--t-parchment));
+  --color-bull:      rgb(var(--t-bull));
+  --color-bear:      rgb(var(--t-bear));
+}
 .skin-folio h1, .skin-folio h2, .skin-folio h3 { font-weight: 400; letter-spacing: -0.01em; }
 .skin-folio nav .uppercase { text-transform: none; letter-spacing: 0; }
 .skin-folio .skin-pill { border-color: rgb(var(--t-bd)); }
