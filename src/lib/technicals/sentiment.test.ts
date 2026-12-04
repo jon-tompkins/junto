@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readMemetics, readNarrative, type PositionLite } from './sentiment';
+import { crowdVsTape, readMemetics, readNarrative, type PositionLite } from './sentiment';
 
 const NOW = Date.UTC(2026, 11, 4);
 const ago = (n: number) => new Date(NOW - n * 864e5).toISOString().slice(0, 10);
@@ -40,4 +40,18 @@ test('memetics: cooling when most 30d voices went silent this week', () => {
   const m = readMemetics(pos, readNarrative(pos, NOW), NOW);
   assert.equal(m.state, 'cooling');
   assert.equal(m.score, -1);
+});
+
+const nr = (net: number, live = 10) => ({ state: 'split' as const, net, bulls: 6, bears: 3, live, score: net * 2 });
+test('crowdVsTape flags bullish crowd vs dropping tape', () => {
+  assert.equal(crowdVsTape(nr(0.3), -2, 'Dropping')?.kind, 'crowd_bull_tape_bear');
+});
+test('crowdVsTape flags bearish crowd vs running tape', () => {
+  assert.equal(crowdVsTape(nr(-0.4), 2, 'Running')?.kind, 'crowd_bear_tape_bull');
+});
+test('crowdVsTape stays quiet when aligned, mild, or thin', () => {
+  assert.equal(crowdVsTape(nr(0.6), 2, 'Running'), null);
+  assert.equal(crowdVsTape(nr(0.1), -2, 'Dropping'), null);
+  assert.equal(crowdVsTape(nr(0.3), -0.5, 'Bottoming'), null);
+  assert.equal(crowdVsTape(nr(0.6, 2), -2, 'Dropping'), null);
 });

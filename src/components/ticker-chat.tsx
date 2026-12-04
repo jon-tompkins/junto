@@ -14,6 +14,13 @@ interface ChatMessage {
 }
 
 /** Ask myjunto about one ticker: answers from tracked analyst calls + daily technicals. */
+const STARTERS = [
+  'Who is still bullish on $T, and does the chart agree?',
+  'What would flip the trend on $T?',
+  'Is the sector a headwind or tailwind?',
+  'Who has the best track record on $T?',
+];
+
 export function TickerChat({ ticker }: TickerChatProps) {
   const disabled = false;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -31,9 +38,13 @@ export function TickerChat({ ticker }: TickerChatProps) {
     container.scrollTop += el.getBoundingClientRect().top - container.getBoundingClientRect().top;
   }, [messages]);
 
-  async function handleSubmit(e: React.FormEvent) {
+  function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const q = input.trim();
+    void ask(input);
+  }
+
+  async function ask(raw: string) {
+    const q = raw.trim();
     if (!q || loading) return;
 
     setInput('');
@@ -92,10 +103,21 @@ export function TickerChat({ ticker }: TickerChatProps) {
       {/* Messages */}
       <div ref={scrollRef} className="max-h-80 min-h-[8rem] overflow-y-auto p-4 space-y-3">
         {messages.length === 0 && (
-          <div className="text-center py-8 text-parchment/45 text-sm">
-            <p className="mb-2">Answers from the analyst calls we track and the daily technicals</p>
-            <p className="text-xs">e.g. &ldquo;Who&rsquo;s still bullish, and is the chart agreeing?&rdquo;</p>
-            <p className="text-xs mt-1">&ldquo;Is the sector a headwind right now?&rdquo;</p>
+          <div className="py-3 text-parchment/55 text-sm">
+            <p className="mb-3 text-center text-xs">Answers from the analyst calls we track and the daily technicals. Tap one to ask:</p>
+            <div className="flex flex-wrap justify-center gap-2">
+              {STARTERS.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  disabled={loading}
+                  onClick={() => void ask(q.replace('$T', `$${ticker}`))}
+                  className="rounded-full border border-brass/30 px-3 py-1 text-xs text-parchment/80 hover:border-brass/60 hover:text-parchment disabled:opacity-40 transition-colors"
+                >
+                  {q.replace('$T', `$${ticker}`)}
+                </button>
+              ))}
+            </div>
           </div>
         )}
 

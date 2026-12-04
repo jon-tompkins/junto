@@ -1,8 +1,8 @@
 import { getSupabase } from '@/lib/db/client';
 import { getTickerSummary } from '@/lib/db/ticker-reports';
 import { getStack } from './read';
-import { PHASE_LABEL, PHASE_BLURB } from './phase';
-import { MEME_LABEL, NARRATIVE_LABEL } from './sentiment';
+import { PHASE_LABEL, PHASE_BLURB, PHASE_SCORE } from './phase';
+import { MEME_LABEL, NARRATIVE_LABEL, crowdVsTape } from './sentiment';
 
 const pct = (x: number | null | undefined) => (x == null ? 'n/a' : `${x >= 0 ? '+' : ''}${x.toFixed(1)}%`);
 const MAX_CALLS = 40;
@@ -52,6 +52,8 @@ export async function buildTickerContext(ticker: string): Promise<{ text: string
               : `  - ${x.tier}: n/a`,
       ),
     );
+    const split = crowdVsTape(stack.narrative, PHASE_SCORE[stack.self.phase], PHASE_LABEL[stack.self.phase]);
+    if (split) out.push(`CROWD VS TAPE: ${split.text}`);
   } else {
     out.push('\nTECHNICALS: no daily trend read for this ticker.');
   }

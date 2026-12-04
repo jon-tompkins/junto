@@ -89,3 +89,29 @@ export function readMemetics(pos: PositionLite[], narrative: NarrativeRead, now 
   const score = state === 'quiet' ? null : heat * dir;
   return { state, active7, active30, new7, score: score === 0 ? 0 : score };
 }
+
+// Crowd vs tape: flag when the analysts and the price trend clearly disagree.
+// Only strong splits count: a leaning-or-stronger crowd against a name that is
+// rolling over / dropping, or a bearish crowd against one breaking out / running.
+export interface Divergence {
+  kind: 'crowd_bull_tape_bear' | 'crowd_bear_tape_bull';
+  text: string;
+}
+
+export function crowdVsTape(narrative: NarrativeRead | null, phaseScore: number | null | undefined, phaseLabel: string): Divergence | null {
+  if (!narrative || narrative.net == null || narrative.live < 3 || phaseScore == null) return null;
+  const crowd = `${narrative.bulls} bull · ${narrative.bears} bear`;
+  if (narrative.net >= 0.15 && phaseScore <= -1) {
+    return {
+      kind: 'crowd_bull_tape_bear',
+      text: `Analysts lean bullish (${crowd}) but price is ${phaseLabel.toLowerCase()}. The crowd is either early or wrong.`,
+    };
+  }
+  if (narrative.net <= -0.15 && phaseScore >= 2) {
+    return {
+      kind: 'crowd_bear_tape_bull',
+      text: `Analysts lean bearish (${crowd}) but price is ${phaseLabel.toLowerCase()}. The crowd is either early or wrong.`,
+    };
+  }
+  return null;
+}

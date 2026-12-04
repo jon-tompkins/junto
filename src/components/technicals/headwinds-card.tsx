@@ -1,8 +1,8 @@
 import Link from 'next/link';
 import { getSeries, getStack } from '@/lib/technicals/read';
 import { PhaseChart } from './phase-chart';
-import { PHASE_BLURB } from '@/lib/technicals/phase';
-import { MEME_LABEL, NARRATIVE_LABEL, type MemeRead, type NarrativeRead } from '@/lib/technicals/sentiment';
+import { PHASE_BLURB, PHASE_LABEL, PHASE_SCORE } from '@/lib/technicals/phase';
+import { MEME_LABEL, NARRATIVE_LABEL, crowdVsTape, type MemeRead, type NarrativeRead } from '@/lib/technicals/sentiment';
 import { PhaseChip } from './phase-chip';
 
 function toneCls(score: number | null | undefined) {
@@ -41,6 +41,7 @@ export async function HeadwindsCard({ ticker }: { ticker: string }) {
   const { tiers, net, self, narrative, memetics } = stack;
   const nl = net == null ? null : netLabel(net);
   const m = self.metrics;
+  const split = crowdVsTape(narrative, PHASE_SCORE[self.phase], PHASE_LABEL[self.phase]);
 
   return (
     <section className="mb-8 rounded-lg border border-[rgb(var(--t-brass)/0.18)] bg-surface p-4">
@@ -56,6 +57,12 @@ export async function HeadwindsCard({ ticker }: { ticker: string }) {
         )}
       </div>
       <p className="text-xs text-parchment/60 mb-3">{PHASE_BLURB[self.phase]}</p>
+      {split && (
+        <div className="mb-3 rounded border border-brass/40 bg-brass/5 px-2.5 py-1.5 text-xs text-parchment/85">
+          <span className="mr-1.5 font-mono text-[10px] uppercase tracking-wide text-brass">Crowd vs tape</span>
+          {split.text}
+        </div>
+      )}
       {series && (
         <details open className="group mb-4">
           <summary className="list-none [&::-webkit-details-marker]:hidden cursor-pointer select-none inline-flex items-center gap-1 text-[10px] uppercase tracking-wide text-parchment/45 hover:text-parchment/70 mb-2">
