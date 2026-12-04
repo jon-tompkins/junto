@@ -56,7 +56,16 @@ export async function HeadwindsCard({ ticker }: { ticker: string }) {
         )}
       </div>
       <p className="text-xs text-parchment/60 mb-3">{PHASE_BLURB[self.phase]}</p>
-      {series && <PhaseChart series={series} className="mb-4" />}
+      {series && (
+        <details open className="group mb-4">
+          <summary className="list-none [&::-webkit-details-marker]:hidden cursor-pointer select-none inline-flex items-center gap-1 text-[10px] uppercase tracking-wide text-parchment/45 hover:text-parchment/70 mb-2">
+            <span className="inline-block transition-transform group-open:rotate-90">▸</span>
+            <span className="group-open:hidden">Show chart</span>
+            <span className="hidden group-open:inline">Hide chart</span>
+          </summary>
+          <PhaseChart series={series} />
+        </details>
+      )}
 
       <ul className="divide-y divide-[rgb(var(--t-brass)/0.12)] mb-3">
         {tiers.map((x) => (
