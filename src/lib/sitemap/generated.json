@@ -702,7 +702,7 @@
   {
    "route": "/sectors/[etf]",
    "file": "src/app/sectors/[etf]/page.tsx",
-   "loc": 237,
+   "loc": 239,
    "linksTo": [
     "/sectors",
     "/tickers/[ticker]"

@@ -3,7 +3,8 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { TopNav } from '@/components/top-nav';
 import { PhaseChip, PHASE_TEXT } from '@/components/technicals/phase-chip';
-import { getBenchmarkPage, type TechRow } from '@/lib/technicals/read';
+import { getBenchmarkPage, getSeries, type TechRow } from '@/lib/technicals/read';
+import { PhaseChart } from '@/components/technicals/phase-chart';
 import { PHASES, PHASE_LABEL, PHASE_BLURB, type Phase } from '@/lib/technicals/phase';
 import { BENCHMARKS, BENCHMARK_BY_TICKER, type Benchmark } from '@/lib/technicals/universe';
 
@@ -69,7 +70,7 @@ export default async function BenchmarkPage({ params }: { params: Promise<{ etf:
   const { etf } = await params;
   const b = lookup(etf);
   if (!b) notFound();
-  const page = await getBenchmarkPage(b.ticker).catch(() => null);
+  const [page, series] = await Promise.all([getBenchmarkPage(b.ticker).catch(() => null), getSeries(b.ticker)]);
   if (!page) notFound();
   const { self, members, membersAreEtfs, changes } = page;
 
@@ -112,6 +113,7 @@ export default async function BenchmarkPage({ params }: { params: Promise<{ etf:
                 )}
               </div>
               <p className="text-xs text-parchment/60 mb-3">{PHASE_BLURB[self.phase]}</p>
+              {series && <PhaseChart series={series} className="mb-4" />}
               <MetricGrid row={self} />
             </>
           ) : (

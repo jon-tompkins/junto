@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import { getStack } from '@/lib/technicals/read';
+import { getSeries, getStack } from '@/lib/technicals/read';
+import { PhaseChart } from './phase-chart';
 import { PHASE_BLURB } from '@/lib/technicals/phase';
 import { MEME_LABEL, NARRATIVE_LABEL, type MemeRead, type NarrativeRead } from '@/lib/technicals/sentiment';
 import { PhaseChip } from './phase-chip';
@@ -35,7 +36,7 @@ function netLabel(net: number): { text: string; cls: string } {
 
 /** Market → sector → industry → name, each with its trend phase. Server component. */
 export async function HeadwindsCard({ ticker }: { ticker: string }) {
-  const stack = await getStack(ticker).catch(() => null);
+  const [stack, series] = await Promise.all([getStack(ticker).catch(() => null), getSeries(ticker)]);
   if (!stack || !stack.self) return null;
   const { tiers, net, self, narrative, memetics } = stack;
   const nl = net == null ? null : netLabel(net);
@@ -55,6 +56,7 @@ export async function HeadwindsCard({ ticker }: { ticker: string }) {
         )}
       </div>
       <p className="text-xs text-parchment/60 mb-3">{PHASE_BLURB[self.phase]}</p>
+      {series && <PhaseChart series={series} className="mb-4" />}
 
       <ul className="divide-y divide-[rgb(var(--t-brass)/0.12)] mb-3">
         {tiers.map((x) => (

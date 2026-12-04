@@ -1,6 +1,7 @@
 import { getSupabase } from '@/lib/db/client';
 import { classifyTicker, isPriceable, type AssetClass } from '@/lib/prices';
 import { fetchBars } from './bars';
+import { buildSeries } from './series';
 import { classifyPhase } from './phase';
 import { BENCHMARKS, BENCHMARK_BY_TICKER, sectorEtf, industryEtf } from './universe';
 
@@ -150,6 +151,7 @@ export async function refreshTechnicals(opts: { budgetMs?: number; concurrency?:
       industry_etf: bench ? null : industryEtf(industry),
       profile_checked_at: profileAt,
       bar_source: got.source,
+      series: buildSeries(got.bars),
       updated_at: new Date().toISOString(),
     };
     if (row.prev_phase === undefined) delete (row as Partial<typeof row>).prev_phase;

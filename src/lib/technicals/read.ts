@@ -2,6 +2,7 @@ import { getSupabase } from '@/lib/db/client';
 import { classifyTicker } from '@/lib/prices';
 import { stackScore, type Phase, type PhaseMetrics } from './phase';
 import { BENCHMARK_BY_TICKER, BENCHMARKS } from './universe';
+import type { PhaseSeries } from './series';
 import { readMemetics, readNarrative, type MemeRead, type NarrativeRead, type PositionLite } from './sentiment';
 
 export interface TechRow {
@@ -159,4 +160,15 @@ export async function getBenchmarkPage(etf: string, turnDays = 14) {
     changes = changes.sort((a, b) => b.as_of.localeCompare(a.as_of));
   }
   return { bench, self, members, membersAreEtfs, changes };
+}
+
+/** Chart series for one ticker (null until the refresh has written it). Kept out of COLS: ~10KB/row. */
+export async function getSeries(ticker: string): Promise<PhaseSeries | null> {
+  try {
+    const { data } = await getSupabase().from('ticker_technicals').select('series').eq('ticker', ticker.toUpperCase()).maybeSingle();
+    const s = (data as { series: PhaseSeries | null } | null)?.series;
+    return s && Array.isArray(s.c) && s.c.length > 1 ? s : null;
+  } catch {
+    return null;
+  }
 }
