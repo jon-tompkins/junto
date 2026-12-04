@@ -134,13 +134,13 @@ export function TopNav() {
       </div>
 
       {/* Center nav links — desktop, per active product */}
-      <div className="hidden md:flex items-center gap-6">
+      <div className="hidden md:flex items-center gap-4 xl:gap-6">
         {navLinks.map(({ href, label, locked }) => (
           <Link
             key={href}
             href={href}
             title={locked ? 'Upgrade to Operator to unlock' : undefined}
-            className="text-sm transition flex items-center gap-1.5"
+            className="text-sm transition flex items-center gap-1.5 whitespace-nowrap"
             style={{
               color: locked
                 ? 'rgb(var(--t-parchment) / 0.3)'
@@ -226,12 +226,12 @@ export function TopNav() {
           </>
         ) : (
           <div className="flex items-center gap-3">
-            <Link href="/login" className="text-sm transition hidden sm:inline" style={{ color: 'rgb(var(--t-parchment) / 0.5)' }}>
+            <Link href="/login" className="text-sm transition hidden sm:inline whitespace-nowrap" style={{ color: 'rgb(var(--t-parchment) / 0.5)' }}>
               Sign In
             </Link>
             <Link
               href="/login"
-              className="px-4 py-2 rounded-sm text-sm font-semibold transition uppercase tracking-wide"
+              className="px-4 py-2 rounded-sm text-sm font-semibold transition uppercase tracking-wide whitespace-nowrap"
               style={{ background: 'rgb(var(--t-brass))', color: 'rgb(var(--t-ink))', fontFamily: 'var(--font-oswald)' }}
             >
               Get Started
