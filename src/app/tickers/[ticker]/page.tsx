@@ -56,16 +56,26 @@ export async function generateMetadata({
   };
 }
 
+const PER_PAGE = 8;
+
 export default async function TickerCoveragePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ ticker: string }>;
+  searchParams: Promise<{ page?: string }>;
 }) {
   const { ticker } = await params;
+  const { page: pageParam } = await searchParams;
   const t = decodeURIComponent(ticker).toUpperCase();
   const [runs, stances, tech] = await Promise.all([getPublicRunsByTicker(t, 60), loadStances(t), getTechnicals([t])]);
   // A ticker with tracked analyst positions (or a daily trend read) is worth a page even before any dispatch has covered it.
   if (runs.length === 0 && stances.length === 0 && !tech.has(t)) notFound();
+
+  const pages = Math.max(1, Math.ceil(runs.length / PER_PAGE));
+  const page = Math.min(pages, Math.max(1, parseInt(pageParam || '1', 10) || 1));
+  const pageRuns = runs.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+  const pageHref = (n: number) => (n === 1 ? `/tickers/${encodeURIComponent(t)}` : `/tickers/${encodeURIComponent(t)}?page=${n}`);
 
   const counts: Record<string, number> = {};
   for (const s of stances) counts[s.stance] = (counts[s.stance] ?? 0) + 1;
@@ -159,7 +169,7 @@ export default async function TickerCoveragePage({
 
         {runs.length > 0 && <h2 className="text-[11px] uppercase tracking-wide text-brass/70 font-[var(--font-oswald)] mb-1">Dispatches</h2>}
         <ul className="divide-y divide-[rgb(var(--t-brass) / 0.18)]">
-          {runs.map((r) => (
+          {pageRuns.map((r) => (
             <li key={r.id} className="py-3">
               <Link href={`/newsletter/${r.newsletter_id}/${r.id}`} className="block hover:bg-surface rounded px-2 -mx-2 py-1">
                 <div className="flex items-baseline justify-between gap-3">
@@ -173,6 +183,17 @@ export default async function TickerCoveragePage({
             </li>
           ))}
         </ul>
+        {pages > 1 && (
+          <nav className="mt-3 flex items-center justify-between text-xs font-mono" aria-label="Dispatch pages">
+            {page > 1 ? (
+              <Link href={pageHref(page - 1)} scroll={false} className="text-brass hover:underline">← Newer</Link>
+            ) : <span />}
+            <span className="text-parchment/50">Page {page} of {pages}</span>
+            {page < pages ? (
+              <Link href={pageHref(page + 1)} scroll={false} className="text-brass hover:underline">Older →</Link>
+            ) : <span />}
+          </nav>
+        )}
       </main>
     </div>
   );
