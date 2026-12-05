@@ -82,7 +82,7 @@ export function SourceChat({ sourceId, handle, disabled }: SourceChatProps) {
           <h3 className="text-sm font-semibold text-parchment truncate">Ask about @{handle}</h3>
         </div>
         <div className="flex items-center gap-3 shrink-0 ml-3">
-          <span className="text-xs text-parchment/55 whitespace-nowrap">10 credits/query<span className="hidden sm:inline"> • Operator/Pro</span></span>
+          <span className="text-xs text-parchment/55 whitespace-nowrap"><span className="sm:hidden">10 cr</span><span className="hidden sm:inline">10 credits/query • Operator/Pro</span></span>
           <span className={`text-parchment/55 text-xs transition-transform ${collapsed ? '' : 'rotate-180'}`}>▾</span>
         </div>
       </button>
