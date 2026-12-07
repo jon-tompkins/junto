@@ -7,6 +7,7 @@
 // stays the same.
 
 import { getSupabase } from './client';
+import { storeSkippedRun } from './newsletter-runs';
 
 export interface PersonalDispatch {
   id: string;
@@ -253,6 +254,16 @@ export async function upsertPersonalDispatch(d: {
   return runToPersonalDispatch(data as RunRow, d.user_id, { email: null, telegram: null });
 }
 
+/** Quiet-day skip. Sets dispatch_date so the resume tick does not generate again. */
+export async function recordPersonalDispatchSkip(
+  userId: string,
+  dispatchDate: string,
+  reason: string,
+): Promise<void> {
+  const { id } = await getOrCreatePersonalNewsletter(userId);
+  await storeSkippedRun(id, 'skipped', reason, { personal: true, writer_refusal: true }, { dispatchDate });
+}
+
 export async function markPersonalDispatchSent(
   id: string,
   channel: 'email' | 'telegram',
@@ -285,6 +296,7 @@ export async function getLatestPersonalDispatch(userId: string): Promise<Persona
     .from('newsletter_runs')
     .select('*')
     .eq('newsletter_id', newsletterId)
+    .not('content', 'is', null)
     .order('dispatch_date', { ascending: false, nullsFirst: false })
     .limit(1)
     .maybeSingle();
@@ -302,6 +314,7 @@ export async function listPersonalDispatches(userId: string, limit = 14): Promis
     .from('newsletter_runs')
     .select('*')
     .eq('newsletter_id', newsletterId)
+    .not('content', 'is', null)
     .order('dispatch_date', { ascending: false, nullsFirst: false })
     .limit(limit);
   if (error) throw error;
