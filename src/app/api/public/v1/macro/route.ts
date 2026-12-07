@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSupabase } from '@/lib/db/client';
 import { BENCHMARK_BY_TICKER } from '@/lib/technicals/universe';
+import { getSourceHitRates } from '@/lib/leaderboard';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,7 +51,7 @@ export async function GET() {
     const since = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
     const liveCut = new Date(Date.now() - LIVE_DAYS * 864e5).toISOString().slice(0, 10);
 
-    const [techRes, chgRes, repRes, macroPosRes] = await Promise.all([
+    const [techRes, chgRes, repRes, macroPosRes, hitRows] = await Promise.all([
       sb.from('ticker_technicals')
         .select('ticker, phase, prev_phase, phase_since, as_of, metrics, series')
         .in('ticker', MARKET.map((m) => m.ticker)),
@@ -66,7 +67,9 @@ export async function GET() {
         .gte('last_mentioned', liveCut)
         .order('last_mentioned', { ascending: false })
         .limit(5000),
+      getSourceHitRates(20).catch(() => []),
     ]);
+    const record = new Map(hitRows.map((r) => [r.source_id, r]));
 
     const sources = new Map<string, { handle: string; name: string | null; avatar: string | null; reporter: boolean }>();
     for (const s of (repRes.data ?? []) as any[]) {
@@ -158,7 +161,7 @@ export async function GET() {
     // ── macro voices ───────────────────────────────────────────────
     const tally: Record<string, { bull: number; bear: number; neutral: number; voices: any[] }> = {};
     for (const a of ASSETS) tally[a] = { bull: 0, bear: 0, neutral: 0, voices: [] };
-    const voiceAgg = new Map<string, { calls: number; assets: Set<string>; last: string }>();
+    const voiceAgg = new Map<string, { calls: number; assets: Set<string>; leans: Record<string, string>; last: string }>();
     const seenPair = new Set<string>();
     for (const p of (macroPosRes.data ?? []) as Pos[]) {
       const src = sources.get(p.source_id);
@@ -172,10 +175,11 @@ export async function GET() {
       if (inst.invert && lean !== 'neutral') lean = lean === 'bull' ? 'bear' : 'bull';
       const t = tally[inst.asset];
       t[lean] += 1;
-      t.voices.push({ handle: src.handle, avatar: src.avatar, lean, via: p.ticker, last: p.last_mentioned });
-      const v = voiceAgg.get(p.source_id) ?? { calls: 0, assets: new Set<string>(), last: '' };
+      t.voices.push({ handle: src.handle, avatar: src.avatar, lean, via: p.ticker, last: p.last_mentioned, smart: !!record.get(p.source_id)?.is_smart_money });
+      const v = voiceAgg.get(p.source_id) ?? { calls: 0, assets: new Set<string>(), leans: {}, last: '' };
       v.calls += 1;
       v.assets.add(inst.asset);
+      v.leans[inst.asset] = lean;
       if ((p.last_mentioned ?? '') > v.last) v.last = p.last_mentioned ?? '';
       voiceAgg.set(p.source_id, v);
     }
@@ -192,9 +196,25 @@ export async function GET() {
       };
     });
     const voices = [...voiceAgg.entries()]
-      .map(([id, v]) => ({ handle: sources.get(id)!.handle, avatar: sources.get(id)!.avatar, assets: [...v.assets], calls: v.calls, last: v.last }))
-      .sort((a, b) => b.assets.length - a.assets.length || b.calls - a.calls)
-      .slice(0, 30);
+      .map(([id, v]) => {
+        const r = record.get(id);
+        return {
+          handle: sources.get(id)!.handle,
+          avatar: sources.get(id)!.avatar,
+          assets: [...v.assets],
+          leans: v.leans,
+          calls: v.calls,
+          last: v.last,
+          smart: !!r?.is_smart_money,
+          smart_summary: r?.smart_summary ?? null,
+          hit_rate: r?.hit_rate ?? null,
+          scored: r?.scored ?? 0,
+          alpha: r?.avg_alpha_pct ?? null,
+        };
+      })
+      // Smart money first, then breadth of macro coverage, then track-record sample.
+      .sort((a, b) => Number(b.smart) - Number(a.smart) || b.assets.length - a.assets.length || b.scored - a.scored || b.calls - a.calls)
+      .slice(0, 40);
 
     return NextResponse.json(
       { generated: new Date().toISOString(), market, changes, macro, voices, liveDays: LIVE_DAYS },
