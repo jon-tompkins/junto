@@ -1,9 +1,11 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
+import { createHash } from 'crypto';
 import { getSupabase } from '@/lib/db/client';
 import { getSourceHitRates } from '@/lib/leaderboard';
 import { getProfileByHandle } from '@/lib/db/source-analyst-profiles';
 import { PHASES, PHASE_BLURB } from '@/lib/technicals/phase';
 import { LIVE_DAYS, getTickerRows, type TickerRow } from '@/lib/public-feed/tickers';
+import { SCREEN_LENSES, hlSignals, juntoSignals, listLenses } from '@/lib/lenses';
 import { GET as getMacroBundle } from '@/app/api/public/v1/macro/route';
 
 export const dynamic = 'force-dynamic';
@@ -54,6 +56,26 @@ const TOOLS = [
     description:
       'Market from 50,000 feet: trend phase of SPY/QQQ/IWM/BTC/gold/bonds/dollar/oil, the most important phase turns of the past week, and how tracked voices lean on each macro asset (with the top macro voices and their records).',
     inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'list_lenses',
+    description:
+      'List lenses: curated or auto-ranked sets of voices (juntos, e.g. sector Smart Money), the HL Top Traders decision engine, and saved screens. Use get_lens_signals with an id to see what a lens is saying now.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'get_lens_signals',
+    description:
+      "Recent signals from one lens. Junto lenses: each voice's recent calls (ticker, stance, note, whether it's a new call, return since, the name's trend phase, the voice's record). Engine lens: HL top-trader signals with the engine's decision and forward returns. Screen lenses: the current matching names.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        lens: { type: 'string', description: 'Lens id from list_lenses, e.g. junto:<uuid>, engine:hl-top-traders, screen:fresh-turns-up.' },
+        days: { type: 'integer', minimum: 1, maximum: 60, description: 'Look-back window in days (default 7).' },
+        limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Max signals (default 50).' },
+      },
+      required: ['lens'],
+    },
   },
   {
     name: 'get_source',
@@ -221,15 +243,61 @@ async function source(a: any) {
   };
 }
 
-const HANDLERS: Record<string, (a: any) => Promise<unknown>> = { screen_tickers: screen, get_ticker: ticker, get_market: market, get_source: source };
+async function lensSignals(a: any) {
+  const id = String(a.lens ?? '').trim();
+  const days = Math.min(Math.max(Number(a.days) || 7, 1), 60);
+  const limit = Math.min(Math.max(Number(a.limit) || 50, 1), 200);
+  if (id.startsWith('junto:')) return juntoSignals(id.slice(6), days, limit);
+  if (id === 'engine:hl-top-traders') return hlSignals(days, limit);
+  const preset = SCREEN_LENSES[id];
+  if (preset) return { lens: id, name: preset.name, ...(await screen({ ...preset.args, limit: Math.min(limit, 100) })) };
+  throw new Error(`Unknown lens "${id}". Call list_lenses for ids.`);
+}
 
-async function handle(msg: any): Promise<any | null> {
+const HANDLERS: Record<string, (a: any) => Promise<unknown>> = {
+  screen_tickers: screen,
+  get_ticker: ticker,
+  get_market: market,
+  get_source: source,
+  list_lenses: async () => ({ lenses: await listLenses() }),
+  get_lens_signals: lensSignals,
+};
+
+// ── usage log (demand data for lenses) ─────────────────────────────────────
+type Ctx = { ua: string | null; ipHash: string | null };
+function logCall(ctx: Ctx, row: { method: string; tool?: string; lens?: string | null; args?: unknown; client?: string | null; ok: boolean; ms: number }) {
+  const write = async () => {
+    try {
+      await getSupabase().from('mcp_calls').insert({
+        method: row.method,
+        tool: row.tool ?? null,
+        lens: row.lens ?? null,
+        args: row.args ?? null,
+        client: row.client ?? null,
+        ua: ctx.ua?.slice(0, 200) ?? null,
+        ip_hash: ctx.ipHash,
+        ok: row.ok,
+        ms: row.ms,
+      });
+    } catch (e: any) {
+      console.error('[mcp] log failed', e?.message);
+    }
+  };
+  try {
+    after(write); // runs after the response is sent
+  } catch {
+    void write(); // outside a request scope (tests)
+  }
+}
+
+async function handle(msg: any, ctx: Ctx): Promise<any | null> {
   const { id, method, params } = msg ?? {};
   const ok = (result: unknown) => ({ jsonrpc: '2.0', id, result });
   const err = (code: number, message: string) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
   if (id === undefined || id === null) return null; // notification
   switch (method) {
     case 'initialize':
+      logCall(ctx, { method, client: [params?.clientInfo?.name, params?.clientInfo?.version].filter(Boolean).join(' ') || null, ok: true, ms: 0 });
       return ok({
         protocolVersion: params?.protocolVersion ?? PROTOCOL,
         capabilities: { tools: { listChanged: false } },
@@ -243,10 +311,15 @@ async function handle(msg: any): Promise<any | null> {
     case 'tools/call': {
       const fn = HANDLERS[params?.name];
       if (!fn) return err(-32602, `Unknown tool: ${params?.name}`);
+      const t0 = Date.now();
+      const args = params?.arguments ?? {};
+      const lens = params?.name === 'get_lens_signals' ? String(args.lens ?? '') : null;
       try {
-        const data = await fn(params?.arguments ?? {});
+        const data = await fn(args);
+        logCall(ctx, { method, tool: params.name, lens, args, ok: true, ms: Date.now() - t0 });
         return ok({ content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data });
       } catch (e: any) {
+        logCall(ctx, { method, tool: params.name, lens, args, ok: false, ms: Date.now() - t0 });
         return ok({ content: [{ type: 'text', text: `Error: ${e?.message ?? 'failed'}` }], isError: true });
       }
     }
@@ -268,11 +341,13 @@ export async function POST(req: NextRequest) {
   } catch {
     return NextResponse.json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, { status: 400, headers: CORS });
   }
+  const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim();
+  const ctx: Ctx = { ua: req.headers.get('user-agent'), ipHash: ip ? createHash('sha256').update(`mcp:${ip}`).digest('hex').slice(0, 16) : null };
   if (Array.isArray(body)) {
-    const out = (await Promise.all(body.map(handle))).filter(Boolean);
+    const out = (await Promise.all(body.map((m) => handle(m, ctx)))).filter(Boolean);
     return out.length ? NextResponse.json(out, { headers: CORS }) : new NextResponse(null, { status: 202, headers: CORS });
   }
-  const out = await handle(body);
+  const out = await handle(body, ctx);
   return out ? NextResponse.json(out, { headers: CORS }) : new NextResponse(null, { status: 202, headers: CORS });
 }
 
