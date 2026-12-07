@@ -72,16 +72,28 @@ export async function refreshTechnicals(opts: { budgetMs?: number; concurrency?:
   const all = [...new Set([...BENCHMARKS.map((b) => b.ticker), ...names.map((n) => n.toUpperCase())])];
 
   // Coins missing from prices.ts CRYPTO_TICKERS (ZEC, HYPE…) would be fetched as stocks;
-  // trust the extractor's asset_class label instead.
-  const cryptoHint = new Set<string>();
+  // trust the extractor's asset_class label instead — by majority, so a symbol shared by a
+  // coin and a stock (STX = Seagate vs Stacks) follows how sources actually use it rather
+  // than flipping to crypto on a single stray label.
+  const labelVotes = new Map<string, number>(); // +1 crypto, -1 equity
   for (let i = 0; i < all.length; i += 300) {
-    const { data } = await supabase
-      .from('source_positions')
-      .select('ticker')
-      .eq('asset_class', 'crypto')
-      .in('ticker', all.slice(i, i + 300));
-    for (const r of data ?? []) cryptoHint.add(String(r.ticker).toUpperCase());
+    for (let from = 0; ; from += 1000) {
+      const { data } = await supabase
+        .from('source_positions')
+        .select('ticker, asset_class')
+        .in('asset_class', ['crypto', 'equity'])
+        .in('ticker', all.slice(i, i + 300))
+        .order('ticker')
+        .order('source_id')
+        .range(from, from + 999);
+      for (const r of data ?? []) {
+        const t = String(r.ticker).toUpperCase();
+        labelVotes.set(t, (labelVotes.get(t) ?? 0) + (r.asset_class === 'crypto' ? 1 : -1));
+      }
+      if (!data || data.length < 1000) break;
+    }
   }
+  const cryptoHint = new Set([...labelVotes].filter(([, v]) => v > 0).map(([t]) => t));
 
   const existing = new Map<string, { phase: string; phase_since: string | null; updated_at: string; profile_checked_at: string | null; sector: string | null; industry: string | null }>();
   for (let i = 0; i < all.length; i += 300) {
@@ -123,7 +135,8 @@ export async function refreshTechnicals(opts: { budgetMs?: number; concurrency?:
     let sector = prev?.sector ?? null, industry = prev?.industry ?? null;
     let profileAt = prev?.profile_checked_at ?? null;
     const isEquityName = !bench && classifyTicker(ticker) === 'equity' && !cryptoHint.has(ticker) && got.source !== 'hyperliquid';
-    const profileStale = !profileAt || Date.now() - new Date(profileAt).getTime() > PROFILE_TTL_DAYS * 864e5;
+    // A name re-classified coin → equity still carries sector 'Crypto'; re-profile it now.
+    const profileStale = !profileAt || prev?.sector === 'Crypto' || Date.now() - new Date(profileAt).getTime() > PROFILE_TTL_DAYS * 864e5;
     if (isEquityName && profileStale && profiles < 200) {
       const p = await nasdaqProfile(ticker);
       profiles++;
