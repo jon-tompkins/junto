@@ -101,6 +101,10 @@
       "schedule": "0 14 * * 1"
     },
     {
+      "path": "/api/cron/sector-smart-money",
+      "schedule": "0 15 * * 0"
+    },
+    {
       "path": "/api/cron/basket-rebalance",
       "schedule": "*/30 * * * *"
     }
