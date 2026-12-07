@@ -1,42 +1,44 @@
 import type { Metadata, Viewport } from "next";
-import { Space_Grotesk, Oswald, IBM_Plex_Mono, Fraunces, Outfit } from "next/font/google";
+import localFont from "next/font/local";
 import { AuthProvider } from "@/components/auth-provider";
 import { PageViewTracker } from "@/components/page-view-tracker";
 import { Suspense } from "react";
 import "./globals.css";
 
-const spaceGrotesk = Space_Grotesk({
-  subsets: ["latin"],
+// Self-hosted (latin subset, from Google Fonts) so Vercel builds never depend on
+// a fonts.googleapis.com fetch — a transient failure there broke a deploy (Dec 7).
+const spaceGrotesk = localFont({
+  src: [{ path: "./fonts/SpaceGrotesk-var.woff2", weight: "300 700", style: "normal" }],
   variable: "--font-display",
   display: "swap",
 });
 
-const oswald = Oswald({
-  subsets: ["latin"],
+const oswald = localFont({
+  src: [{ path: "./fonts/Oswald-var.woff2", weight: "400 700", style: "normal" }],
   variable: "--font-oswald",
-  weight: ["400", "500", "600", "700"],
   display: "swap",
 });
 
-const ibmPlexMono = IBM_Plex_Mono({
-  subsets: ["latin"],
+const ibmPlexMono = localFont({
+  src: [
+    { path: "./fonts/IBMPlexMono-400.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/IBMPlexMono-500.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/IBMPlexMono-600.woff2", weight: "600", style: "normal" },
+  ],
   variable: "--font-mono",
-  weight: ["400", "500", "600"],
   display: "swap",
 });
 
 // Folio skin fonts (see .skin-folio in globals.css) — opt-in per page.
-const fraunces = Fraunces({
-  subsets: ["latin"],
+const fraunces = localFont({
+  src: [{ path: "./fonts/Fraunces-var.woff2", weight: "400 500", style: "normal" }],
   variable: "--font-fraunces",
-  weight: ["400", "500"],
   display: "swap",
 });
 
-const outfit = Outfit({
-  subsets: ["latin"],
+const outfit = localFont({
+  src: [{ path: "./fonts/Outfit-var.woff2", weight: "400 600", style: "normal" }],
   variable: "--font-outfit",
-  weight: ["400", "500", "600"],
   display: "swap",
 });
 
