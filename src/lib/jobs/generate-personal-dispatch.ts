@@ -10,8 +10,10 @@ import { uploadDispatchAudio } from '@/lib/audio/storage';
 import {
   upsertPersonalDispatch,
   markPersonalDispatchSent,
+  recordPersonalDispatchSkip,
   setDispatchAudio,
 } from '@/lib/db/personal-dispatches';
+import { isDispatchRefusal, isWriterRefusal, WRITER_REFUSAL_REASON } from '@/lib/synthesis/writer-refusal';
 import { recordCost, openaiTtsCostCents, anthropicHaikuCostCents } from '@/lib/costs';
 import { sendAlert } from '@/lib/alerts';
 
@@ -217,8 +219,9 @@ Be specific. Don't editorialize beyond what tweets say. Don't restate the struct
     output_tokens: outputTokens,
     metadata: { tickers: tickers.length, model: HAIKU_MODEL },
   });
-  // Truncation guard: never deliver a cut-off or empty brief (see generator-v2).
-  if (resp.stop_reason === 'max_tokens' || text.length < 300) {
+  // A refusal is returned to the caller, which skips send. Don't fail it as a
+  // truncated brief — that path retries on the next resume tick.
+  if (!isWriterRefusal(text) && (resp.stop_reason === 'max_tokens' || text.length < 300)) {
     throw new Error(`personal dispatch output unusable (stop_reason=${resp.stop_reason}, ${text.length} chars)`);
   }
 
@@ -270,6 +273,14 @@ export async function generatePersonalDispatchForUser(
     tickers,
     dateLabel,
   });
+
+  // Same gate as the newsletter cron: a refusal is not stored as a brief,
+  // not emailed, and not turned into audio or a Telegram message.
+  if (isDispatchRefusal(subject, content)) {
+    console.warn(`[personal-dispatch] writer refusal for user ${user.id} — not sending`);
+    await recordPersonalDispatchSkip(user.id, dispatchDate, WRITER_REFUSAL_REASON);
+    return { ok: false, reason: WRITER_REFUSAL_REASON };
+  }
 
   const dispatch = await upsertPersonalDispatch({
     user_id: user.id,

@@ -40,6 +40,7 @@ export async function storeSkippedRun(
   status: Extract<NewsletterRunStatus, 'skipped' | 'error'>,
   errorMessage: string,
   metadata?: Record<string, unknown>,
+  options?: { dispatchDate?: string },
 ): Promise<void> {
   const { error } = await supabase()
     .from('newsletter_runs')
@@ -49,6 +50,7 @@ export async function storeSkippedRun(
       status,
       error_message: errorMessage,
       metadata: metadata || {},
+      ...(options?.dispatchDate ? { dispatch_date: options.dispatchDate } : {}),
     });
 
   if (error) console.error('[newsletter-runs] Failed to store skipped run:', error);

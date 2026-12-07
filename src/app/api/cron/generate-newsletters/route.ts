@@ -18,6 +18,7 @@ import { getSupabase } from '@/lib/db/client';
 import { storeRun, storeSkippedRun, updateRunStatus, getRecentDeliveredRuns } from '@/lib/db/newsletter-runs';
 import { recordBulkDeliveries } from '@/lib/db/newsletter-deliveries';
 import { generateNewsletterV2 } from '@/lib/synthesis/generator-v2';
+import { isDispatchRefusal, WRITER_REFUSAL_REASON } from '@/lib/synthesis/writer-refusal';
 import { buildSourceHistory } from '@/lib/synthesis/source-history';
 import { sendNewsletter } from '@/lib/email/sender';
 import { sendTelegramNewsletter, sendTelegramAudio } from '@/lib/telegram/client';
@@ -93,7 +94,7 @@ async function cronGet(req: NextRequest) {
 
     console.log(`[generate] ${dueNewsletters.length} newsletter(s) ${force ? 'forced' : 'due'} for generation`);
 
-    const results: Record<string, { status: string; subscribers?: number; error?: string; subject?: string; content?: string; history?: unknown; prompt?: { system: string; user: string } }> = {};
+    const results: Record<string, { status: string; subscribers?: number; error?: string; subject?: string; content?: string; history?: unknown; refusal?: boolean; prompt?: { system: string; user: string } }> = {};
     let lastPrompt: { system: string; user: string } | undefined;
 
     // Atomic dedup key for this run: the cron fires 3×/active-hour (:00/:05/:10) and
@@ -205,8 +206,11 @@ async function cronGet(req: NextRequest) {
           console.log(`[generate] ${newsletter.name}: watchlist tickers — ${watchlistTickers.join(', ')}`);
         }
 
-        // Pull last 3 delivered runs so the LLM can avoid repeating quotes/themes
-        const recentDispatches = await getRecentDeliveredRuns(newsletter.id, 3);
+        // Anti-repeat examples. Over-fetch so a streak of refusals doesn't become
+        // the format the next brief copies, then keep the three newest real briefs.
+        const recentDispatches = (await getRecentDeliveredRuns(newsletter.id, 12))
+          .filter((r) => !isDispatchRefusal(r.subject, r.content))
+          .slice(0, 3);
 
         // History-aware dispatches (migration 092 `history_aware`): who has held a view
         // for how long, who changed their mind, how calls have gone. Best-effort — a
@@ -239,8 +243,24 @@ async function cronGet(req: NextRequest) {
           onPrompt: debugPrompt ? (system, user) => { lastPrompt = { system, user }; } : undefined,
         });
 
+        const refusal = isDispatchRefusal(result.subject, result.content);
+
         if (dryRun) {
-          results[newsletter.name] = { status: 'dry_run', subject: result.subject, content: result.content, history: result.history ?? null, ...(debugPrompt && lastPrompt ? { prompt: lastPrompt } : {}) };
+          results[newsletter.name] = { status: 'dry_run', subject: result.subject, content: result.content, history: result.history ?? null, refusal, ...(debugPrompt && lastPrompt ? { prompt: lastPrompt } : {}) };
+          return;
+        }
+
+        // A refusal is not a brief. Skip before store, charge, email, Telegram,
+        // Discord, and the X queue. The dispatch lock above already prevents a
+        // same-window retry from generating (and refusing) again.
+        if (refusal) {
+          console.warn(`[generate] ${newsletter.name}: writer refusal — not sending or charging`);
+          await storeSkippedRun(newsletter.id, 'skipped', WRITER_REFUSAL_REASON, {
+            source_count: sources.length,
+            recent_tweet_count: recentContent.length,
+            writer_refusal: true,
+          });
+          results[newsletter.name] = { status: 'skipped', error: WRITER_REFUSAL_REASON, refusal: true };
           return;
         }
 
