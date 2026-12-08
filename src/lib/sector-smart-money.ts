@@ -1,6 +1,7 @@
 import { getSupabase } from '@/lib/db/client';
 import { isOpenCallFresh } from '@/lib/position-freshness';
-import { isScoredInstrument } from '@/lib/instruments';
+import { canonicalTicker, isScoredInstrument } from '@/lib/instruments';
+import { equitySectorFallback, isEquityDespiteCrypto } from '@/lib/prices';
 import { isCryptoTicker } from '@/lib/trading/asset';
 
 /**
@@ -72,8 +73,16 @@ const THEME_SECTOR: Record<string, string> = {
 const CRYPTO_MAJORS = new Set(['BTC', 'ETH', 'SOL', 'HYPE', 'XRP', 'DOGE', 'BNB']);
 
 export function resolveSector(ticker: string, techSector: Map<string, string>): string | null {
-  const t = (ticker || '').trim().toUpperCase();
+  const t = canonicalTicker(ticker || '');
   if (!t) return null;
+  // ANT's cached profile can still say Crypto (the Aragon token). That tag is
+  // not the equity's sector. A real equity sector from a later refresh wins.
+  if (isEquityDespiteCrypto(t)) {
+    const stored = techSector.get(t);
+    if (stored && stored !== 'Crypto') return stored;
+    const fallback = equitySectorFallback(t);
+    if (fallback) return fallback;
+  }
   if (THEME_SECTOR[t]) return THEME_SECTOR[t];
   const eq = techSector.get(t);
   if (isCryptoTicker(t)) {

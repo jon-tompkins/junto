@@ -1,3 +1,4 @@
+import { canonicalTicker } from '@/lib/instruments';
 import { classifyTicker } from '@/lib/prices';
 import type { Bars } from './phase';
 
@@ -86,21 +87,22 @@ async function hyperliquidBars(coin: string): Promise<Bars | null> {
   }
 }
 
-/** `kind` hint lets ETFs skip the stocks→etf retry on Nasdaq. */
+/** `kind` hint lets ETFs skip the stocks→etf retry on Nasdaq. Aliases fetch the listed symbol. */
 export async function fetchBars(ticker: string, kind?: 'etf' | 'crypto'): Promise<{ bars: Bars; source: 'yahoo' | 'nasdaq' | 'hyperliquid' } | null> {
-  const type = kind === 'crypto' ? 'crypto' : classifyTicker(ticker);
+  const symbol = canonicalTicker(ticker);
+  const type = kind === 'crypto' ? 'crypto' : classifyTicker(symbol);
   if (type === 'theme') return null;
-  const y = await yahooBars(type === 'crypto' ? `${ticker}-USD` : ticker);
+  const y = await yahooBars(type === 'crypto' ? `${symbol}-USD` : symbol);
   if (y) return { bars: y, source: 'yahoo' };
   if (type === 'crypto') {
-    const b = await nasdaqBars(ticker, 'crypto');
+    const b = await nasdaqBars(symbol, 'crypto');
     if (b) return { bars: b, source: 'nasdaq' };
-    const h = await hyperliquidBars(ticker);
+    const h = await hyperliquidBars(symbol);
     return h ? { bars: h, source: 'hyperliquid' } : null;
   }
   const order: Array<'stocks' | 'etf'> = kind === 'etf' ? ['etf', 'stocks'] : ['stocks', 'etf'];
   for (const cls of order) {
-    const b = await nasdaqBars(ticker, cls);
+    const b = await nasdaqBars(symbol, cls);
     if (b) return { bars: b, source: 'nasdaq' };
   }
   return null;

@@ -38,6 +38,10 @@ describe('resolveSector', () => {
     assert.equal(resolveSector('nvda', tech), 'Technology');
     assert.equal(resolveSector('semiconductors', tech), 'Technology');
     assert.equal(resolveSector('STX', tech), 'Technology');
+    assert.equal(resolveSector('ANT', new Map([['ANT', 'Crypto']])), 'Technology');
+    assert.equal(resolveSector('ANTHROPIC', new Map([['ANT', 'Crypto']])), 'Technology');
+    assert.equal(resolveSector('$ANTHROPIC', new Map()), 'Technology');
+    assert.equal(resolveSector('ANT', new Map([['ANT', 'Technology']])), 'Technology');
     assert.equal(resolveSector('LINK', tech), 'Industrials');
     assert.equal(resolveSector('XBI', tech), 'Health Care');
     assert.equal(resolveSector('SPY', tech), null);

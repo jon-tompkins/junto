@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSupabase } from '@/lib/db/client';
 import { getSourceHitRatesForTicker } from '@/lib/db/source-analyst-profiles';
 import { isPositionActive } from '@/lib/position-freshness';
-import { presentClosedCall, presentOpenPosition } from '@/lib/instruments';
+import { presentClosedCall, presentOpenPosition, tickerIlikeFilter } from '@/lib/instruments';
 import { outcomeQueryTicker, selectPosition } from '@/lib/positions/theme-keys';
 
 export async function GET(
@@ -11,6 +11,7 @@ export async function GET(
 ) {
   const { ticker: rawTicker } = await params;
   const requested = decodeURIComponent(rawTicker).trim();
+  // Keep the caller's spelling. Themes are not uppercased; matching is case-insensitive.
   const ticker = outcomeQueryTicker(requested);
   const supabase = getSupabase();
 
@@ -79,11 +80,14 @@ export async function GET(
 
   // Closed-call history for this ticker across all sources (realized receipts).
   // ilike = case-insensitive exact match (tickers stored as 'AMD', themes lower).
-  const { data: outcomes } = await supabase
-    .from('source_call_outcomes')
-    .select('source_id, stance, outcome, return_pct, entry_price, exit_price, entry_date, exit_date, close_reason, source:sources(handle_or_url, display_name, avatar_url)')
-    .ilike('ticker', ticker)
-    .order('exit_date', { ascending: false, nullsFirst: false });
+  const outcomeFilter = tickerIlikeFilter(ticker);
+  const { data: outcomes } = outcomeFilter
+    ? await supabase
+        .from('source_call_outcomes')
+        .select('source_id, stance, outcome, return_pct, entry_price, exit_price, entry_date, exit_date, close_reason, source:sources(handle_or_url, display_name, avatar_url)')
+        .or(outcomeFilter)
+        .order('exit_date', { ascending: false, nullsFirst: false })
+    : { data: [] };
   const closedCalls = (outcomes || []).map((o: any) => presentClosedCall({
     ticker,
     source_id: o.source_id,

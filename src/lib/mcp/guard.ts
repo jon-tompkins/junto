@@ -9,7 +9,10 @@
 // below; until it does, its arguments are rejected and nothing from them
 // is logged.
 
+import { escapeLike } from '@/lib/like';
 import { PHASES } from '@/lib/technicals/phase';
+
+export { escapeLike };
 
 export const JSONRPC_INVALID_REQUEST = -32600;
 export const JSONRPC_INVALID_PARAMS = -32602;
@@ -45,7 +48,25 @@ export const CROWDS = ['bullish', 'bearish', 'split', 'quiet'] as const;
 const SORT_KEYS = ['voices', 'net', 'r20', 'r60', 'd50', 'd200', 'offHigh', 'phase_since'] as const;
 const KINDS = ['name', 'etf'] as const;
 
-const TICKER_RE = /^[A-Z0-9][A-Z0-9 .&/+_-]{0,31}$/;
+/**
+ * One ticker/theme grammar for the connector and for DB lookups.
+ * Same `:()` that query and sector labels allow, long enough for a 0x address
+ * and a chain-prefixed contract. Case is folded only for the test.
+ * `%`, `"`, and `,` are not in the class. A bare `_` fails the first character.
+ */
+export const TICKER_MAX = 64;
+export const TICKER_RE = /^[A-Z0-9][A-Z0-9 .&/+_():-]{0,63}$/;
+
+/**
+ * True for a symbol or theme this grammar accepts, in any case.
+ * `%`, `"`, and `,` are rejected so they cannot change a filter.
+ * `_` inside a name (data_centers) is allowed and must be passed through escapeLike.
+ */
+export function isAllowedTicker(raw: string): boolean {
+  const stripped = String(raw ?? '').trim().replace(/^\$+/, '');
+  if (!stripped || stripped === '_' || stripped.length > TICKER_MAX || /[%",]/.test(stripped)) return false;
+  return TICKER_RE.test(stripped.toUpperCase());
+}
 const HANDLE_RE = /^[a-z0-9_]{1,32}$/;
 const LENS_RE = /^(?:junto:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|engine:[a-z0-9-]{1,48}|screen:[a-z0-9-]{1,48})$/;
 // Nasdaq industry labels use ":", "(", and ")" ("Biotechnology: Pharmaceutical
@@ -265,8 +286,8 @@ function parseTicker(value: unknown): ParseResult {
   const stripped = trimmed.replace(/^\$+/, '');
   if (!stripped) return fail('ticker is required');
   const upper = stripped.toUpperCase();
-  if (value.length > 40 || upper.length > 32 || !TICKER_RE.test(upper)) {
-    return fail('ticker must be a symbol or theme up to 32 characters');
+  if (value.length > TICKER_MAX + 4 || upper.length > TICKER_MAX || !TICKER_RE.test(upper)) {
+    return fail(`ticker must be a symbol or theme up to ${TICKER_MAX} characters`);
   }
   return { ok: true, value: upper };
 }
@@ -455,11 +476,6 @@ export function loggableArgs(tool: string, args: unknown): Record<string, unknow
 export function oversizedBatch(body: unknown): { code: number; message: string } | null {
   if (!Array.isArray(body) || body.length <= MAX_BATCH) return null;
   return { code: JSONRPC_INVALID_REQUEST, message: `Batch exceeds maximum of ${MAX_BATCH} requests.` };
-}
-
-/** Escape Postgres LIKE/ILIKE metacharacters so a handle match is literal. */
-export function escapeLike(value: string): string {
-  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 }
 
 /**

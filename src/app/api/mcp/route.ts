@@ -2,7 +2,8 @@ import { NextRequest, NextResponse, after } from 'next/server';
 import { createHash } from 'crypto';
 import { getSupabase } from '@/lib/db/client';
 import { getSourceHitRates } from '@/lib/leaderboard';
-import { isScoredInstrument, presentOpenPosition } from '@/lib/instruments';
+import { canonicalTicker, isScoredInstrument, presentOpenPosition, tickerIlikeFilter } from '@/lib/instruments';
+import { equitySectorFallback, fetchCurrentPrice, isEquityDespiteCrypto } from '@/lib/prices';
 import { getProfileByHandle, getTickerSupporters } from '@/lib/db/source-analyst-profiles';
 import type { SupportEntry } from '@/lib/synthesis/supports';
 import { PHASES, PHASE_BLURB } from '@/lib/technicals/phase';
@@ -126,17 +127,22 @@ async function screen(a: any) {
   return { matched: out.length, universe: rows.length, live_days: LIVE_DAYS, rows: out.slice(0, limit).map(compact) };
 }
 
-async function ticker(a: any) {
-  const t = String(a.ticker ?? '').trim().toUpperCase().replace(/^\$/, '');
+async function ticker(a: { ticker?: string }) {
+  // guardToolCall already checked the symbol. Fold aliases for the technicals row,
+  // and match stored position spellings case-insensitively.
+  const requested = String(a.ticker ?? '');
+  const t = canonicalTicker(requested);
   if (!t) throw new Error('ticker is required');
   const rows = await getTickerRows();
   const row = rows.find((r) => r.ticker === t);
   const sb = getSupabase();
   const liveCut = new Date(Date.now() - LIVE_DAYS * 864e5).toISOString().slice(0, 10);
+  const filter = tickerIlikeFilter(requested);
+  if (!filter) throw new Error('ticker is required');
   const [posRes, hits] = await Promise.all([
     sb.from('source_positions')
       .select('source_id, stance, since, last_mentioned, conviction, mentions, note, mark_return_pct')
-      .eq('ticker', t)
+      .or(filter)
       .gte('last_mentioned', liveCut)
       .order('last_mentioned', { ascending: false })
       .limit(200),
@@ -188,7 +194,29 @@ async function ticker(a: any) {
       retweeted_at: s.retweeted_at,
     })),
   };
+  const supportersOnly = voices.length === 0 && supporters.accounts.length > 0;
   const web = `https://www.myjunto.xyz/tickers/${encodeURIComponent(t)}`;
+  // Stored coin technicals are blanked in the feed. A known equity with no phase
+  // (ANT's 13 sessions, or CVX/CAKE until the equity bars are written) is not a token price.
+  if ((!row || row.insufficient) && isEquityDespiteCrypto(t)) {
+    const close = await fetchCurrentPrice(t);
+    return {
+      ticker: t,
+      sector: equitySectorFallback(t) ?? undefined,
+      phase: null,
+      close,
+      note: supportersOnly
+        ? 'insufficient history. No tracked positions. Only unscored retweet supports. These are not a stance and are not scored.'
+        : 'insufficient history',
+      live_days: LIVE_DAYS,
+      voice_list: voices.slice(0, 60),
+      wire_mentions: wire.length,
+      supporters_only: supportersOnly,
+      ...(supportersOnly ? { positions: [], found: true } : {}),
+      supporters,
+      web,
+    };
+  }
   if (!row && !voices.length && !supporters.accounts.length) return { ticker: t, found: false, note: 'Not in the myjunto universe and no live voices.' };
   if (!row && !voices.length) {
     return {

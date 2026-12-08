@@ -1,6 +1,8 @@
 import { getSupabase } from '@/lib/db/client';
 import { isPositionActive } from '@/lib/position-freshness';
-import { classifyTicker } from '@/lib/prices';
+import { canonicalTicker, tickerIlikeFilter } from '@/lib/instruments';
+import { classifyTicker, fetchCurrentPrice, isEquityDespiteCrypto } from '@/lib/prices';
+import { technicalsMismatch } from './class';
 import { stackScore, type Phase, type PhaseMetrics } from './phase';
 import { BENCHMARK_BY_TICKER, BENCHMARKS } from './universe';
 import type { PhaseSeries } from './series';
@@ -26,11 +28,14 @@ const COLS = 'ticker, kind, phase, prev_phase, phase_since, score, as_of, metric
 
 export async function getTechnicals(tickers: string[]): Promise<Map<string, TechRow>> {
   const out = new Map<string, TechRow>();
-  const uniq = [...new Set(tickers.map((t) => t.toUpperCase()))];
+  const uniq = [...new Set(tickers.map((t) => canonicalTicker(t)))];
   if (!uniq.length) return out;
   try {
     const { data } = await getSupabase().from('ticker_technicals').select(COLS).in('ticker', uniq);
-    for (const r of (data ?? []) as TechRow[]) out.set(r.ticker, r);
+    for (const r of (data ?? []) as TechRow[]) {
+      if (technicalsMismatch(r.ticker, r)) continue;
+      out.set(r.ticker, r);
+    }
   } catch {
     /* table missing / transient — callers render nothing */
   }
@@ -41,10 +46,12 @@ export async function getTechnicals(tickers: string[]): Promise<Map<string, Tech
 export async function getSentiment(ticker: string): Promise<{ narrative: NarrativeRead; memetics: MemeRead } | null> {
   try {
     const supabase = getSupabase();
+    const filter = tickerIlikeFilter(ticker);
+    if (!filter) return null;
     const { data: pos } = await supabase
       .from('source_positions')
       .select('source_id, stance, conviction, since, last_mentioned')
-      .eq('ticker', ticker.toUpperCase())
+      .or(filter)
       .limit(2000);
     const rows = (pos ?? []) as PositionLite[];
     const ids = [...new Set(rows.map((p) => p.source_id))];
@@ -78,11 +85,28 @@ export async function getStack(ticker: string): Promise<{
   self: TechRow | null;
   narrative: NarrativeRead | null;
   memetics: MemeRead | null;
+  /** No phase: the listing does not have MIN_BARS yet, or the stored row was the other asset. */
+  insufficient: boolean;
+  close: number | null;
 } | null> {
-  const t = ticker.toUpperCase();
+  const t = canonicalTicker(ticker);
   const [techMap, sentiment] = await Promise.all([getTechnicals([t]), getSentiment(t)]);
   const self = techMap.get(t) ?? null;
-  if (!self) return null;
+  if (!self) {
+    // getTechnicals already dropped a row whose class does not match. A known
+    // equity collision (ANT, CVX, CAKE) still gets a price and no phase.
+    if (!isEquityDespiteCrypto(t)) return null;
+    const close = await fetchCurrentPrice(t).catch(() => null);
+    return {
+      tiers: [],
+      net: null,
+      self: null,
+      narrative: sentiment?.narrative ?? null,
+      memetics: sentiment?.memetics ?? null,
+      insufficient: true,
+      close,
+    };
+  }
   const crypto = classifyTicker(t) === 'crypto' || self.sector === 'Crypto';
   const market = crypto ? (t === 'BTC' ? null : 'BTC') : 'SPY';
   const refs = [market, self.sector_etf, self.industry_etf].filter(Boolean) as string[];
@@ -101,7 +125,7 @@ export async function getStack(ticker: string): Promise<{
   tiers.push({ tier: 'Narrative', ticker: t, label: 'Tracked voices', row: null, weight: 1.5, score: narrative?.score ?? null });
   tiers.push({ tier: 'Memetics', ticker: t, label: 'Attention', row: null, weight: 1, score: memetics?.score ?? null });
   const net = stackScore(tiers.map((x) => ({ weight: x.weight, phase: x.row?.phase ?? null, score: x.score })));
-  return { tiers, net, self, narrative, memetics };
+  return { tiers, net, self, narrative, memetics, insufficient: false, close: self.metrics?.close ?? null };
 }
 
 export async function getBoard() {
@@ -120,7 +144,8 @@ export async function getBoard() {
     .gte('as_of', since)
     .order('as_of', { ascending: false })
     .limit(500);
-  return { bench, names: (names ?? []) as TechRow[], changes: (changes ?? []) as Array<{ ticker: string; from_phase: Phase | null; to_phase: Phase; as_of: string }> };
+  const nameRows = ((names ?? []) as TechRow[]).filter((r) => !technicalsMismatch(r.ticker, r));
+  return { bench, names: nameRows, changes: (changes ?? []) as Array<{ ticker: string; from_phase: Phase | null; to_phase: Phase; as_of: string }> };
 }
 
 /** One benchmark page: the ETF itself, its tracked member names, and their recent turns.
@@ -142,7 +167,7 @@ export async function getBenchmarkPage(etf: string, turnDays = 14) {
     let q = supabase.from('ticker_technicals').select(COLS).eq('kind', 'name').limit(3000);
     q = t === 'BTC' ? q.eq('sector', 'Crypto') : bench.tier === 'sector' ? q.eq('sector_etf', t) : q.eq('industry_etf', t);
     const { data } = await q;
-    members = ((data ?? []) as TechRow[]).filter((r) => r.ticker !== t);
+    members = ((data ?? []) as TechRow[]).filter((r) => r.ticker !== t && !technicalsMismatch(r.ticker, r));
   }
   let changes: Array<{ ticker: string; from_phase: Phase | null; to_phase: Phase; as_of: string }> = [];
   const tickers = members.map((m) => m.ticker);
@@ -166,8 +191,10 @@ export async function getBenchmarkPage(etf: string, turnDays = 14) {
 /** Chart series for one ticker (null until the refresh has written it). Kept out of COLS: ~10KB/row. */
 export async function getSeries(ticker: string): Promise<PhaseSeries | null> {
   try {
-    const { data } = await getSupabase().from('ticker_technicals').select('series').eq('ticker', ticker.toUpperCase()).maybeSingle();
-    const s = (data as { series: PhaseSeries | null } | null)?.series;
+    const { data } = await getSupabase().from('ticker_technicals').select('series, sector').eq('ticker', canonicalTicker(ticker)).maybeSingle();
+    const row = data as { series: PhaseSeries | null; sector: string | null } | null;
+    if (technicalsMismatch(ticker, row)) return null;
+    const s = row?.series;
     return s && Array.isArray(s.c) && s.c.length > 1 ? s : null;
   } catch {
     return null;

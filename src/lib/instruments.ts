@@ -1,3 +1,6 @@
+import { escapeLike } from '@/lib/like';
+import { isAllowedTicker } from '@/lib/mcp/guard';
+
 /**
  * Listed stocks vs companies that still have no ticker.
  *
@@ -11,6 +14,10 @@
  * Stored rows are not rewritten. Read paths hide the price and skip scoring
  * for calls that are unpriced under this rule. A later close of one of those
  * calls is logged unscored, with no return.
+ *
+ * ANTHROPIC and $ANTHROPIC are spellings of ANT. canonicalTicker folds them
+ * (and the mixed-case company name) onto ANT at read time. Calls dated before
+ * the ANT listing stay unpriced.
  */
 
 /** Inserted into the analyst-profile prompt. */
@@ -63,9 +70,68 @@ export function normInstrumentName(raw: string): string {
   return raw.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
 }
 
-/** Strip a leading cashtag and uppercase. `$ANT` and `ant` are both `ANT`. */
+/**
+ * Read-time spellings of a listed symbol. Stored rows are not rewritten.
+ * ANTHROPIC, $ANTHROPIC, and the company-name casing Anthropic are ANT.
+ * A call on any of those is priced only from the ANT listing date.
+ */
+const TICKER_ALIASES: Record<string, string> = {
+  ANTHROPIC: 'ANT',
+};
+
+/** Strip a leading cashtag, uppercase, and fold a known alias. `$ANT` and `ant` are both `ANT`. */
 export function canonicalTicker(ticker: string): string {
-  return ticker.trim().replace(/^\$+/, '').toUpperCase();
+  const upper = ticker.trim().replace(/^\$+/, '').toUpperCase();
+  return TICKER_ALIASES[upper] ?? upper;
+}
+
+/** True when this spelling is an alias, not the listed symbol itself. */
+export function isTickerAlias(ticker: string): boolean {
+  const upper = ticker.trim().replace(/^\$+/, '').toUpperCase();
+  return Object.prototype.hasOwnProperty.call(TICKER_ALIASES, upper);
+}
+
+/**
+ * Stored spellings that should be read together with this symbol.
+ * Cashtag forms are included.
+ */
+export function tickerSpellings(ticker: string): string[] {
+  const canon = canonicalTicker(ticker);
+  if (!canon) return [];
+  const aliases = Object.keys(TICKER_ALIASES).filter((key) => TICKER_ALIASES[key] === canon);
+  const out = new Set<string>([canon, `$${canon}`]);
+  for (const alias of aliases) {
+    out.add(alias);
+    out.add(`$${alias}`);
+    // Rows stored as the company name ("Anthropic") rather than the cashtag.
+    const titled = alias.charAt(0) + alias.slice(1).toLowerCase();
+    if (titled !== alias) out.add(titled);
+  }
+  return [...out];
+}
+
+/**
+ * Case-insensitive match patterns for one request.
+ * The caller's spelling is kept (themes are not uppercased). Alias families
+ * (ANT / ANTHROPIC) are included. Null when the text is not an allowed ticker.
+ */
+export function tickerMatchPatterns(requested: string): string[] | null {
+  const stripped = String(requested ?? '').trim().replace(/^\$+/, '');
+  if (!isAllowedTicker(stripped)) return null;
+  const patterns = new Set<string>([stripped]);
+  const upper = stripped.toUpperCase();
+  const canon = canonicalTicker(stripped);
+  if (isTickerAlias(stripped) || TICKER_ALIASES[upper] || Object.values(TICKER_ALIASES).includes(canon)) {
+    for (const spelling of tickerSpellings(canon)) patterns.add(spelling);
+  }
+  return [...patterns];
+}
+
+/** PostgREST filter: case-insensitive exact match. Values are grammar-checked and LIKE-escaped. */
+export function tickerIlikeFilter(requested: string, column = 'ticker'): string | null {
+  const patterns = tickerMatchPatterns(requested);
+  if (!patterns) return null;
+  return patterns.map((pattern) => `${column}.ilike."${escapeLike(pattern)}"`).join(',');
 }
 
 function strippedKey(ticker: string): string {

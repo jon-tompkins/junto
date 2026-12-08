@@ -2,11 +2,15 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { toOpenSmartCall, toSmartCall } from './leaderboard';
 import {
+  canonicalTicker,
   guardExtractedPosition,
   isScoredInstrument,
   presentClosedCall,
   presentOpenPosition,
   summarizeHitRate,
+  tickerIlikeFilter,
+  tickerMatchPatterns,
+  tickerSpellings,
 } from './instruments';
 import { isPriceable, storedAnalystEntryPrice } from './prices';
 import { EXTRACTION_USER_INSTRUCTION, PROFILE_EXTRACTION_SYSTEM_PROMPT } from './synthesis/tweet-stance';
@@ -115,6 +119,67 @@ describe('listing dates and private companies', () => {
     assert.match(PROFILE_EXTRACTION_SYSTEM_PROMPT, /asset_class "sector"/);
     assert.match(PROFILE_EXTRACTION_SYSTEM_PROMPT, /only this account's own words count as its stance/);
     assert.match(EXTRACTION_USER_INSTRUCTION, /do not invent a ticker/i);
+  });
+
+  it('ANTHROPIC spellings are ANT, and pre-listing calls stay unpriced', () => {
+    assert.equal(canonicalTicker('ANTHROPIC'), 'ANT');
+    assert.equal(canonicalTicker('$ANTHROPIC'), 'ANT');
+    assert.equal(canonicalTicker('Anthropic'), 'ANT');
+    assert.equal(canonicalTicker('$ant'), 'ANT');
+    assert.ok(tickerSpellings('ANT').includes('ANTHROPIC'));
+    assert.ok(tickerSpellings('ANT').includes('$ANTHROPIC'));
+    assert.ok(tickerSpellings('$ANTHROPIC').includes('Anthropic'));
+    assert.ok(tickerMatchPatterns('ANTHROPIC')?.includes('ANT'));
+    assert.ok(tickerMatchPatterns('$ANTHROPIC')?.includes('$ANT'));
+    assert.ok(tickerMatchPatterns('ANT')?.includes('Anthropic'));
+
+    assert.equal(storedAnalystEntryPrice('ANTHROPIC', 'equity', [], 115, POST_ANT), 115);
+    assert.equal(storedAnalystEntryPrice('$ANTHROPIC', 'equity', [], 115, '2026-12-01'), 115);
+    assert.equal(storedAnalystEntryPrice('Anthropic', 'equity', [], 115, '2026-12-01'), 115);
+    assert.equal(storedAnalystEntryPrice('ANTHROPIC', 'equity', [], 115, PRE_ANT), null);
+    assert.equal(storedAnalystEntryPrice('$ANTHROPIC', 'sector', [], 80, PRE_ANT), null);
+    assert.equal(isScoredInstrument('ANTHROPIC', PRE_ANT), false);
+    assert.equal(isScoredInstrument('$ANTHROPIC', POST_ANT), true);
+    assert.equal(isScoredInstrument('Anthropic', '2026-07-27'), false);
+    assert.equal(isPriceable('ANTHROPIC', 'equity'), true);
+    assert.equal(isPriceable('Anthropic', 'sector'), true);
+  });
+
+  it('matches mixed-case themes, KRX codes, and GPT-6 without uppercasing the request', () => {
+    for (const theme of ['gold', 'Gold', 'GOLD', 'semiconductors', 'oil']) {
+      const patterns = tickerMatchPatterns(theme);
+      assert.ok(patterns, theme);
+      assert.ok(patterns!.includes(theme.trim()), theme);
+      const filter = tickerIlikeFilter(theme);
+      assert.match(filter ?? '', /ticker\.ilike\./, theme);
+      assert.equal(filter?.includes('.in.'), false);
+    }
+    assert.deepEqual(tickerMatchPatterns('034020'), ['034020']);
+    assert.deepEqual(tickerMatchPatterns('GPT-6'), ['GPT-6']);
+    const addr = '0x' + 'ab'.repeat(20);
+    assert.ok(tickerMatchPatterns(addr)?.includes(addr));
+    assert.ok(tickerMatchPatterns('Healthcare AI app (chronic condition monitoring)'));
+    assert.ok(tickerMatchPatterns('ethereum:0x163f8c2467924be0ae7b5347228cabf260318753'));
+  });
+
+  it('escapes an underscore so the generated filter treats it as a literal', () => {
+    const filter = tickerIlikeFilter('data_centers') ?? '';
+    assert.match(filter, /ticker\.ilike\."data\\_centers"/);
+    assert.equal(filter.includes('data_centers'), false);
+    assert.equal(tickerMatchPatterns('_'), null);
+  });
+
+  it('rejects filter punctuation instead of building a query string', () => {
+    for (const bad of ['%', '_', '"', ',', 'ANT%', 'ANT",id.eq.1', 'ANT,OR', "ANT'", '100%']) {
+      assert.equal(tickerMatchPatterns(bad), null, bad);
+      assert.equal(tickerIlikeFilter(bad), null, bad);
+    }
+    assert.equal(tickerMatchPatterns(''), null);
+    const filter = tickerIlikeFilter('ANT') ?? '';
+    assert.match(filter, /ticker\.ilike\./);
+    assert.equal(filter.includes('.in.'), false);
+    assert.ok(!filter.includes('%'));
+    assert.ok(!filter.includes('"id'));
   });
 
   it('themes stay unpriced', () => {

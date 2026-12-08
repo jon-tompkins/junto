@@ -322,6 +322,30 @@ test('themes keep their stored spelling; instruments prefer a stored all-caps ti
   assert.equal(cashtags.$OAI.stance, 'bearish');
 });
 
+test('ANTHROPIC spellings group onto ANT', () => {
+  assert.equal(comparisonKey('ANTHROPIC'), comparisonKey('ANT'));
+  assert.equal(comparisonKey('$ANTHROPIC'), comparisonKey('ANT'));
+  assert.equal(comparisonKey('Anthropic'), comparisonKey('ANT'));
+  assert.equal(isThemeKey('ANTHROPIC'), false);
+  assert.equal(isThemeKey('$ANTHROPIC'), false);
+  assert.equal(isThemeKey('Anthropic'), false);
+  assert.equal(isThemeKey('Samsung'), true);
+
+  const grouped = collapseThemePositions({
+    ANTHROPIC: { stance: 'bullish', last_mentioned: '2026-12-01', asset_class: 'equity' },
+    ANT: { stance: 'bearish', last_mentioned: '2026-12-06', asset_class: 'equity' },
+    Anthropic: { stance: 'neutral', last_mentioned: '2026-11-01', asset_class: 'sector' },
+  });
+  assert.deepEqual(Object.keys(grouped), ['ANT']);
+  assert.equal(grouped.ANT.stance, 'bearish');
+
+  const picked = selectPosition({
+    ANTHROPIC: { stance: 'bullish', last_mentioned: '2026-12-05', asset_class: 'equity' },
+  }, 'ANT');
+  assert.equal(picked?.key, 'ANTHROPIC');
+  assert.equal(picked?.position.stance, 'bullish');
+});
+
 test('trailing s folds words and not ticker-shaped symbols', () => {
   assert.equal(comparisonKey('memecoins'), comparisonKey('memecoin'));
   assert.equal(comparisonKey('neoclouds'), comparisonKey('neocloud'));

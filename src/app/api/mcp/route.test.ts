@@ -110,6 +110,8 @@ test('POST rejects a position field, accepts a plain ticker, and rejects an over
   const acceptedBody = await accepted.json();
   assert.equal(acceptedBody.result.structuredContent.ticker, 'NVDA');
   assert.equal(acceptedBody.result.structuredContent.phase, 'running');
+  assert.equal(acceptedBody.result.structuredContent.supporters.unscored, true);
+  assert.deepEqual(acceptedBody.result.structuredContent.supporters.accounts, []);
   await settle();
   const acceptedLog = inserts.at(-1);
   assert.equal(acceptedLog?.tool, 'get_ticker');
@@ -145,6 +147,39 @@ test('each JSON-RPC message in a batch counts toward the rate limit', async () =
   const err = await blocked.json();
   assert.equal(err.error.code, -32029);
   assert.match(err.error.message, /Too many requests/);
+});
+
+test('get_ticker for an equity collision keeps supporters on the insufficient-history return', async () => {
+  const ip = '203.0.113.90';
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    chart: { result: [{ meta: { regularMarketPrice: 115.2 } }] },
+  }), { status: 200 })) as typeof fetch;
+  try {
+    const res = await POST(
+      request(
+        {
+          jsonrpc: '2.0',
+          id: 7,
+          method: 'tools/call',
+          params: { name: 'get_ticker', arguments: { ticker: 'ANT' } },
+        },
+        ip,
+      ),
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    const data = body.result.structuredContent;
+    assert.equal(data.ticker, 'ANT');
+    assert.equal(data.phase, null);
+    assert.equal(data.close, 115.2);
+    assert.match(data.note, /insufficient history/);
+    assert.equal(data.supporters.unscored, true);
+    assert.deepEqual(data.supporters.accounts, []);
+    assert.equal(data.supporters_only, false);
+  } finally {
+    globalThis.fetch = original;
+  }
 });
 
 test('tools/list serves descriptions from the route', async () => {

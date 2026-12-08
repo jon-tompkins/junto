@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { canonicalTicker } from '@/lib/instruments';
 import { fetchCurrentPrice } from '@/lib/prices';
 
 export async function GET(
@@ -6,7 +7,7 @@ export async function GET(
   { params }: { params: Promise<{ ticker: string }> },
 ) {
   const { ticker: raw } = await params;
-  const ticker = decodeURIComponent(raw).toUpperCase();
+  const ticker = canonicalTicker(decodeURIComponent(raw));
   const price = await fetchCurrentPrice(ticker);
   if (price == null) return NextResponse.json({ error: 'not found' }, { status: 404 });
   return NextResponse.json({ ticker, price });
