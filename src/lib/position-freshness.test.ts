@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import {
   POSITION_EXPIRY_DAYS,
   SMART_MONEY_OPEN_FRESH_DAYS,
@@ -109,6 +111,32 @@ test('a source whose only eligible open calls are >30d stale is not SMART_MONEY'
     ),
     null,
   );
+});
+
+test('public_pulse_summary expiry matches POSITION_EXPIRY_DAYS', () => {
+  const dir = path.join(process.cwd(), 'migrations');
+  const files = readdirSync(dir)
+    .filter((name) => /^\d{3}_.+\.sql$/.test(name))
+    .sort();
+  const defined = files
+    .map((name) => ({ name, sql: readFileSync(path.join(dir, name), 'utf8') }))
+    .filter((file) => /function\s+public_pulse_summary\s*\(/i.test(file.sql));
+  const latest = defined[defined.length - 1];
+  assert.ok(latest, 'public_pulse_summary migration is missing');
+  const expr = `(case when sp.last_mentioned is not null then sp.last_mentioned else sp.since end) > ((timezone('utc', now()))::date - ${POSITION_EXPIRY_DAYS})`;
+  assert.equal(
+    latest.sql.split(expr).length,
+    2,
+    `${latest.name} must exclude open positions with the position-freshness.ts expiry once`,
+  );
+  assert.match(latest.sql, /src\/lib\/position-freshness\.ts/);
+  assert.match(
+    latest.sql,
+    /function public_pulse_summary\(window_days int default 1, asset text default null, exclude_handles text\[\] default '\{\}'\)/,
+  );
+  assert.match(latest.sql, /returns jsonb/);
+  // Hit rate stays on closed history. The expiry predicate is only on open rows.
+  assert.match(latest.sql, /from source_call_outcomes so/);
 });
 
 test('closed-call history still scores after the position would have expired', () => {

@@ -195,6 +195,11 @@ function prefers(aKey: string, a: ThemeFields, bKey: string, b: ThemeFields): bo
   return ra < rb;
 }
 
+/** #173 tie-break. True when `a` wins over `b`. Spelling is not an input. */
+export function prefersThemeRow(a: ThemeFields, b: ThemeFields): boolean {
+  return prefers('', a, '', b);
+}
+
 /**
  * Identity used only to decide "same theme". Preserved keys never share a
  * group with a rewritten form. $SPCX and SPCX share one. gold and GOLD share
