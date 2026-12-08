@@ -175,6 +175,33 @@ function resolveQuote(tweet: StanceTweet): { text: string | null; author: string
   return { text: text || null, author: author || null };
 }
 
+// One quoted tweet in the wild was 24,837 characters. Cap what the model sees.
+export const QUOTED_TEXT_MAX_CHARS = 1500;
+
+export function capQuotedText(text: string): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  if (flat.length <= QUOTED_TEXT_MAX_CHARS) return flat;
+  return `${flat.slice(0, QUOTED_TEXT_MAX_CHARS - 1)}…`;
+}
+
+/**
+ * True when the ticker shows up in someone else's quoted text and nowhere in
+ * this account's own words. Retweets are not quotes by this account. Used to
+ * refuse an entry price: a quoted-only mention is not their call.
+ */
+export function quotedTextOnlyEvidence(tweets: StanceTweet[], ticker: string, aliases?: string[]): boolean {
+  const patterns = mentionPatterns(ticker, aliases);
+  let own = false;
+  let quoted = false;
+  for (const t of tweets) {
+    if (isPureRetweet(t)) continue;
+    if (ownTextMentions(t.content || '', patterns)) own = true;
+    const quote = resolveQuote(t);
+    if (quote.text && ownTextMentions(quote.text, patterns)) quoted = true;
+  }
+  return quoted && !own;
+}
+
 /** Extraction input. Pure retweets are omitted. Quote text is labelled as someone else's. */
 export function formatExtractionTweetBlock(tweets: StanceTweet[]): string {
   return tweets
@@ -186,7 +213,7 @@ export function formatExtractionTweetBlock(tweets: StanceTweet[]): string {
       const quote = resolveQuote(t);
       if (!quote.text) return head;
       const who = quote.author ? `@${quote.author}` : 'another account';
-      const quoted = quote.text.replace(/\s+/g, ' ').trim();
+      const quoted = capQuotedText(quote.text);
       return `${head}\n  > Quoting ${who} (not this account's words): "${quoted}"`;
     })
     .join('\n');

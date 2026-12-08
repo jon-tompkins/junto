@@ -246,10 +246,11 @@
   {
    "route": "/docs",
    "file": "src/app/docs/page.tsx",
-   "loc": 412,
+   "loc": 419,
    "linksTo": [
     "/create",
     "/docs/api",
+    "/docs/mcp",
     "/explore",
     "/flows",
     "/positions",
@@ -260,6 +261,7 @@
    "from": [
     "(shared) components/top-nav.tsx",
     "/docs/api",
+    "/docs/mcp",
     "/flows"
    ]
   },
@@ -274,6 +276,7 @@
    "redirectsTo": null,
    "from": [
     "/docs",
+    "/docs/mcp",
     "/settings/api-keys"
    ]
   },
@@ -301,6 +304,20 @@
    ],
    "redirectsTo": null,
    "from": []
+  },
+  {
+   "route": "/docs/mcp",
+   "file": "src/app/docs/mcp/page.tsx",
+   "loc": 142,
+   "linksTo": [
+    "/docs",
+    "/docs/api",
+    "/leaderboard"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "/docs"
+   ]
   },
   {
    "route": "/explore",
@@ -437,6 +454,7 @@
     "(shared) components/home/home-page.tsx",
     "(shared) components/pulse/PulseDashboard.tsx",
     "(shared) components/top-nav.tsx",
+    "/docs/mcp",
     "/top-calls",
     "/trade"
    ]
@@ -596,7 +614,7 @@
   {
    "route": "/positions/[ticker]",
    "file": "src/app/positions/[ticker]/page.tsx",
-   "loc": 1030,
+   "loc": 854,
    "linksTo": [
     "/sources",
     "/sources/[handle]",
@@ -872,7 +890,7 @@
   {
    "route": "/tickers/[ticker]",
    "file": "src/app/tickers/[ticker]/page.tsx",
-   "loc": 171,
+   "loc": 214,
    "linksTo": [
     "/newsletter/[id]/[runId]",
     "/sources/[handle]"
@@ -1020,7 +1038,7 @@
   {
    "route": "/trading/[mandateId]",
    "file": "src/app/trading/[mandateId]/page.tsx",
-   "loc": 1908,
+   "loc": 1925,
    "linksTo": [
     "/account/open",
     "/junto/[id]",
@@ -1276,6 +1294,10 @@
    "schedule": "0 14 * * 1"
   },
   {
+   "path": "/api/cron/sector-smart-money",
+   "schedule": "0 15 * * 0"
+  },
+  {
    "path": "/api/cron/basket-rebalance",
    "schedule": "*/30 * * * *"
   }
@@ -1288,20 +1310,21 @@
   "/api/broker": 2,
   "/api/clubs": 1,
   "/api/credits": 1,
-  "/api/cron": 19,
+  "/api/cron": 20,
   "/api/email": 1,
   "/api/featured": 1,
   "/api/feed": 1,
   "/api/health": 1,
   "/api/juntos": 6,
   "/api/lists": 1,
+  "/api/mcp": 1,
   "/api/me": 1,
   "/api/newsletters": 4,
   "/api/onboarding": 2,
   "/api/papertrade": 1,
   "/api/positions": 5,
   "/api/prices": 2,
-  "/api/public": 8,
+  "/api/public": 10,
   "/api/quick-dispatch": 2,
   "/api/quote": 1,
   "/api/research": 1,
@@ -1314,7 +1337,7 @@
   "/api/trades": 2,
   "/api/twitter": 2,
   "/api/user": 6,
-  "/api/v2": 40,
+  "/api/v2": 41,
   "/api/waitlist": 1,
   "/api/webhooks": 2
  },

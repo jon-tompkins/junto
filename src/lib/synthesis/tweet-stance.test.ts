@@ -11,6 +11,8 @@ import {
   latestRawMention,
   ownCashtagCounts,
   PROFILE_EXTRACTION_SYSTEM_PROMPT,
+  QUOTED_TEXT_MAX_CHARS,
+  quotedTextOnlyEvidence,
   STANCE_ATTRIBUTION_RULE,
   type StanceTweet,
 } from './tweet-stance';
@@ -300,6 +302,111 @@ test('a retweet is not counted in mentions and does not move last_mentioned or t
     is_retweet: flagged.is_retweet,
     raw_data: flagged.raw_data,
   }]), '');
+});
+
+test('a retweet of a quote with no retweeted_tweet is caught by the RT @ prefix and does not create or refresh a position', () => {
+  // is_retweet column missed, actor isRetweet absent, no retweeted_tweet.
+  // The original was itself a quote, so quoted_tweet is present. The "RT @"
+  // prefix is the only retweet signal.
+  const rtOfQuote: StanceTweet = {
+    content: 'RT @BobLoukas: Just closed all my gold shorts. Likely has more downside into DEC...',
+    posted_at: '2026-12-03T12:57:00.000Z',
+    likes: 20,
+    retweets: 4,
+    is_retweet: false,
+    raw_data: {
+      isQuote: true,
+      quoted_tweet: {
+        text: 'Just closed all my $GOLD shorts. Likely has more downside into DEC...',
+        author: { userName: 'quotedauthor' },
+      },
+    },
+  };
+  assert.equal('retweeted_tweet' in (rtOfQuote.raw_data ?? {}), false);
+  assert.equal(rtOfQuote.raw_data?.isRetweet, undefined);
+
+  const own = {
+    content: 'Adding physical gold on this dip.',
+    posted_at: '2026-12-01T15:00:00.000Z',
+    likes: 1,
+    retweets: 0,
+    is_retweet: false,
+  } satisfies StanceTweet;
+
+  assert.equal(formatExtractionTweetBlock([rtOfQuote]), '');
+  assert.doesNotMatch(formatExtractionTweetBlock([rtOfQuote, own]), /Quoting @/);
+  assert.doesNotMatch(formatExtractionTweetBlock([rtOfQuote, own]), /BobLoukas/);
+  assert.equal(countRawMentions([rtOfQuote, own], 'gold', ['gold'], '2026-11-01'), 1);
+  assert.equal(latestRawMention([rtOfQuote], 'gold', ['gold']), null);
+  assert.equal(earliestRawMention([rtOfQuote], 'gold', ['GOLD']), null);
+  assert.equal(countRawMentions([rtOfQuote], 'GOLD', ['gold'], '2026-11-01'), 0);
+  // The later retweet must not move last_mentioned past the account's own post.
+  assert.equal(latestRawMention([rtOfQuote, own], 'gold', ['gold']), '2026-12-01');
+  assert.equal(earliestRawMention([rtOfQuote, own], 'gold', ['gold']), '2026-12-01T15:00:00.000Z');
+  // An RT of a quote is not this account quoting, so it is not entry evidence.
+  assert.equal(quotedTextOnlyEvidence([rtOfQuote], 'GOLD', ['gold']), false);
+
+  const stored = row({
+    twitter_id: 'rt-of-quote',
+    content: rtOfQuote.content,
+    posted_at: rtOfQuote.posted_at,
+    likes: 20,
+    retweets: 4,
+    is_retweet: false,
+    raw_data: rtOfQuote.raw_data ?? {},
+  });
+  const selected = selectProfileSynthesisTweets([stored], { recent: 5, topEngagement: 5 });
+  assert.deepEqual(selected, []);
+});
+
+test('quoted text sent to the model is capped at 1500 characters', () => {
+  const huge = `Closing $${'GOLD'} shorts. ${'x'.repeat(24837)}`;
+  const block = formatExtractionTweetBlock([{
+    content: 'Worth a look.',
+    posted_at: '2026-12-02T15:00:00.000Z',
+    likes: 1,
+    retweets: 0,
+    quoted_tweet_content: huge,
+    quote_author: 'someanalyst',
+  }]);
+  assert.match(block, /Worth a look\./);
+  const marker = 'Quoting @someanalyst (not this account\'s words): "';
+  const start = block.indexOf(marker);
+  assert.ok(start >= 0);
+  const body = block.slice(start + marker.length, block.lastIndexOf('"'));
+  assert.equal(body.length, QUOTED_TEXT_MAX_CHARS);
+  assert.equal(body.endsWith('…'), true);
+  assert.match(body, /^Closing \$GOLD shorts\./);
+});
+
+test('a ticker that appears only in quoted text is not entry evidence', () => {
+  const quoteOnly: StanceTweet = {
+    content: 'Worth reading.',
+    posted_at: '2026-12-02T15:00:00.000Z',
+    likes: 3,
+    retweets: 0,
+    is_retweet: false,
+    quoted_tweet_content: 'Closing $TSLA and adding shorts.',
+    quote_author: 'someanalyst',
+  };
+  assert.equal(quotedTextOnlyEvidence([quoteOnly], 'TSLA'), true);
+  assert.equal(earliestRawMention([quoteOnly], 'TSLA'), null);
+  assert.equal(latestRawMention([quoteOnly], 'TSLA'), null);
+  assert.equal(countRawMentions([quoteOnly], 'TSLA', undefined, '2026-11-01'), 0);
+  // Not mentioned anywhere: not "quoted only", so a real own call can still be priced.
+  assert.equal(quotedTextOnlyEvidence([quoteOnly], 'NVDA'), false);
+
+  const ownAndQuote: StanceTweet = {
+    content: 'Still long. $NVDA is the cleanest add here.',
+    posted_at: '2026-12-02T15:00:00.000Z',
+    likes: 3,
+    retweets: 0,
+    quoted_tweet_content: 'Closing $NVDA and adding $TSLA shorts.',
+    quote_author: 'someanalyst',
+  };
+  assert.equal(quotedTextOnlyEvidence([ownAndQuote], 'NVDA'), false);
+  assert.equal(quotedTextOnlyEvidence([ownAndQuote], 'TSLA'), true);
+  assert.equal(earliestRawMention([ownAndQuote], 'NVDA'), '2026-12-02T15:00:00.000Z');
 });
 
 test('the extraction prompt only attributes the account\'s own words', () => {

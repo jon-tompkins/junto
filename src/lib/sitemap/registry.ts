@@ -82,6 +82,7 @@ export const REGISTRY: Record<string, PageMeta> = {
   '/docs': { group: 'Docs & legal', title: 'Docs', purpose: 'Documentation index.', access: 'public' },
   '/docs/api': { group: 'Docs & legal', title: 'API docs', purpose: 'Public API reference.', access: 'public' },
   '/docs/flow': { group: 'Docs & legal', title: 'Flow docs', purpose: 'How data flows through the product.', access: 'public' },
+  '/docs/mcp': { group: 'Docs & legal', title: 'MCP server', purpose: 'How to connect Claude, ChatGPT or Cursor to the myjunto MCP tools.', access: 'public' },
   '/privacy': { group: 'Docs & legal', title: 'Privacy', purpose: 'Privacy policy.', access: 'public' },
   '/terms': { group: 'Docs & legal', title: 'Terms', purpose: 'Terms of service.', access: 'public' },
   '/style': { group: 'Docs & legal', title: 'Style guide', purpose: 'Design-system reference.', access: 'public' },

@@ -8,6 +8,7 @@ import {
   EXTRACTION_USER_INSTRUCTION,
   formatExtractionTweetBlock,
   latestRawMention,
+  quotedTextOnlyEvidence,
   ownCashtagCounts,
   PROFILE_EXTRACTION_SYSTEM_PROMPT,
   type StanceTweet,
@@ -232,8 +233,10 @@ export async function updateSourceProfile(
             entry_at = signalTs;
           }
         }
-        // Fallback: no dated signal or Yahoo had no bar → live quote, no anchor.
-        if (entry_price == null) {
+        // Fallback: no dated own-text signal, or Yahoo had no bar → live quote,
+        // no anchor. Skip it when the ticker appears only in quoted text: that
+        // is someone else's words, so it must not receive an entry price.
+        if (entry_price == null && !quotedTextOnlyEvidence(rawScanTweets, ticker, aliases)) {
           const price = await fetchCurrentPrice(ticker, priceOpts);
           if (price != null) entry_price = price;
         }
