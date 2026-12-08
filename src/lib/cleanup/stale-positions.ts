@@ -9,7 +9,7 @@
 
 import { LISTING_DATES, canonicalTicker, isUnpricedCall } from '../instruments';
 import { comparisonKey, displayTicker, prefersThemeRow, type ThemeFields } from '../positions/theme-keys';
-import { isReservedProfileKey } from '../synthesis/supports';
+import { clearStance, isReservedProfileKey } from '../synthesis/supports';
 import { textMentionsAsset } from '../synthesis/tweet-stance';
 import { isPureRetweet } from '../twitter/tweet-flags';
 
@@ -74,6 +74,8 @@ export interface RawPosition {
 export interface ProfilePositions {
   source_id: string;
   positions: Record<string, unknown> | null;
+  /** Read at plan time. Apply writes the blob only when this still matches. */
+  last_updated?: string | null;
 }
 
 export interface ClosedCall {
@@ -83,6 +85,8 @@ export interface ClosedCall {
   stance?: string | null;
   outcome?: string | null;
   entry_date?: string | null;
+  exit_date?: string | null;
+  close_reason?: string | null;
   entry_price?: number | string | null;
   exit_price?: number | string | null;
   return_pct?: number | string | null;
@@ -142,6 +146,10 @@ interface BackupLists {
 export interface CleanupPlan {
   retweetDrops: Array<{ source_id: string; ticker: string; stance: string; reason: string }>;
   retweetReanchors: Array<{ source_id: string; ticker: string; stance: string; entry_at: string; entry_tweet_id: string; since: string | null; reason: string }>;
+  /** Retweet anchor, but the only same-direction own mentions are from a previous run. Not written. */
+  reanchorSkipped: Array<{ source_id: string; ticker: string; stance: string; since: string | null; reason: string }>;
+  /** Would drop, but the row has a thesis note. Not written. */
+  needsReview: Array<{ source_id: string; ticker: string; stance: string; note: string; reason: string }>;
   closedLogs: Array<{ id: string; source_id: string; ticker: string; outcome: string | null; reason: string }>;
   prelistingOpens: Array<{ source_id: string; ticker: string; stance: string; since: string | null; reason: string }>;
   prelistingClosed: Array<{ id: string; source_id: string; ticker: string; outcome: string | null; entry_date: string | null; reason: string }>;
@@ -149,11 +157,13 @@ export interface CleanupPlan {
   deletePositions: Array<Key & { step: CleanupStep }>;
   upsertPositions: Array<PositionWrite & { step: CleanupStep }>;
   outcomeUnscores: string[];
-  profileWrites: Array<{ source_id: string; positions: Record<string, unknown> }>;
+  profileWrites: Array<{ source_id: string; positions: Record<string, unknown>; last_updated: string | null }>;
   backup: Record<CleanupStep, BackupLists>;
   summary: {
     retweets_removed: number;
     retweets_reanchored: number;
+    reanchor_skipped: number;
+    needs_review: number;
     retweet_closed_logged: number;
     prelisting_open_unpriced: number;
     prelisting_closed_unscored: number;
@@ -198,6 +208,7 @@ interface Norm extends ThemeFields {
 interface EvidenceSubject {
   source_id: string;
   ticker: string;
+  stance?: string | null;
   since: string | null;
   entry_at: string | null;
   entry_tweet_id: string | null;
@@ -216,7 +227,8 @@ interface EvidenceSubject {
 type RetweetDecision =
   | { kind: 'keep' }
   | { kind: 'drop'; reason: string }
-  | { kind: 'reanchor'; entry_at: string; entry_tweet_id: string; reason: string };
+  | { kind: 'reanchor'; entry_at: string; entry_tweet_id: string; reason: string }
+  | { kind: 'leave'; reason: string };
 
 function num(value: unknown): number | null {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
@@ -358,35 +370,78 @@ function anchoredToRetweet(pos: EvidenceSubject, mentioning: CleanupTweet[]): bo
   return isPureRetweet(earliest);
 }
 
-export function classifyRetweet(pos: EvidenceSubject, tweets: readonly CleanupTweet[]): RetweetDecision {
+/** A thesis note is the analyst's own words. An `RT @` wrapper is retweet evidence. */
+export function thesisNote(pos: { note?: string | null }): string | null {
+  const note = pos.note?.trim() ?? '';
+  if (!note || note.startsWith('RT @')) return null;
+  return note;
+}
+
+/**
+ * Same-direction own text. `clearStance` is the supports.ts reader: "adding"
+ * is bullish, "short" is bearish, and a bare mention or a mixed line is neither.
+ * cautious and neutral have no matching direction, so they do not keep a retweet.
+ */
+function sameDirectionOwn(tweet: CleanupTweet, ticker: string, aliases: string[], stance: string | null | undefined): boolean {
+  if (isPureRetweet(tweet) || stance !== 'bullish' && stance !== 'bearish') return false;
+  const own = tweet.content ?? '';
+  if (!textMentionsAsset(own, ticker, aliases)) return false;
+  return clearStance(own) === stance;
+}
+
+/** Posts on or after `since` (the current stance). With no since, posts after the last close. */
+function inCurrentOpenRun(postedAt: string, since: string | null, lastClose: string | null): boolean {
+  const at = timeOf(postedAt);
+  if (!Number.isFinite(at)) return false;
+  const sinceDay = dayOf(since);
+  if (sinceDay) return at >= Date.parse(`${sinceDay}T00:00:00Z`);
+  if (lastClose) return at > timeOf(lastClose);
+  return true;
+}
+
+export function classifyRetweet(
+  pos: EvidenceSubject,
+  tweets: readonly CleanupTweet[],
+  opts?: { lastClose?: string | null },
+): RetweetDecision {
   const aliases = evidenceAliases(pos.ticker, pos.aliases);
   const mentioning = tweets.filter((tweet) => {
     if (tweet.source_id !== pos.source_id) return false;
     if (pos.entry_tweet_id && tweet.twitter_id === pos.entry_tweet_id) return true;
     return mentionsAsset(tweet, pos.ticker, aliases);
   });
-  const originals = mentioning.filter((tweet) => !isPureRetweet(tweet) && mentionsAsset(tweet, pos.ticker, aliases));
   const retweets = mentioning.filter((tweet) => isPureRetweet(tweet));
   const rtNotes = evidenceTexts(pos).filter((item) => item.startsWith('RT @'));
-  if (originals.length === 0) {
-    if (retweets.length === 0 && rtNotes.length === 0) return { kind: 'keep' };
-    const ids = retweets.slice(0, 3).map((tweet) => tweet.twitter_id).join(', ');
-    const via = ids ? `retweet ${ids}` : 'evidence text starting RT @';
-    return { kind: 'drop', reason: `only supporting evidence is a ${via}` };
+  const directional = mentioning.filter((tweet) => sameDirectionOwn(tweet, pos.ticker, aliases, pos.stance));
+  const inRun = directional.filter((tweet) => inCurrentOpenRun(tweet.posted_at, pos.since, opts?.lastClose ?? null));
+  const anchored = anchoredToRetweet(pos, mentioning);
+  const retweetEvidence = retweets.length > 0 || rtNotes.length > 0;
+
+  if (inRun.length > 0 && anchored) {
+    const earliest = inRun.reduce((best, cur) => (timeOf(cur.posted_at) < timeOf(best.posted_at) ? cur : best));
+    if (!Number.isFinite(timeOf(earliest.posted_at))) return { kind: 'keep' };
+    const entryAt = new Date(timeOf(earliest.posted_at)).toISOString();
+    if (pos.entry_tweet_id === earliest.twitter_id && pos.entry_at && sameInstant(pos.entry_at, entryAt)) {
+      return { kind: 'keep' };
+    }
+    return {
+      kind: 'reanchor',
+      entry_at: entryAt,
+      entry_tweet_id: earliest.twitter_id,
+      reason: `entry was anchored to a retweet; moved to ${earliest.twitter_id} inside the current open run`,
+    };
   }
-  if (!anchoredToRetweet(pos, mentioning)) return { kind: 'keep' };
-  const earliest = originals.reduce((best, cur) => (timeOf(cur.posted_at) < timeOf(best.posted_at) ? cur : best));
-  if (!Number.isFinite(timeOf(earliest.posted_at))) return { kind: 'keep' };
-  const entryAt = new Date(timeOf(earliest.posted_at)).toISOString();
-  if (pos.entry_tweet_id === earliest.twitter_id && pos.entry_at && sameInstant(pos.entry_at, entryAt)) {
-    return { kind: 'keep' };
+  if (inRun.length > 0) return { kind: 'keep' };
+  if (directional.length > 0 && anchored) {
+    return {
+      kind: 'leave',
+      reason: 'retweet anchor, but no same-direction own mention after this stance opened; left unchanged',
+    };
   }
-  return {
-    kind: 'reanchor',
-    entry_at: entryAt,
-    entry_tweet_id: earliest.twitter_id,
-    reason: `entry was anchored to a retweet; moved to ${earliest.twitter_id}`,
-  };
+  if (!retweetEvidence) return { kind: 'keep' };
+  const ids = retweets.slice(0, 3).map((tweet) => tweet.twitter_id).join(', ');
+  const via = ids ? `retweet ${ids}` : 'evidence text starting RT @';
+  return { kind: 'drop', reason: `no same-direction own mention in the current open run; only supporting evidence is a ${via}` };
 }
 
 function isPreListing(ticker: string, when: string | null): boolean {
@@ -685,6 +740,22 @@ function dedupeIds(ids: string[]): string[] {
   return [...new Set(ids)];
 }
 
+/** Latest close/flip that ended a previous run of this stance. Closes after `since` are not that boundary. */
+function lastPriorClose(pos: Norm, outcomes: readonly ClosedCall[]): string | null {
+  const since = dayOf(pos.since);
+  let best: string | null = null;
+  for (const outcome of outcomes) {
+    if (outcome.source_id !== pos.source_id) continue;
+    if (outcome.ticker.trim().toLowerCase() !== pos.ticker.toLowerCase()) continue;
+    const exit = outcome.exit_date;
+    if (!exit) continue;
+    const exitDay = dayOf(exit);
+    if (since && exitDay && exitDay > since) continue;
+    if (!best || timeOf(exit) > timeOf(best)) best = exit;
+  }
+  return best;
+}
+
 export function parseCleanupArgs(argv: readonly string[]): { apply: boolean } {
   return { apply: argv.includes('--apply') };
 }
@@ -699,7 +770,7 @@ export function planStaleCleanup(input: CleanupInput): CleanupPlan {
     tweetsBySource.set(tweet.source_id, list);
   }
 
-  const profiles = new Map<string, { positions: Record<string, unknown>; steps: Set<CleanupStep> }>();
+  const profiles = new Map<string, { positions: Record<string, unknown>; steps: Set<CleanupStep>; last_updated: string | null }>();
   for (const profile of input.profiles) {
     const positions: Record<string, unknown> = {};
     for (const [ticker, value] of Object.entries(profile.positions ?? {})) {
@@ -715,7 +786,7 @@ export function planStaleCleanup(input: CleanupInput): CleanupPlan {
       if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
       positions[trimmed] = structuredClone(value);
     }
-    profiles.set(profile.source_id, { positions, steps: new Set() });
+    profiles.set(profile.source_id, { positions, steps: new Set(), last_updated: profile.last_updated ?? null });
   }
 
   const working = new Map<string, Norm>();
@@ -726,6 +797,8 @@ export function planStaleCleanup(input: CleanupInput): CleanupPlan {
   const themeMemberKeys = new Set<string>();
   const retweetDrops: CleanupPlan['retweetDrops'] = [];
   const retweetReanchors: CleanupPlan['retweetReanchors'] = [];
+  const reanchorSkipped: CleanupPlan['reanchorSkipped'] = [];
+  const needsReview: CleanupPlan['needsReview'] = [];
   const prelistingOpens: CleanupPlan['prelistingOpens'] = [];
   const themeMerges: CleanupPlan['themeMerges'] = [];
 
@@ -739,11 +812,35 @@ export function planStaleCleanup(input: CleanupInput): CleanupPlan {
   };
 
   for (const pos of [...working.values()]) {
-    const decision = classifyRetweet(pos, tweetsBySource.get(pos.source_id) ?? []);
+    const decision = classifyRetweet(pos, tweetsBySource.get(pos.source_id) ?? [], {
+      lastClose: lastPriorClose(pos, input.outcomes),
+    });
     if (decision.kind === 'keep') continue;
     const id = rowKey(pos.source_id, pos.ticker);
+    if (decision.kind === 'leave') {
+      reanchorSkipped.push({
+        source_id: pos.source_id,
+        ticker: pos.ticker,
+        stance: pos.stance,
+        since: pos.since,
+        reason: decision.reason,
+      });
+      continue;
+    }
     retweetKeys.add(id);
     if (decision.kind === 'drop') {
+      const note = thesisNote(pos);
+      if (note) {
+        needsReview.push({
+          source_id: pos.source_id,
+          ticker: pos.ticker,
+          stance: pos.stance,
+          note,
+          reason: decision.reason,
+        });
+        retweetKeys.delete(id);
+        continue;
+      }
       working.delete(id);
       retweetDrops.push({ source_id: pos.source_id, ticker: pos.ticker, stance: pos.stance, reason: decision.reason });
       const state = profiles.get(pos.source_id);
@@ -879,6 +976,7 @@ export function planStaleCleanup(input: CleanupInput): CleanupPlan {
     const decision = classifyRetweet({
       source_id: outcome.source_id,
       ticker: outcome.ticker,
+      stance: outcome.stance,
       since: dayOf(outcome.entry_date),
       entry_at: null,
       entry_tweet_id: null,
@@ -950,7 +1048,7 @@ export function planStaleCleanup(input: CleanupInput): CleanupPlan {
   const profileWrites: CleanupPlan['profileWrites'] = [];
   for (const [sourceId, state] of profiles) {
     if (state.steps.size === 0) continue;
-    profileWrites.push({ source_id: sourceId, positions: state.positions });
+    profileWrites.push({ source_id: sourceId, positions: state.positions, last_updated: state.last_updated });
     for (const step of state.steps) backup[step].profiles.push(sourceId);
   }
 
@@ -968,6 +1066,8 @@ export function planStaleCleanup(input: CleanupInput): CleanupPlan {
   return {
     retweetDrops: byName(retweetDrops),
     retweetReanchors: byName(retweetReanchors),
+    reanchorSkipped: byName(reanchorSkipped),
+    needsReview: byName(needsReview),
     closedLogs: closedLogs.sort((a, b) => a.source_id.localeCompare(b.source_id) || a.ticker.localeCompare(b.ticker) || a.id.localeCompare(b.id)),
     prelistingOpens: byName(prelistingOpens),
     prelistingClosed: prelistingClosed.sort((a, b) => a.ticker.localeCompare(b.ticker) || a.id.localeCompare(b.id)),
@@ -980,6 +1080,8 @@ export function planStaleCleanup(input: CleanupInput): CleanupPlan {
     summary: {
       retweets_removed: retweetDrops.length,
       retweets_reanchored: retweetReanchors.length,
+      reanchor_skipped: reanchorSkipped.length,
+      needs_review: needsReview.length,
       retweet_closed_logged: closedLogs.length,
       prelisting_open_unpriced: prelistingOpens.length,
       prelisting_closed_unscored: prelistingClosed.length,
@@ -1012,13 +1114,20 @@ export function formatCleanupReport(
     'retweets',
     `  removed: ${summary.retweets_removed}`,
     `  reanchored: ${summary.retweets_reanchored}`,
+    `  reanchor left unchanged: ${summary.reanchor_skipped}`,
+    `  needs review: ${summary.needs_review}`,
     `  closed outcomes logged (not modified): ${summary.retweet_closed_logged}`,
     '  samples:',
     ...sampleLines([
       ...plan.retweetDrops.map((row) => `  ${who(handles, row.source_id)} ${row.ticker} ${row.stance} — ${row.reason}`),
       ...plan.retweetReanchors.map((row) => `  ${who(handles, row.source_id)} ${row.ticker} ${row.stance} — ${row.reason}`),
+      ...plan.reanchorSkipped.map((row) => `  ${who(handles, row.source_id)} ${row.ticker} ${row.stance} since=${row.since ?? 'null'} — ${row.reason}`),
       ...plan.closedLogs.map((row) => `  ${who(handles, row.source_id)} ${row.ticker} outcome=${row.outcome ?? 'null'} — ${row.reason}`),
     ]),
+    'needs review',
+    `  count: ${summary.needs_review}`,
+    '  samples:',
+    ...sampleLines(plan.needsReview.map((row) => `  ${who(handles, row.source_id)} ${row.ticker} ${row.stance} — ${row.reason}; note: ${row.note.replace(/\s+/g, ' ').slice(0, 180)}`)),
     'prelisting',
     `  open prices cleared: ${summary.prelisting_open_unpriced}`,
     `  closed calls unscored: ${summary.prelisting_closed_unscored}`,
@@ -1035,7 +1144,7 @@ export function formatCleanupReport(
     ...sampleLines(plan.themeMerges.map((row) => `  ${who(handles, row.source_id)} ${row.reason}; stance=${row.stance} since=${row.since ?? 'null'} last_mentioned=${row.last_mentioned ?? 'null'}`)),
     `profiles rewritten: ${summary.profiles_written}`,
     'rows changed',
-    `  retweets: removed=${summary.retweets_removed} reanchored=${summary.retweets_reanchored}`,
+    `  retweets: removed=${summary.retweets_removed} reanchored=${summary.retweets_reanchored} left_unchanged=${summary.reanchor_skipped} needs_review=${summary.needs_review}`,
     `  prelisting: open=${summary.prelisting_open_unpriced} closed=${summary.prelisting_closed_unscored}`,
     `  themes: groups=${summary.theme_groups} removed=${summary.theme_rows_removed} written=${summary.theme_rows_written}`,
   ];
@@ -1147,9 +1256,23 @@ begin
   select 'written_source_positions', d.source_id, d.ticker, jsonb_build_object('source_id', d.source_id, 'ticker', d.ticker)
   from jsonb_to_recordset(coalesce(plan #> '{backup,themes,written}', '[]'::jsonb)) as d(source_id uuid, ticker text);
 
+  insert into ${tables.retweets} (relation, source_id, ticker, row_data)
+  select 'skipped_profile', r.source_id, null,
+    jsonb_build_object('last_updated', r.last_updated, 'reason', 'profile changed since it was read')
+  from jsonb_to_recordset(coalesce(plan->'profileWrites', '[]'::jsonb)) as r(source_id uuid, positions jsonb, last_updated timestamptz)
+  join source_analyst_profiles p on p.source_id = r.source_id
+  where p.last_updated is distinct from r.last_updated;
+
   delete from source_positions sp
   using jsonb_to_recordset(coalesce(plan->'deletePositions', '[]'::jsonb)) as d(source_id uuid, ticker text)
-  where sp.source_id = d.source_id and sp.ticker = d.ticker;
+  where sp.source_id = d.source_id and sp.ticker = d.ticker
+    and not exists (
+      select 1
+      from jsonb_to_recordset(coalesce(plan->'profileWrites', '[]'::jsonb)) as guard(source_id uuid, positions jsonb, last_updated timestamptz)
+      join source_analyst_profiles guard_p on guard_p.source_id = guard.source_id
+      where guard.source_id = d.source_id
+        and guard_p.last_updated is distinct from guard.last_updated
+    );
 
   insert into source_positions (
     source_id, ticker, stance, since, last_mentioned, mentions, conviction, conviction_mentions,
@@ -1187,6 +1310,13 @@ begin
     pre_move_z numeric,
     is_reaction boolean,
     marked_at timestamptz
+  )
+  where not exists (
+    select 1
+    from jsonb_to_recordset(coalesce(plan->'profileWrites', '[]'::jsonb)) as guard(source_id uuid, positions jsonb, last_updated timestamptz)
+    join source_analyst_profiles guard_p on guard_p.source_id = guard.source_id
+    where guard.source_id = d.source_id
+      and guard_p.last_updated is distinct from guard.last_updated
   )
   on conflict (source_id, ticker) do update set
     stance = excluded.stance,
@@ -1228,8 +1358,9 @@ begin
   update source_analyst_profiles p
   set positions = d.positions,
       last_updated = now()
-  from jsonb_to_recordset(coalesce(plan->'profileWrites', '[]'::jsonb)) as d(source_id uuid, positions jsonb)
-  where p.source_id = d.source_id;
+  from jsonb_to_recordset(coalesce(plan->'profileWrites', '[]'::jsonb)) as d(source_id uuid, positions jsonb, last_updated timestamptz)
+  where p.source_id = d.source_id
+    and p.last_updated is not distinct from d.last_updated;
 end`;
   let tag = 'junto_cleanup_do';
   while (inner.includes(`$${tag}$`)) tag += '_x';

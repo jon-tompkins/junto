@@ -86,7 +86,7 @@ test('parseCleanupArgs defaults to dry-run', () => {
 test('crypto_condom gold / GLD retweet is removed and a later original retargets the entry', () => {
   const own = tweet({
     twitter_id: 'own-gold',
-    content: 'Adding physical gold on this dip.',
+    content: 'Still short gold here.',
     posted_at: '2026-12-01T15:00:00.000Z',
   });
   const input: CleanupInput = {
@@ -184,6 +184,149 @@ test('crypto_condom gold / GLD retweet is removed and a later original retargets
   assert.equal(patched.entry_tweet_id, 'own-gold');
   assert.equal(patched.entry_price, undefined);
   assert.equal(patched.since, '2026-11-02');
+});
+
+test('crypto_condom bearish gold is dropped when own posts mention gold without a bearish call', () => {
+  const plan = planStaleCleanup({
+    tableRows: [row({
+      ticker: 'gold',
+      stance: 'bearish',
+      since: '2026-11-20',
+      aliases: ['gold'],
+      entry_price: 180,
+      entry_at: BOB_TWEET.posted_at,
+      entry_tweet_id: BOB,
+      asset_class: 'sector',
+    })],
+    profiles: [{
+      source_id: CRYPTO,
+      positions: {
+        gold: { stance: 'bearish', since: '2026-11-20', aliases: ['gold'], entry_price: 180, entry_tweet_id: BOB },
+      },
+    }],
+    tweets: [
+      BOB_TWEET,
+      tweet({
+        twitter_id: 'own-gold',
+        content: 'Adding physical gold on this dip.',
+        posted_at: '2026-12-01T15:00:00.000Z',
+      }),
+    ],
+    outcomes: [],
+  });
+  assert.deepEqual(plan.retweetDrops.map((item) => item.ticker), ['gold']);
+  assert.equal(plan.retweetReanchors.length, 0);
+  assert.equal(plan.reanchorSkipped.length, 0);
+  assert.equal(plan.profileWrites[0]?.positions.gold, undefined);
+});
+
+test('re-anchor stays inside the current open run and a thesis note is not auto-dropped', () => {
+  const rip = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const rtHood = tweet({
+    source_id: rip,
+    twitter_id: 'rt-hood',
+    content: 'RT @someone: $HOOD weekly levels',
+    posted_at: '2026-10-23T14:00:00.000Z',
+    is_retweet: true,
+  });
+  const oldHood = tweet({
+    source_id: rip,
+    twitter_id: 'hood-may',
+    content: 'Added $HOOD on this breakout.',
+    posted_at: '2026-05-29T15:00:00.000Z',
+  });
+  const inRunHood = tweet({
+    source_id: rip,
+    twitter_id: 'hood-oct',
+    content: 'Added $HOOD again, still long.',
+    posted_at: '2026-10-24T15:00:00.000Z',
+  });
+  const priorOnly = planStaleCleanup({
+    tableRows: [row({
+      source_id: rip,
+      ticker: 'HOOD',
+      stance: 'bullish',
+      since: '2026-10-22',
+      entry_price: 40,
+      entry_at: rtHood.posted_at,
+      entry_tweet_id: 'rt-hood',
+      asset_class: 'equity',
+    })],
+    profiles: [],
+    tweets: [rtHood, oldHood],
+    outcomes: [{
+      id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      source_id: rip,
+      ticker: 'HOOD',
+      stance: 'bullish',
+      outcome: 'win',
+      entry_date: '2026-05-01',
+      exit_date: '2026-10-22T12:00:00.000Z',
+      close_reason: 'flip',
+    }],
+  });
+  assert.equal(priorOnly.retweetReanchors.length, 0);
+  assert.equal(priorOnly.retweetDrops.length, 0);
+  assert.equal(priorOnly.reanchorSkipped.length, 1);
+  assert.equal(priorOnly.reanchorSkipped[0]?.since, '2026-10-22');
+  assert.equal(priorOnly.upsertPositions.length, 0);
+  assert.match(formatCleanupReport(priorOnly), /left unchanged/);
+
+  const inRun = planStaleCleanup({
+    tableRows: priorOnly ? [row({
+      source_id: rip,
+      ticker: 'HOOD',
+      stance: 'bullish',
+      since: '2026-10-22',
+      entry_price: 40,
+      entry_at: rtHood.posted_at,
+      entry_tweet_id: 'rt-hood',
+      asset_class: 'equity',
+    })] : [],
+    profiles: [],
+    tweets: [rtHood, oldHood, inRunHood],
+    outcomes: [],
+  });
+  assert.equal(inRun.retweetReanchors.length, 1);
+  assert.equal(inRun.retweetReanchors[0]?.entry_tweet_id, 'hood-oct');
+  assert.equal(inRun.retweetReanchors[0]?.since, '2026-10-22');
+  assert.equal(inRun.upsertPositions[0]?.since, '2026-10-22');
+  assert.equal(inRun.upsertPositions[0]?.entry_price, null);
+  assert.notEqual(inRun.upsertPositions[0]?.entry_tweet_id, 'hood-may');
+
+  const review = planStaleCleanup({
+    tableRows: [row({
+      source_id: rip,
+      ticker: 'LMT',
+      stance: 'bullish',
+      since: '2026-11-01',
+      entry_tweet_id: 'rt-lmt',
+      note: 'Defense prime, holding the breakout.',
+      asset_class: 'equity',
+    })],
+    profiles: [{
+      source_id: rip,
+      positions: {
+        LMT: { stance: 'bullish', since: '2026-11-01', note: 'Defense prime, holding the breakout.' },
+      },
+    }],
+    tweets: [tweet({
+      source_id: rip,
+      twitter_id: 'rt-lmt',
+      content: 'RT @desk: $LMT contract win',
+      posted_at: '2026-11-02T12:00:00.000Z',
+      is_retweet: true,
+    })],
+    outcomes: [],
+  });
+  assert.equal(review.retweetDrops.length, 0);
+  assert.equal(review.deletePositions.length, 0);
+  assert.equal(review.needsReview.length, 1);
+  assert.equal(review.needsReview[0]?.ticker, 'LMT');
+  assert.match(review.needsReview[0]?.note ?? '', /Defense prime/);
+  assert.match(formatCleanupReport(review, { handles: new Map([[rip, 'ripster47']]) }), /needs review/);
+  assert.match(formatCleanupReport(review), /Defense prime, holding the breakout/);
+  assert.equal(review.profileWrites.length, 0);
 });
 
 test('a profile rewrite keeps _supports and every other _ key unchanged', () => {
@@ -487,6 +630,8 @@ test('cleanup writes are idempotent and the apply SQL is one transactional DO bl
   assert.match(sql, /cleanup_backup_20261208_themes/);
   assert.ok(sql.indexOf('insert into cleanup_backup_20261208_retweets') < sql.indexOf('delete from source_positions'));
   assert.match(sql, /lock table source_positions, source_analyst_profiles, source_call_outcomes/);
+  assert.match(sql, /p\.last_updated is not distinct from d\.last_updated/);
+  assert.match(sql, /skipped_profile/);
   assert.match(sql, new RegExp(CLOSED_ANT));
   assert.doesNotMatch(sql, new RegExp(CLOSED_GOLD));
   assert.equal(buildCleanupSql(planStaleCleanup({ tableRows: [], profiles: [], tweets: [], outcomes: [] })), null);

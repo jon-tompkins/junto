@@ -179,12 +179,12 @@ async function main() {
     .range(from, to));
   const profiles = await pages<ProfilePositions>((from, to) => sb
     .from('source_analyst_profiles')
-    .select('source_id, positions')
+    .select('source_id, positions, last_updated')
     .order('source_id', { ascending: true })
     .range(from, to));
   const outcomes = await pages<ClosedCall>((from, to) => sb
     .from('source_call_outcomes')
-    .select('id, source_id, ticker, stance, outcome, entry_date, entry_price, exit_price, return_pct, alpha_pct, benchmark_return_pct, pre_move_pct, pre_move_z, is_reaction')
+    .select('id, source_id, ticker, stance, outcome, entry_date, exit_date, close_reason, entry_price, exit_price, return_pct, alpha_pct, benchmark_return_pct, pre_move_pct, pre_move_z, is_reaction')
     .order('id', { ascending: true })
     .range(from, to));
 
@@ -203,6 +203,8 @@ async function main() {
     ...plan.prelistingOpens.map((row) => row.source_id),
     ...plan.prelistingClosed.map((row) => row.source_id),
     ...plan.themeMerges.map((row) => row.source_id),
+    ...plan.needsReview.map((row) => row.source_id),
+    ...plan.reanchorSkipped.map((row) => row.source_id),
   ])];
   const handles = new Map<string, string>();
   for (let i = 0; i < handleIds.length; i += 80) {
@@ -224,9 +226,24 @@ async function main() {
     console.log('\nNothing to write.');
     return;
   }
+  const startedAt = new Date().toISOString();
   console.log(`\nApplying ${sql.length} bytes in one transaction...`);
   const { error } = await sb.rpc('exec_sql', { sql });
   if (error) throw new Error(error.message);
+  const skipped = await sb
+    .from('cleanup_backup_20261208_retweets')
+    .select('source_id, row_data')
+    .eq('relation', 'skipped_profile')
+    .gte('backed_up_at', startedAt);
+  if (skipped.error) {
+    console.warn(`Applied, but could not read skipped profiles: ${skipped.error.message}`);
+  } else {
+    const rows = skipped.data ?? [];
+    console.log(`skipped profiles (changed since read): ${rows.length}`);
+    for (const row of rows.slice(0, 20)) {
+      console.log(`  ${row.source_id} last_updated no longer matches`);
+    }
+  }
   console.log('APPLIED. Restore from cleanup_backup_20261208_retweets, cleanup_backup_20261208_prelisting, and cleanup_backup_20261208_themes (see the script header).');
 }
 
