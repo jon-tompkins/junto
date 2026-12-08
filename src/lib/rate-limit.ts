@@ -63,6 +63,45 @@ export function rateLimit(limit: number, windowMs: number) {
   };
 }
 
+export interface RateLimitHit {
+  allowed: boolean;
+  retryAfterSec: number;
+  limit: number;
+  remaining: number;
+}
+
+/**
+ * Count `cost` hits against an arbitrary key in the same per-instance memory
+ * store as `rateLimit`. Not coordinated across serverless instances — a
+ * burst can still land on many isolates.
+ *
+ * The whole cost is applied or none of it is. A batch that does not fit in
+ * the remaining window is rejected without burning the leftover budget.
+ */
+export function consumeRateLimit(key: string, limit: number, windowMs: number, cost = 1): RateLimitHit {
+  cleanup();
+  const now = Date.now();
+  const n = Math.max(1, Math.floor(cost));
+  const entry = store.get(key);
+  if (!entry || now > entry.resetAt) {
+    if (n > limit) {
+      return { allowed: false, retryAfterSec: Math.max(1, Math.ceil(windowMs / 1000)), limit, remaining: limit };
+    }
+    store.set(key, { count: n, resetAt: now + windowMs });
+    return { allowed: true, retryAfterSec: 0, limit, remaining: Math.max(0, limit - n) };
+  }
+  if (entry.count + n > limit) {
+    return {
+      allowed: false,
+      retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+      limit,
+      remaining: Math.max(0, limit - entry.count),
+    };
+  }
+  entry.count += n;
+  return { allowed: true, retryAfterSec: 0, limit, remaining: Math.max(0, limit - entry.count) };
+}
+
 // Pre-configured limiters
 export const apiLimiter = rateLimit(60, 60_000);        // 60 req/min for general API
 export const searchLimiter = rateLimit(30, 60_000);     // 30 req/min for search
