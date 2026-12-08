@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSupabase } from '@/lib/db/client';
 import { getSourceHitRatesForTicker } from '@/lib/db/source-analyst-profiles';
 import { isPositionActive } from '@/lib/position-freshness';
+import { presentClosedCall, presentOpenPosition } from '@/lib/instruments';
 
 export async function GET(
   _req: NextRequest,
@@ -38,8 +39,8 @@ export async function GET(
     const matchKey = Object.keys(positions).find((k) => k.toUpperCase() === ticker);
     if (!matchKey) continue;
 
-    const pos = positions[matchKey];
-    if (!isPositionActive(pos)) continue;
+    if (!isPositionActive(positions[matchKey])) continue;
+    const pos = presentOpenPosition(matchKey, positions[matchKey]);
     const stance = pos.stance as keyof typeof breakdown;
     if (stance in breakdown) breakdown[stance]++;
 
@@ -81,7 +82,8 @@ export async function GET(
     .select('source_id, stance, outcome, return_pct, entry_price, exit_price, entry_date, exit_date, close_reason, source:sources(handle_or_url, display_name, avatar_url)')
     .ilike('ticker', ticker)
     .order('exit_date', { ascending: false, nullsFirst: false });
-  const closedCalls = (outcomes || []).map((o: any) => ({
+  const closedCalls = (outcomes || []).map((o: any) => presentClosedCall({
+    ticker,
     source_id: o.source_id,
     handle: o.source?.handle_or_url ?? '',
     display_name: o.source?.display_name ?? null,

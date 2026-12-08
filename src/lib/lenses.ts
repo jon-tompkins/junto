@@ -1,5 +1,6 @@
 import { getSupabase } from '@/lib/db/client';
 import { getSourceHitRates } from '@/lib/leaderboard';
+import { isScoredInstrument } from '@/lib/instruments';
 import { getTickerRows } from '@/lib/public-feed/tickers';
 import { isPositionActive } from '@/lib/position-freshness';
 import { SECTOR_JUNTO_OWNER } from '@/lib/sector-smart-money';
@@ -119,7 +120,7 @@ export async function juntoSignals(juntoId: string, days: number, limit: number)
         last_mentioned: p.last_mentioned,
         conviction: p.conviction,
         note: p.note,
-        return_since_call_pct: p.mark_return_pct,
+        return_since_call_pct: isScoredInstrument(p.ticker, p.since) ? p.mark_return_pct : null,
         ticker_phase: t?.phase ?? null,
         sector_phase: t?.sector_phase ?? null,
         voice_smart_money: !!h?.is_smart_money,

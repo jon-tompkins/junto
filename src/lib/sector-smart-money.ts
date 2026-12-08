@@ -1,5 +1,6 @@
 import { getSupabase } from '@/lib/db/client';
 import { isOpenCallFresh } from '@/lib/position-freshness';
+import { isScoredInstrument } from '@/lib/instruments';
 import { isCryptoTicker } from '@/lib/trading/asset';
 
 /**
@@ -116,8 +117,8 @@ export async function scoreSectors(sectors: string[]): Promise<Map<string, Secto
   const supabase = getSupabase();
   const [tech, outcomes, positions, sources] = await Promise.all([
     fetchAll<{ ticker: string; sector: string | null }>(() => supabase.from('ticker_technicals').select('ticker, sector')),
-    fetchAll<{ source_id: string; ticker: string; outcome: string; alpha_pct: number | null; is_reaction: boolean | null }>(() =>
-      supabase.from('source_call_outcomes').select('source_id, ticker, outcome, alpha_pct, is_reaction')),
+    fetchAll<{ source_id: string; ticker: string; outcome: string; alpha_pct: number | null; is_reaction: boolean | null; entry_date: string | null }>(() =>
+      supabase.from('source_call_outcomes').select('source_id, ticker, outcome, alpha_pct, is_reaction, entry_date')),
     fetchAll<{ source_id: string; ticker: string; mark_alpha_pct: number | null; is_reaction: boolean | null; last_mentioned: string | null; since: string | null }>(() =>
       supabase.from('source_positions').select('source_id, ticker, mark_alpha_pct, is_reaction, last_mentioned, since')),
     fetchAll<{ id: string; handle_or_url: string | null; is_reporter: boolean | null; type: string | null }>(() =>
@@ -148,6 +149,7 @@ export async function scoreSectors(sectors: string[]): Promise<Map<string, Secto
   };
 
   for (const o of outcomes) {
+    if (!isScoredInstrument(o.ticker, o.entry_date)) continue;
     if (o.outcome !== 'win' && o.outcome !== 'loss') continue;
     for (const sector of bucketsFor(o.ticker)) {
       const a = get(sector, o.source_id);
@@ -160,6 +162,8 @@ export async function scoreSectors(sectors: string[]): Promise<Map<string, Secto
   }
   for (const p of positions) {
     // Same freshness rule as the SMART_MONEY badge: a silent open call is not a live book.
+    // Pre-listing and still-private calls are not a book either.
+    if (!isScoredInstrument(p.ticker, p.since)) continue;
     if (p.is_reaction !== false || p.mark_alpha_pct == null || !isOpenCallFresh(p)) continue;
     for (const sector of bucketsFor(p.ticker)) {
       const a = get(sector, p.source_id);

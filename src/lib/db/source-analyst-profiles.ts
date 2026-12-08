@@ -1,5 +1,6 @@
 import { getSupabase } from './client';
 import { activePositions, isPositionActive } from '@/lib/position-freshness';
+import { isAlwaysPrivateKey, isScoredInstrument, summarizeHitRate } from '@/lib/instruments';
 
 export interface PositionEntry {
   stance: 'bullish' | 'bearish' | 'neutral' | 'cautious';
@@ -63,30 +64,12 @@ export async function getSourceHitRate(sourceId: string): Promise<SourceHitRate>
   const supabase = getSupabase();
   const { data, error } = await supabase
     .from('source_call_outcomes')
-    .select('outcome, return_pct')
+    .select('ticker, outcome, return_pct, entry_date')
     .eq('source_id', sourceId);
   if (error || !data) return { source_id: sourceId, total: 0, scored: 0, wins: 0, losses: 0, avg_return_pct: null };
 
-  let wins = 0;
-  let losses = 0;
-  let retSum = 0;
-  let retCount = 0;
-  for (const r of data as { outcome: string; return_pct: number | null }[]) {
-    if (r.outcome === 'win') wins += 1;
-    else if (r.outcome === 'loss') losses += 1;
-    if (r.return_pct != null) {
-      retSum += Number(r.return_pct);
-      retCount += 1;
-    }
-  }
-  return {
-    source_id: sourceId,
-    total: data.length,
-    scored: wins + losses,
-    wins,
-    losses,
-    avg_return_pct: retCount > 0 ? retSum / retCount : null,
-  };
+  const folded = summarizeHitRate(data as { ticker: string; outcome: string; return_pct: number | null; entry_date: string | null }[]);
+  return { source_id: sourceId, ...folded };
 }
 
 // Per-ticker hit rate for many sources at once. One query scoped to the given
@@ -98,17 +81,21 @@ export async function getSourceHitRatesForTicker(
 ): Promise<Map<string, SourceHitRate>> {
   const out = new Map<string, SourceHitRate>();
   if (sourceIds.length === 0) return out;
+  // A still-private symbol has no per-ticker track record. Listed names are
+  // filtered per call, because only pre-listing entries are unscored.
+  if (isAlwaysPrivateKey(ticker)) return out;
   const supabase = getSupabase();
   const { data, error } = await supabase
     .from('source_call_outcomes')
-    .select('source_id, outcome, return_pct')
+    .select('source_id, ticker, outcome, return_pct, entry_date')
     .in('source_id', sourceIds)
     .ilike('ticker', ticker);
   if (error || !data) return out;
 
   type Acc = { total: number; wins: number; losses: number; retSum: number; retCount: number };
   const acc = new Map<string, Acc>();
-  for (const r of data as { source_id: string; outcome: string; return_pct: number | null }[]) {
+  for (const r of data as { source_id: string; ticker?: string; outcome: string; return_pct: number | null; entry_date?: string | null }[]) {
+    if (!isScoredInstrument(r.ticker || ticker, r.entry_date)) continue;
     const a = acc.get(r.source_id) || { total: 0, wins: 0, losses: 0, retSum: 0, retCount: 0 };
     a.total += 1;
     if (r.outcome === 'win') a.wins += 1;
@@ -153,11 +140,12 @@ export async function getAnalystLeaderboard(minScored = 5): Promise<LeaderboardR
   const supabase = getSupabase();
   const { data: outcomes, error } = await supabase
     .from('source_call_outcomes')
-    .select('source_id, outcome, return_pct');
+    .select('source_id, ticker, outcome, return_pct, entry_date');
   if (error || !outcomes) return [];
 
   const acc = new Map<string, { wins: number; losses: number; retSum: number; retCount: number }>();
-  for (const r of outcomes as { source_id: string; outcome: string; return_pct: number | null }[]) {
+  for (const r of outcomes as { source_id: string; ticker?: string; outcome: string; return_pct: number | null; entry_date?: string | null }[]) {
+    if (r.ticker != null && !isScoredInstrument(r.ticker, r.entry_date)) continue;
     const a = acc.get(r.source_id) || { wins: 0, losses: 0, retSum: 0, retCount: 0 };
     if (r.outcome === 'win') a.wins += 1;
     else if (r.outcome === 'loss') a.losses += 1;
@@ -398,7 +386,7 @@ export async function getTickerStances(ticker: string): Promise<TickerStance[]> 
       mentions: r.mentions ?? 0,
       since: r.since,
       last_mentioned: r.last_mentioned,
-      mark_return_pct: r.mark_return_pct,
+      mark_return_pct: isScoredInstrument(ticker, r.since) ? r.mark_return_pct : null,
     }];
   });
 }

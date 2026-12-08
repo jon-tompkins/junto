@@ -1,3 +1,5 @@
+import { canonicalTicker, isNonInstrument, isUnpricedCall } from './instruments';
+
 const CRYPTO_TICKERS = new Set([
   'BTC','ETH','SOL','BNB','XRP','ADA','DOT','AVAX','LINK','UNI','MATIC','DOGE',
   'LTC','BCH','ATOM','FIL','TRX','ETC','NEAR','ICP','APT','ARB','OP','PEPE',
@@ -14,10 +16,11 @@ const EXCHANGE_SUFFIX_RE = /^[A-Z0-9]+\.(AX|WA|HK|TO|L|PA|DE|MI|BR|SW|SG|KL|NZ|O
 export type PriceType = 'crypto' | 'equity' | 'theme';
 
 export function classifyTicker(ticker: string): PriceType {
-  if (/[\s]/.test(ticker) || /[a-z]/.test(ticker)) return 'theme';
-  if (EXCHANGE_SUFFIX_RE.test(ticker)) return 'equity';
-  if (CRYPTO_TICKERS.has(ticker)) return 'crypto';
-  if (/^[A-Z]{1,5}$/.test(ticker)) return 'equity';
+  const raw = ticker.trim().replace(/^\$+/, '');
+  if (/[\s]/.test(raw) || /[a-z]/.test(raw)) return 'theme';
+  if (EXCHANGE_SUFFIX_RE.test(raw)) return 'equity';
+  if (CRYPTO_TICKERS.has(raw)) return 'crypto';
+  if (/^[A-Z]{1,5}$/.test(raw)) return 'equity';
   return 'theme';
 }
 
@@ -44,9 +47,27 @@ export const AMBIGUOUS_TICKERS = new Set([
 
 // Sync half of the rule (no network): is this key even eligible to be priced?
 export function isPriceable(ticker: string, assetClass?: AssetClass): boolean {
+  // Private-company pseudo-tickers (ANT = Anthropic) are not listings we score.
+  if (isNonInstrument(ticker)) return false;
   if (classifyTicker(ticker) === 'theme') return false;
   if (AMBIGUOUS_TICKERS.has(ticker.toUpperCase()) && assetClass !== 'equity') return false;
   return true;
+}
+
+/**
+ * Entry price to persist for an analyst position. A fetched quote is dropped
+ * for a still-private company, or for a listed name whose call starts before
+ * the IPO. Aliases do not change the decision. `$ANT` is ANT.
+ */
+export function storedAnalystEntryPrice(
+  ticker: string,
+  assetClass: AssetClass,
+  _aliases: string[] | null | undefined,
+  fetched: number | null,
+  when?: string | null,
+): number | null {
+  if (isUnpricedCall(ticker, when) || !isPriceable(canonicalTicker(ticker), assetClass)) return null;
+  return fetched;
 }
 
 // Async half: once Yahoo tells us what the symbol actually is.

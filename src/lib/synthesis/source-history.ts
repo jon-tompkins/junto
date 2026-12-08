@@ -1,4 +1,5 @@
 import { getSupabase } from '@/lib/db/client';
+import { isScoredInstrument } from '@/lib/instruments';
 import { AMBIGUOUS_TICKERS } from '@/lib/prices';
 import { isPositionActive } from '@/lib/position-freshness';
 
@@ -164,7 +165,7 @@ export async function buildSourceHistory(
     addViewDate(h, p.ticker, since);
     if (p.conviction != null) line += ` · conviction ${p.conviction}/5`;
     // Direction-adjusted: how the CALL has done (a bearish call on a falling stock is +).
-    if (p.mark_return_pct != null) {
+    if (p.mark_return_pct != null && isScoredInstrument(p.ticker, p.since)) {
       const v = Number(p.mark_return_pct);
       if (Math.abs(v) < 0.5) line += ' · call flat since';
       else { const r = fmtPct(v); line += ` · call ${r} since`; returns.add(r); }
@@ -200,7 +201,7 @@ export async function buildSourceHistory(
   const holding: string[] = [];
   const holds: SourceHistory['holds'] = [];
   const held = livePositions
-    .filter((p) => tickerWeights.has(p.ticker) && (p.stance === 'bullish' || p.stance === 'bearish') && p.since && handleById[p.source_id])
+    .filter((p) => isScoredInstrument(p.ticker, p.since) && tickerWeights.has(p.ticker) && (p.stance === 'bullish' || p.stance === 'bearish') && p.since && handleById[p.source_id])
     .filter((p) => p.mark_return_pct != null && Number(p.mark_return_pct) <= DRAWDOWN_PCT)
     .filter((p) => (p.conviction ?? 0) >= DRAWDOWN_MIN_CONVICTION)
     .filter((p) => p.last_mentioned && daysSince(p.last_mentioned) <= RESTATED_WITHIN_DAYS)
@@ -221,7 +222,7 @@ export async function buildSourceHistory(
   // ── track records for the accounts that appear above ──
   const tally = new Map<string, { won: number; scored: number }>();
   for (const o of outcomes) {
-    if (!usedSources.has(o.source_id) || (o.outcome !== 'win' && o.outcome !== 'loss')) continue;
+    if (!isScoredInstrument(o.ticker, o.entry_date) || !usedSources.has(o.source_id) || (o.outcome !== 'win' && o.outcome !== 'loss')) continue;
     const t = tally.get(o.source_id) || { won: 0, scored: 0 };
     t.scored++; if (o.outcome === 'win') t.won++;
     tally.set(o.source_id, t);

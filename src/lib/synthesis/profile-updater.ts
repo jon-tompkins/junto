@@ -1,6 +1,7 @@
 import { getAnthropic, HAIKU_MODEL } from './client';
 import { getSourceProfile, upsertSourceProfile, recordCallOutcomes, PositionEntry, CallOutcome } from '../db/source-analyst-profiles';
 import { fetchCurrentPrice, fetchPriceAtOrAfter, fetchEntryContext, fetchBenchmarkReturn, reactionFields, isPriceable, type PriceOpts } from '../prices';
+import { guardExtractedPosition, isAlwaysPrivateKey, isUnpricedCall } from '../instruments';
 import { recordCost, anthropicHaikuCostCents } from '../costs';
 import { POSITION_EXPIRY_DAYS, positionAgeDays } from '../position-freshness';
 import {
@@ -86,8 +87,12 @@ export async function updateSourceProfile(
 
   // Cashtags in this account's own text only — retweets and quoted text are not
   // their stance, so they must not enter the hint (the model is told to return
-  // every hint cashtag that is their own view).
+  // every hint cashtag that is their own view). Private-company stand-ins
+  // ($ANT for Anthropic) are dropped so the model is not told to emit them.
   const cashtagCounts = ownCashtagCounts(newTweets);
+  for (const sym of [...cashtagCounts.keys()]) {
+    if (isAlwaysPrivateKey(sym)) cashtagCounts.delete(sym);
+  }
   const cashtagHint = cashtagCounts.size
     ? `\nCashtags mentioned (symbol × count): ${[...cashtagCounts.entries()]
         .sort((a, b) => b[1] - a[1])
@@ -178,7 +183,13 @@ export async function updateSourceProfile(
       // since: never changes for same stance; resets only on a flip
       const since = (prev && !stanceFlipped) ? prev.since : today;
       // Merge model aliases with any previously stored ones (dedup, cap 3).
-      const aliases = Array.from(new Set([...(pos.aliases || []), ...(prev?.aliases || [])].filter(Boolean))).slice(0, 3);
+      // Aliases never decide whether a ticker-shaped key is private.
+      let aliases = Array.from(new Set([...(pos.aliases || []), ...(prev?.aliases || [])].filter(Boolean))).slice(0, 3);
+      const guarded = guardExtractedPosition(ticker, pos.asset_class || prev?.asset_class);
+      if (guarded.company) {
+        aliases = Array.from(new Set([guarded.company, ...aliases])).slice(0, 3);
+      }
+      const asset_class = guarded.priceable ? (pos.asset_class || prev?.asset_class) : 'sector';
       // last_mentioned: if the model surfaced this position it was mentioned →
       // today. Otherwise carry previous, but still advance if a raw-text scan
       // of the account's own posts (cashtag/name, never a retweet) finds a
@@ -223,11 +234,18 @@ export async function updateSourceProfile(
       let entry_price = (prev && !stanceFlipped) ? (prev.entry_price ?? null) : null;
       let entry_at = (prev && !stanceFlipped) ? (prev.entry_at ?? null) : null;
       const entry_tweet_id = (prev && !stanceFlipped) ? (prev.entry_tweet_id ?? null) : null;
-      // Themes that collide with a real ticker ("AI" → C3.ai) must not be priced.
-      const priceOpts: PriceOpts = { assetClass: pos.asset_class || prev?.asset_class || null, analystPosition: true };
-      if (!isPriceable(ticker, priceOpts.assetClass)) { entry_price = null; entry_at = null; }
-      else if (entry_price == null) {
-        const signalTs = earliestRawMention(rawScanTweets, ticker, aliases);
+      // Still-private names, and calls that start before a listing, get no new
+      // price. A price already stored is left in place (no backfill); the read
+      // path hides it and does not score it. Themes that collide with a real
+      // ticker ("AI" → C3.ai) stay unpriced too.
+      const priceOpts: PriceOpts = { assetClass: asset_class || null, analystPosition: true };
+      const signalTs = (!prev || stanceFlipped || entry_price == null)
+        ? earliestRawMention(rawScanTweets, ticker, aliases)
+        : null;
+      const priceWhen = (prev && !stanceFlipped) ? (prev.since || prev.entry_at || signalTs) : (signalTs || since);
+      if (!guarded.priceable || isUnpricedCall(ticker, priceWhen) || !isPriceable(ticker, priceOpts.assetClass)) {
+        if (!prev || stanceFlipped) { entry_price = null; entry_at = null; }
+      } else if (entry_price == null) {
         if (signalTs) {
           const priced = await fetchPriceAtOrAfter(ticker, signalTs, priceOpts);
           if (priced != null) {
@@ -257,7 +275,7 @@ export async function updateSourceProfile(
         ...(entry_tweet_id != null ? { entry_tweet_id } : {}),
         ...(prev?.target_price != null ? { target_price: prev.target_price } : {}),
         ...(aliases.length ? { aliases } : {}),
-        ...((pos.asset_class || prev?.asset_class) ? { asset_class: pos.asset_class || prev?.asset_class } : {}),
+        ...(asset_class ? { asset_class } : {}),
       };
     }),
   );
@@ -282,6 +300,25 @@ export async function updateSourceProfile(
     try {
       const outcomes = await Promise.all(
         closeEvents.map(async ({ ticker, prev, reason }): Promise<CallOutcome> => {
+          // An unpriced call closes unscored. Do not turn a hidden entry into a win or a loss.
+          if (isUnpricedCall(ticker, prev.since || prev.entry_at) || !isPriceable(ticker, prev.asset_class)) {
+            return {
+              source_id: sourceId,
+              ticker,
+              stance: prev.stance,
+              entry_price: null,
+              entry_date: prev.since ?? null,
+              exit_price: null,
+              return_pct: null,
+              outcome: 'unscored',
+              close_reason: reason,
+              pre_move_pct: null,
+              pre_move_z: null,
+              is_reaction: null,
+              benchmark_return_pct: null,
+              alpha_pct: null,
+            };
+          }
           const closeOpts: PriceOpts = { assetClass: prev.asset_class || null, analystPosition: true };
           const exit = await fetchCurrentPrice(ticker, closeOpts);
           const sign = prev.stance === 'bearish' ? -1 : 1;

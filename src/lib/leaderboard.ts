@@ -1,5 +1,6 @@
 import { getSupabase } from '@/lib/db/client';
 import { isOpenCallFresh, isPositionActive, SMART_MONEY_OPEN_FRESH_DAYS } from '@/lib/position-freshness';
+import { isScoredInstrument } from '@/lib/instruments';
 
 /**
  * Leaderboard data layer, built on the normalized `source_positions` table
@@ -120,12 +121,15 @@ export interface SmartMoneyClock {
 
 /** A closed call's contribution to the smart-money sample, or null if it doesn't qualify. */
 export function toSmartCall(o: {
+  ticker?: string | null;
   outcome: string | null;
   entry_date: string | null;
   exit_date: string | null;
   is_reaction: boolean | null;
   alpha_pct: number | string | null;
 }): SmartCall | null {
+  // A pre-listing or still-private call stays in the log and does not count.
+  if (o.ticker != null && !isScoredInstrument(o.ticker, o.entry_date)) return null;
   if ((o.outcome !== 'win' && o.outcome !== 'loss') || o.alpha_pct == null) return null;
   if (o.is_reaction !== false || !o.entry_date || !o.exit_date) return null;
   if (heldDays(o.entry_date, o.exit_date) < SMART_MONEY.minHoldDays) return null;
@@ -139,12 +143,14 @@ export function toSmartCall(o: {
  * Pass `{ now }` from tests. Do not pass a bare number — see SmartMoneyClock.
  */
 export function toOpenSmartCall(p: {
+  ticker?: string | null;
   since: string | null;
   last_mentioned?: string | null;
   is_reaction: boolean | null;
   mark_alpha_pct: number | string | null;
 }, clock?: SmartMoneyClock): SmartCall | null {
   const now = clock?.now ?? Date.now();
+  if (p.ticker != null && !isScoredInstrument(p.ticker, p.since)) return null;
   if (p.mark_alpha_pct == null || p.is_reaction !== false || !p.since) return null;
   if (!isOpenCallFresh({ last_mentioned: p.last_mentioned, since: p.since }, now)) return null;
   if (heldDays(p.since, now) < SMART_MONEY.minHoldDays) return null;
@@ -386,6 +392,8 @@ export async function getSourceHitRates(minPositions = 20): Promise<SourceHitRat
   }
   const outAgg = new Map<string, OutcomeAgg>();
   for (const o of outcomes) {
+    // Stored ANT/SPCX outcomes keep their rows; they do not move hit rate or alpha.
+    if (!isScoredInstrument(o.ticker, o.entry_date)) continue;
     const a =
       outAgg.get(o.source_id) ||
       {

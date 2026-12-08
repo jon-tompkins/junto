@@ -2,6 +2,7 @@ import { NextRequest, NextResponse, after } from 'next/server';
 import { createHash } from 'crypto';
 import { getSupabase } from '@/lib/db/client';
 import { getSourceHitRates } from '@/lib/leaderboard';
+import { isScoredInstrument, presentOpenPosition } from '@/lib/instruments';
 import { getProfileByHandle } from '@/lib/db/source-analyst-profiles';
 import { PHASES, PHASE_BLURB } from '@/lib/technicals/phase';
 import { LIVE_DAYS, getTickerRows, type TickerRow } from '@/lib/public-feed/tickers';
@@ -192,7 +193,7 @@ async function ticker(a: any) {
       conviction: p.conviction,
       mentions: p.mentions,
       note: p.note,
-      return_since_call_pct: p.mark_return_pct,
+      return_since_call_pct: isScoredInstrument(t, p.since) ? p.mark_return_pct : null,
       smart_money: !!h?.is_smart_money,
       hit_rate: h?.hit_rate ?? null,
       scored_calls: h?.scored ?? 0,
@@ -250,7 +251,10 @@ async function source(a: any) {
     track_record: h
       ? { smart_money: h.is_smart_money, smart_summary: h.smart_summary, hit_rate: h.hit_rate, scored_calls: h.scored, avg_alpha_pct: h.avg_alpha_pct, reaction_rate: h.reaction_rate }
       : null,
-    positions,
+    positions: (positions as Array<{ ticker: string; since?: string | null; mark_return_pct?: number | null }>).map((p) => {
+      const view = presentOpenPosition(p.ticker, p);
+      return isScoredInstrument(p.ticker, p.since) ? p : { ...view, mark_return_pct: null };
+    }),
     web: `https://www.myjunto.xyz/sources/${encodeURIComponent(handle)}`,
   };
 }

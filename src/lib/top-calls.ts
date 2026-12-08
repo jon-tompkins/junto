@@ -1,5 +1,6 @@
 import { getSupabase } from '@/lib/db/client';
 import { isPriceable, type AssetClass } from '@/lib/prices';
+import { isScoredInstrument } from '@/lib/instruments';
 
 export const WINDOW_DAYS = 7;
 const MAX_MARK_AGE_DAYS = 3; // ignore marks the daily mark-positions cron hasn't refreshed
@@ -41,6 +42,7 @@ export async function getTopCalls(): Promise<{ calls: TopCall[]; updatedAt: stri
     if (p.is_reaction === true) return false; // already moved before the post
     if (!p.marked_at || new Date(p.marked_at).getTime() < markCutoff) return false;
     if (!isPriceable(p.ticker, (p.asset_class ?? undefined) as AssetClass)) return false;
+    if (!isScoredInstrument(p.ticker, p.entry_at || p.since)) return false;
     if (p.asset_class === 'sector' || p.asset_class === 'theme') return false;
     return Math.abs(p.mark_return_pct) <= MAX_ABS_RETURN;
   });
