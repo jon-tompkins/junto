@@ -79,12 +79,13 @@ export async function refreshTechnicals(opts: { budgetMs?: number; concurrency?:
   // than flipping to crypto on a single stray label. EQUITY_DESPITE_CRYPTO (ANT) ignores
   // that vote: the listed equity wins even when some rows still say crypto.
   const labelVotes = new Map<string, number>(); // +1 crypto, -1 equity, keyed by canonical symbol
-  for (let i = 0; i < all.length; i += 300) {
+  let votesOk = true;
+  for (let i = 0; i < all.length && votesOk; i += 300) {
     const slice = all.slice(i, i + 300);
     const wanted = new Set(slice);
     const queryTickers = [...new Set(slice.flatMap((t) => tickerSpellings(t)))];
     for (let from = 0; ; from += 1000) {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('source_positions')
         .select('ticker, asset_class')
         .in('asset_class', ['crypto', 'equity'])
@@ -92,6 +93,11 @@ export async function refreshTechnicals(opts: { budgetMs?: number; concurrency?:
         .order('ticker')
         .order('source_id')
         .range(from, from + 999);
+      if (error) {
+        console.error('[technicals] asset_class vote query failed; will not delete rows', error.message);
+        votesOk = false;
+        break;
+      }
       for (const r of data ?? []) {
         const t = canonicalTicker(String(r.ticker));
         if (!wanted.has(t)) continue;
@@ -142,7 +148,15 @@ export async function refreshTechnicals(opts: { budgetMs?: number; concurrency?:
         barCount: got.bars.c.length,
         storedSector: prev?.sector ?? null,
         cryptoVote: labelVotes.get(ticker) ?? 0,
+        votesOk,
       }) === 'clear') {
+        console.log('[technicals] deleting stale technicals row', JSON.stringify({
+          ticker,
+          sector: prev?.sector ?? null,
+          phase: prev?.phase ?? null,
+          barCount: got.bars.c.length,
+          resolved: cls,
+        }));
         const { error } = await supabase.from('ticker_technicals').delete().eq('ticker', ticker);
         if (error) throw error;
         existing.delete(ticker);

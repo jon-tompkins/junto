@@ -48,7 +48,19 @@ export const CROWDS = ['bullish', 'bearish', 'split', 'quiet'] as const;
 const SORT_KEYS = ['voices', 'net', 'r20', 'r60', 'd50', 'd200', 'offHigh', 'phase_since'] as const;
 const KINDS = ['name', 'etf'] as const;
 
-const TICKER_RE = /^[A-Z0-9][A-Z0-9 .&/+_-]{0,31}$/;
+/** One ticker/theme grammar for the connector and for DB lookups. Case is folded only for the test. */
+export const TICKER_RE = /^[A-Z0-9][A-Z0-9 .&/+_-]{0,31}$/;
+
+/**
+ * True for a symbol or theme this grammar accepts, in any case.
+ * `%`, `"`, and `,` are rejected so they cannot change a filter.
+ * `_` is allowed (it is in TICKER_RE) and must be passed through escapeLike.
+ */
+export function isAllowedTicker(raw: string): boolean {
+  const stripped = String(raw ?? '').trim().replace(/^\$+/, '');
+  if (!stripped || stripped.length > 32 || /[%",]/.test(stripped)) return false;
+  return TICKER_RE.test(stripped.toUpperCase());
+}
 const HANDLE_RE = /^[a-z0-9_]{1,32}$/;
 const LENS_RE = /^(?:junto:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|engine:[a-z0-9-]{1,48}|screen:[a-z0-9-]{1,48})$/;
 // Nasdaq industry labels use ":", "(", and ")" ("Biotechnology: Pharmaceutical

@@ -1,6 +1,6 @@
 import { getSupabase } from '@/lib/db/client';
 import { isPositionActive } from '@/lib/position-freshness';
-import { canonicalTicker, tickerQueryKeys } from '@/lib/instruments';
+import { canonicalTicker, tickerIlikeFilter } from '@/lib/instruments';
 import { classifyTicker, fetchCurrentPrice, isEquityDespiteCrypto } from '@/lib/prices';
 import { technicalsMismatch } from './class';
 import { stackScore, type Phase, type PhaseMetrics } from './phase';
@@ -46,12 +46,12 @@ export async function getTechnicals(tickers: string[]): Promise<Map<string, Tech
 export async function getSentiment(ticker: string): Promise<{ narrative: NarrativeRead; memetics: MemeRead } | null> {
   try {
     const supabase = getSupabase();
-    const keys = tickerQueryKeys(canonicalTicker(ticker));
-    if (!keys.length) return null;
+    const filter = tickerIlikeFilter(ticker);
+    if (!filter) return null;
     const { data: pos } = await supabase
       .from('source_positions')
       .select('source_id, stance, conviction, since, last_mentioned')
-      .in('ticker', keys)
+      .or(filter)
       .limit(2000);
     const rows = (pos ?? []) as PositionLite[];
     const ids = [...new Set(rows.map((p) => p.source_id))];

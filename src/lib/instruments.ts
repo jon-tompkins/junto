@@ -1,3 +1,6 @@
+import { escapeLike } from '@/lib/like';
+import { isAllowedTicker } from '@/lib/mcp/guard';
+
 /**
  * Listed stocks vs companies that still have no ticker.
  *
@@ -88,12 +91,9 @@ export function isTickerAlias(ticker: string): boolean {
   return Object.prototype.hasOwnProperty.call(TICKER_ALIASES, upper);
 }
 
-/** Letters, digits, and a dot. No LIKE wildcards and no filter punctuation. */
-const QUERY_TICKER = /^[A-Za-z][A-Za-z0-9.]{0,14}$/;
-
 /**
  * Stored spellings that should be read together with this symbol.
- * Cashtag forms are included. These are exact keys for `.in()` / `.eq()`, not a filter string.
+ * Cashtag forms are included.
  */
 export function tickerSpellings(ticker: string): string[] {
   const canon = canonicalTicker(ticker);
@@ -111,19 +111,27 @@ export function tickerSpellings(ticker: string): string[] {
 }
 
 /**
- * Exact spellings safe to pass to `.in()` / `.eq()`.
- * Anything with `%`, `_`, `"`, `,`, or other non-symbol characters is rejected
- * so it cannot be interpolated into a PostgREST filter.
+ * Case-insensitive match patterns for one request.
+ * The caller's spelling is kept (themes are not uppercased). Alias families
+ * (ANT / ANTHROPIC) are included. Null when the text is not an allowed ticker.
  */
-export function tickerQueryKeys(ticker: string): string[] {
-  const stripped = (ticker ?? '').trim().replace(/^\$+/, '');
-  if (!QUERY_TICKER.test(stripped)) return [];
+export function tickerMatchPatterns(requested: string): string[] | null {
+  const stripped = String(requested ?? '').trim().replace(/^\$+/, '');
+  if (!isAllowedTicker(stripped)) return null;
+  const patterns = new Set<string>([stripped]);
+  const upper = stripped.toUpperCase();
   const canon = canonicalTicker(stripped);
-  if (!QUERY_TICKER.test(canon)) return [];
-  return tickerSpellings(canon).filter((spelling) => {
-    const body = spelling.replace(/^\$+/, '');
-    return QUERY_TICKER.test(body);
-  });
+  if (isTickerAlias(stripped) || TICKER_ALIASES[upper] || Object.values(TICKER_ALIASES).includes(canon)) {
+    for (const spelling of tickerSpellings(canon)) patterns.add(spelling);
+  }
+  return [...patterns];
+}
+
+/** PostgREST filter: case-insensitive exact match. Values are grammar-checked and LIKE-escaped. */
+export function tickerIlikeFilter(requested: string, column = 'ticker'): string | null {
+  const patterns = tickerMatchPatterns(requested);
+  if (!patterns) return null;
+  return patterns.map((pattern) => `${column}.ilike."${escapeLike(pattern)}"`).join(',');
 }
 
 function strippedKey(ticker: string): string {

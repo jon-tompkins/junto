@@ -15,6 +15,16 @@ describe('technicals class vs current resolution', () => {
     assert.equal(technicalsMismatch('ANT', { sector: null }), false);
   });
 
+  it('still returns coins that are not in the equity override', () => {
+    for (const ticker of ['HYPE', 'ZEC', 'TAO', 'XMR', 'TON']) {
+      assert.equal(technicalsMismatch(ticker, { sector: 'Crypto' }), false, ticker);
+      assert.equal(technicalsMismatch(ticker, { sector: 'Technology' }), false, ticker);
+      assert.equal(shortHistoryAction({
+        ticker, barCount: 13, storedSector: 'Crypto', votesOk: false,
+      }), 'skip', ticker);
+    }
+  });
+
   it('clears a stale other-class row when the equity history is shorter than a phase', () => {
     assert.equal(shortHistoryAction({
       ticker: 'ANT', barCount: 13, storedSector: 'Crypto',
@@ -33,6 +43,12 @@ describe('technicals class vs current resolution', () => {
     }), 'skip');
     assert.equal(shortHistoryAction({
       ticker: 'BTC', barCount: 13, storedSector: 'Crypto',
+    }), 'skip');
+    assert.equal(shortHistoryAction({
+      ticker: 'ANT', barCount: 13, storedSector: 'Crypto', votesOk: false,
+    }), 'skip');
+    assert.equal(shortHistoryAction({
+      ticker: 'HYPE', barCount: 10, storedSector: 'Crypto', votesOk: true,
     }), 'skip');
   });
 });

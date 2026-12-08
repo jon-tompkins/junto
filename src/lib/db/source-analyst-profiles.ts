@@ -1,6 +1,6 @@
 import { getSupabase } from './client';
 import { activePositions, isPositionActive } from '@/lib/position-freshness';
-import { canonicalTicker, isAlwaysPrivateKey, isScoredInstrument, summarizeHitRate, tickerQueryKeys } from '@/lib/instruments';
+import { isAlwaysPrivateKey, isScoredInstrument, summarizeHitRate, tickerIlikeFilter } from '@/lib/instruments';
 import { collapseThemePositions, collapseThemeRows } from '../positions/theme-keys';
 import {
   attachSupports,
@@ -92,14 +92,14 @@ export async function getSourceHitRatesForTicker(
   // A still-private symbol has no per-ticker track record. Listed names are
   // filtered per call, because only pre-listing entries are unscored.
   if (isAlwaysPrivateKey(ticker)) return out;
-  const keys = tickerQueryKeys(canonicalTicker(ticker));
-  if (!keys.length) return out;
+  const filter = tickerIlikeFilter(ticker);
+  if (!filter) return out;
   const supabase = getSupabase();
   const { data, error } = await supabase
     .from('source_call_outcomes')
     .select('source_id, ticker, outcome, return_pct, entry_date')
     .in('source_id', sourceIds)
-    .in('ticker', keys);
+    .or(filter);
   if (error || !data) return out;
 
   type Acc = { total: number; wins: number; losses: number; retSum: number; retCount: number };
@@ -388,13 +388,13 @@ export async function getPositionsForTicker(ticker: string): Promise<Array<{
   mentions: number;
   last_mentioned: string | null;
 }>> {
-  const keys = tickerQueryKeys(ticker);
-  if (!keys.length) return [];
+  const filter = tickerIlikeFilter(ticker);
+  if (!filter) return [];
   const supabase = getSupabase();
   const { data, error } = await supabase
     .from('source_positions')
     .select('source_id, ticker, stance, conviction, mentions, since, last_mentioned')
-    .in('ticker', keys)
+    .or(filter)
     .order('conviction', { ascending: false, nullsFirst: false });
   if (error) throw error;
   return ((data ?? []) as Array<{ source_id: string; ticker: string; stance: string; conviction: number | null; mentions: number; since: string | null; last_mentioned: string | null }>)
@@ -418,13 +418,13 @@ export interface TickerStance {
  * so the handle lookup is a second query. Never throws (SEO page must render).
  */
 export async function getTickerStances(ticker: string): Promise<TickerStance[]> {
-  const keys = tickerQueryKeys(ticker);
-  if (!keys.length) return [];
+  const filter = tickerIlikeFilter(ticker);
+  if (!filter) return [];
   const supabase = getSupabase();
   const { data: rows, error } = await supabase
     .from('source_positions')
     .select('source_id, ticker, stance, conviction, mentions, since, last_mentioned, mark_return_pct, asset_class')
-    .in('ticker', keys)
+    .or(filter)
     .order('conviction', { ascending: false, nullsFirst: false });
   if (error || !rows?.length) {
     if (error) console.error('[source-analyst-profiles] getTickerStances failed:', error);

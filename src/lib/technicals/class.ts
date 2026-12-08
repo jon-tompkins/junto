@@ -1,4 +1,4 @@
-import { resolveListedClass } from '@/lib/prices';
+import { isEquityDespiteCrypto, resolveListedClass } from '@/lib/prices';
 import { MIN_BARS } from './phase';
 
 export type StoredAssetClass = 'crypto' | 'equity';
@@ -18,6 +18,9 @@ export function technicalsMismatch(
   row: { sector?: string | null } | null | undefined,
   cryptoVote = 0,
 ): boolean {
+  // Only the equity-over-crypto map. A coin missing from CRYPTO_TICKERS (HYPE, ZEC, TAO)
+  // resolves as equity when the vote is 0, and must still be served.
+  if (!isEquityDespiteCrypto(ticker)) return false;
   const stored = storedAssetClass(row);
   if (!stored) return false;
   const resolved = resolveListedClass(ticker, cryptoVote);
@@ -37,7 +40,10 @@ export function shortHistoryAction(args: {
   barCount: number;
   storedSector: string | null;
   cryptoVote?: number;
+  /** False when the asset_class vote query failed. Never delete in that case. */
+  votesOk?: boolean;
 }): ShortHistoryAction {
+  if (args.votesOk === false) return 'skip';
   if (args.barCount >= MIN_BARS) return 'skip';
   if (!technicalsMismatch(args.ticker, { sector: args.storedSector }, args.cryptoVote ?? 0)) return 'skip';
   return 'clear';

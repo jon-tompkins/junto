@@ -8,7 +8,8 @@ import {
   presentClosedCall,
   presentOpenPosition,
   summarizeHitRate,
-  tickerQueryKeys,
+  tickerIlikeFilter,
+  tickerMatchPatterns,
   tickerSpellings,
 } from './instruments';
 import { isPriceable, storedAnalystEntryPrice } from './prices';
@@ -128,9 +129,9 @@ describe('listing dates and private companies', () => {
     assert.ok(tickerSpellings('ANT').includes('ANTHROPIC'));
     assert.ok(tickerSpellings('ANT').includes('$ANTHROPIC'));
     assert.ok(tickerSpellings('$ANTHROPIC').includes('Anthropic'));
-    assert.ok(tickerQueryKeys('ANTHROPIC').includes('ANT'));
-    assert.ok(tickerQueryKeys('$ANTHROPIC').includes('$ANT'));
-    assert.ok(tickerQueryKeys('ANT').includes('Anthropic'));
+    assert.ok(tickerMatchPatterns('ANTHROPIC')?.includes('ANT'));
+    assert.ok(tickerMatchPatterns('$ANTHROPIC')?.includes('$ANT'));
+    assert.ok(tickerMatchPatterns('ANT')?.includes('Anthropic'));
 
     assert.equal(storedAnalystEntryPrice('ANTHROPIC', 'equity', [], 115, POST_ANT), 115);
     assert.equal(storedAnalystEntryPrice('$ANTHROPIC', 'equity', [], 115, '2026-12-01'), 115);
@@ -144,15 +145,31 @@ describe('listing dates and private companies', () => {
     assert.equal(isPriceable('Anthropic', 'sector'), true);
   });
 
-  it('rejects filter punctuation instead of building a query string', () => {
-    for (const bad of ['%', '_', '"', ',', 'ANT%', 'A_T', 'ANT",id.eq.1', 'ANT,OR', "ANT'", 'ANT OR 1=1', 'ANT ANT']) {
-      assert.deepEqual(tickerQueryKeys(bad), [], bad);
+  it('matches mixed-case themes, KRX codes, and GPT-6 without uppercasing the request', () => {
+    for (const theme of ['gold', 'Gold', 'GOLD', 'semiconductors', 'oil']) {
+      const patterns = tickerMatchPatterns(theme);
+      assert.ok(patterns, theme);
+      assert.ok(patterns!.includes(theme.trim()), theme);
+      const filter = tickerIlikeFilter(theme);
+      assert.match(filter ?? '', /ticker\.ilike\./, theme);
+      assert.equal(filter?.includes('.in.'), false);
     }
-    assert.deepEqual(tickerQueryKeys(''), []);
-    const keys = tickerQueryKeys('ANT');
-    assert.ok(keys.every((key) => !/[%_",]/.test(key)));
-    assert.ok(keys.includes('ANT'));
-    assert.ok(keys.includes('$ANT'));
+    assert.deepEqual(tickerMatchPatterns('034020'), ['034020']);
+    assert.deepEqual(tickerMatchPatterns('GPT-6'), ['GPT-6']);
+    assert.match(tickerIlikeFilter('data_centers') ?? '', /data\\_centers/);
+  });
+
+  it('rejects filter punctuation instead of building a query string', () => {
+    for (const bad of ['%', '_', '"', ',', 'ANT%', 'ANT",id.eq.1', 'ANT,OR', "ANT'", '100%']) {
+      assert.equal(tickerMatchPatterns(bad), null, bad);
+      assert.equal(tickerIlikeFilter(bad), null, bad);
+    }
+    assert.equal(tickerMatchPatterns(''), null);
+    const filter = tickerIlikeFilter('ANT') ?? '';
+    assert.match(filter, /ticker\.ilike\./);
+    assert.equal(filter.includes('.in.'), false);
+    assert.ok(!filter.includes('%'));
+    assert.ok(!filter.includes('"id'));
   });
 
   it('themes stay unpriced', () => {

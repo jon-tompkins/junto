@@ -2,7 +2,7 @@ import { NextRequest, NextResponse, after } from 'next/server';
 import { createHash } from 'crypto';
 import { getSupabase } from '@/lib/db/client';
 import { getSourceHitRates } from '@/lib/leaderboard';
-import { canonicalTicker, isScoredInstrument, presentOpenPosition, tickerSpellings } from '@/lib/instruments';
+import { canonicalTicker, isScoredInstrument, presentOpenPosition, tickerIlikeFilter } from '@/lib/instruments';
 import { equitySectorFallback, fetchCurrentPrice, isEquityDespiteCrypto } from '@/lib/prices';
 import { getProfileByHandle, getTickerSupporters } from '@/lib/db/source-analyst-profiles';
 import type { SupportEntry } from '@/lib/synthesis/supports';
@@ -128,18 +128,21 @@ async function screen(a: any) {
 }
 
 async function ticker(a: { ticker?: string }) {
-  // guardToolCall already checked the symbol. Fold aliases, then match stored spellings exactly.
-  const t = canonicalTicker(String(a.ticker ?? ''));
-  const keys = t ? tickerSpellings(t) : [];
-  if (!t || !keys.length) throw new Error('ticker is required');
+  // guardToolCall already checked the symbol. Fold aliases for the technicals row,
+  // and match stored position spellings case-insensitively.
+  const requested = String(a.ticker ?? '');
+  const t = canonicalTicker(requested);
+  if (!t) throw new Error('ticker is required');
   const rows = await getTickerRows();
   const row = rows.find((r) => r.ticker === t);
   const sb = getSupabase();
   const liveCut = new Date(Date.now() - LIVE_DAYS * 864e5).toISOString().slice(0, 10);
+  const filter = tickerIlikeFilter(requested);
+  if (!filter) throw new Error('ticker is required');
   const [posRes, hits] = await Promise.all([
     sb.from('source_positions')
       .select('source_id, stance, since, last_mentioned, conviction, mentions, note, mark_return_pct')
-      .in('ticker', keys)
+      .or(filter)
       .gte('last_mentioned', liveCut)
       .order('last_mentioned', { ascending: false })
       .limit(200),
