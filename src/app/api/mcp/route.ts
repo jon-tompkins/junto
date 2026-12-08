@@ -15,6 +15,7 @@ import {
   CROWDS,
   JSONRPC_INTERNAL,
   JSONRPC_RATE_LIMITED,
+  MAX_BATCH,
   MCP_REQUESTS_PER_MINUTE,
   MCP_TOOLS,
   clientErrorText,
@@ -37,10 +38,27 @@ const PHASE_DOC = PHASES.map((p) => `${p}: ${PHASE_BLURB[p]}`).join(' ');
 
 const INSTRUCTIONS = `myjunto tracks ~1,600 stocks, ETFs and crypto. For each it computes a daily, price-only trend phase (${PHASE_DOC}) and records what tracked X/Twitter analysts ("voices") are saying, with each voice's scored track record. "Smart money" voices pass a long-horizon, benchmark-beating track-record test. Wire/news reporter accounts are excluded from crowd counts. Crowd lean needs ≥3 voices: bullish/bearish when net lean ≥ 1/3 either way, else split; <3 = quiet. Stances are opinions, not advice.`;
 
-// Tool list and input schemas live in src/lib/mcp/guard.ts. Every schema has
-// additionalProperties: false, and tools/call rejects unknown fields and any
-// position-like field before a handler runs.
-const TOOLS = MCP_TOOLS;
+// Client-facing tool descriptions. tools/list serves these strings; input
+// schemas (additionalProperties: false) live in src/lib/mcp/guard.ts.
+const TOOL_DESCRIPTIONS = {
+  screen_tickers:
+    'Screen every tracked name by its own trend phase, its sector ETF and industry ETF phase, crowd lean of tracked voices, sector, and smart-money interest. Returns a ranked list. Crypto names use BTC as their sector benchmark.',
+  get_ticker:
+    'Full read on one ticker: trend phase and since when, price vs 50/200-day averages, sector and industry phase, crowd lean, and every tracked voice with a live stance (stance, note, conviction, last mentioned, track record, smart-money flag).',
+  get_market:
+    'Market from 50,000 feet: trend phase of SPY/QQQ/IWM/BTC/gold/bonds/dollar/oil, the most important phase turns of the past week, and how tracked voices lean on each macro asset (with the top macro voices and their records).',
+  list_lenses:
+    'List lenses: curated or auto-ranked sets of voices (juntos, e.g. sector Smart Money), the HL Top Traders decision engine, and saved screens. Use get_lens_signals with an id to see what a lens is saying now.',
+  get_lens_signals:
+    "Recent signals from one lens. Junto lenses: each voice's recent calls (ticker, stance, note, whether it's a new call, return since, the name's trend phase, the voice's record). Engine lens: HL top-trader signals with the engine's decision and forward returns. Screen lenses: the current matching names.",
+  get_source:
+    'One tracked voice (X handle): profile summary, track record (hit rate, alpha vs SPY/BTC, smart-money status), and all live positions.',
+} satisfies Record<McpToolName, string>;
+
+const TOOLS = MCP_TOOLS.map((tool) => ({
+  ...tool,
+  description: TOOL_DESCRIPTIONS[tool.name as McpToolName],
+}));
 
 function crowdOf(s: TickerRow['social']): (typeof CROWDS)[number] {
   if (!s || s.bull + s.bear < 3) return 'quiet';
@@ -318,38 +336,56 @@ const CORS = {
   'Access-Control-Allow-Headers': 'content-type, mcp-protocol-version, mcp-session-id, authorization',
 };
 
-export async function POST(req: NextRequest) {
+function charge(ipHash: string | null, cost: number) {
   // Per-instance memory only (see consumeRateLimit). Keyed by the same ip hash
-  // we store, so the raw address is not kept in the limiter.
+  // we store, so the raw address is not kept in the limiter. Each JSON-RPC
+  // message in a batch costs one hit; a batch that does not fit is refused whole.
+  return consumeRateLimit(`mcp:${ipHash ?? 'unknown'}`, MCP_REQUESTS_PER_MINUTE, 60_000, cost);
+}
+
+function tooMany(limit: { retryAfterSec: number; remaining: number }) {
+  return NextResponse.json(
+    { jsonrpc: '2.0', id: null, error: { code: JSONRPC_RATE_LIMITED, message: 'Too many requests' } },
+    {
+      status: 429,
+      headers: {
+        ...CORS,
+        'Retry-After': String(limit.retryAfterSec),
+        'X-RateLimit-Limit': String(MCP_REQUESTS_PER_MINUTE),
+        'X-RateLimit-Remaining': String(limit.remaining),
+      },
+    },
+  );
+}
+
+export async function POST(req: NextRequest) {
   const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim();
   const ipHash = ip ? createHash('sha256').update(`mcp:${ip}`).digest('hex').slice(0, 16) : null;
-  const limit = consumeRateLimit(`mcp:${ipHash ?? 'unknown'}`, MCP_REQUESTS_PER_MINUTE, 60_000);
-  if (!limit.allowed) {
-    return NextResponse.json(
-      { jsonrpc: '2.0', id: null, error: { code: JSONRPC_RATE_LIMITED, message: 'Too many requests' } },
-      {
-        status: 429,
-        headers: {
-          ...CORS,
-          'Retry-After': String(limit.retryAfterSec),
-          'X-RateLimit-Limit': String(MCP_REQUESTS_PER_MINUTE),
-          'X-RateLimit-Remaining': '0',
-        },
-      },
-    );
-  }
+  const ctx: Ctx = { ua: req.headers.get('user-agent'), ipHash };
 
   let body: unknown;
   try {
     body = await req.json();
   } catch {
+    const limit = charge(ipHash, 1);
+    if (!limit.allowed) return tooMany(limit);
     return NextResponse.json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, { status: 400, headers: CORS });
   }
-  const ctx: Ctx = { ua: req.headers.get('user-agent'), ipHash };
-  const batch = oversizedBatch(body);
-  if (batch) {
-    return NextResponse.json({ jsonrpc: '2.0', id: null, error: batch }, { status: 400, headers: CORS });
+
+  const calls = Array.isArray(body) ? body.length : 1;
+  if (calls > MAX_BATCH) {
+    const limit = charge(ipHash, 1);
+    if (!limit.allowed) return tooMany(limit);
+    const batch = oversizedBatch(body);
+    return NextResponse.json(
+      { jsonrpc: '2.0', id: null, error: batch ?? { code: -32600, message: `Batch exceeds maximum of ${MAX_BATCH} requests.` } },
+      { status: 400, headers: CORS },
+    );
   }
+
+  const limit = charge(ipHash, Math.max(calls, 1));
+  if (!limit.allowed) return tooMany(limit);
+
   if (Array.isArray(body)) {
     const out = (await Promise.all(body.map((m) => handle(m, ctx)))).filter(Boolean);
     return out.length ? NextResponse.json(out, { headers: CORS }) : new NextResponse(null, { status: 202, headers: CORS });

@@ -48,7 +48,9 @@ const KINDS = ['name', 'etf'] as const;
 const TICKER_RE = /^[A-Z0-9][A-Z0-9 .&/+_-]{0,31}$/;
 const HANDLE_RE = /^[a-z0-9_]{1,32}$/;
 const LENS_RE = /^(?:junto:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|engine:[a-z0-9-]{1,48}|screen:[a-z0-9-]{1,48})$/;
-const TEXT_RE = /^[A-Za-z0-9][A-Za-z0-9 .&/+,'_-]{0,63}$/;
+// Nasdaq industry labels use ":", "(", and ")" ("Biotechnology: Pharmaceutical
+// Preparations", "Beverages (Production/Distribution)"). Length is capped separately.
+const TEXT_RE = /^[A-Za-z0-9][A-Za-z0-9 .&/+,'_:()-]{0,63}$/;
 
 const SAFE_CLIENT_MESSAGE = /^(?:ticker is required|handle is required|Unknown lens|Unknown lens "[a-z0-9:-]{1,80}"\. Call list_lenses for ids\.)$/;
 
@@ -72,7 +74,6 @@ type Field = EnumField | StringField | IntField | BoolField | EnumArrayField | L
 
 interface ToolSpec {
   name: string;
-  description: string;
   required: readonly string[];
   fields: Record<string, Field>;
 }
@@ -95,15 +96,11 @@ const SCREEN_FIELDS: Record<string, Field> = {
 const TOOL_SPECS = {
   screen_tickers: {
     name: 'screen_tickers',
-    description:
-      'Screen every tracked name by its own trend phase, its sector ETF and industry ETF phase, crowd lean of tracked voices, sector, and smart-money interest. Returns a ranked list. Crypto names use BTC as their sector benchmark.',
     required: [],
     fields: SCREEN_FIELDS,
   },
   get_ticker: {
     name: 'get_ticker',
-    description:
-      'Full read on one ticker: trend phase and since when, price vs 50/200-day averages, sector and industry phase, crowd lean, and every tracked voice with a live stance (stance, note, conviction, last mentioned, track record, smart-money flag).',
     required: ['ticker'],
     fields: {
       ticker: { type: 'string', description: 'Symbol, e.g. NVDA, BTC, XLE.', maxLength: 40, normalize: 'ticker' },
@@ -111,22 +108,16 @@ const TOOL_SPECS = {
   },
   get_market: {
     name: 'get_market',
-    description:
-      'Market from 50,000 feet: trend phase of SPY/QQQ/IWM/BTC/gold/bonds/dollar/oil, the most important phase turns of the past week, and how tracked voices lean on each macro asset (with the top macro voices and their records).',
     required: [],
     fields: {},
   },
   list_lenses: {
     name: 'list_lenses',
-    description:
-      'List lenses: curated or auto-ranked sets of voices (juntos, e.g. sector Smart Money), the HL Top Traders decision engine, and saved screens. Use get_lens_signals with an id to see what a lens is saying now.',
     required: [],
     fields: {},
   },
   get_lens_signals: {
     name: 'get_lens_signals',
-    description:
-      "Recent signals from one lens. Junto lenses: each voice's recent calls (ticker, stance, note, whether it's a new call, return since, the name's trend phase, the voice's record). Engine lens: HL top-trader signals with the engine's decision and forward returns. Screen lenses: the current matching names.",
     required: ['lens'],
     fields: {
       lens: { type: 'string', description: 'Lens id from list_lenses, e.g. junto:<uuid>, engine:hl-top-traders, screen:fresh-turns-up.', maxLength: 64, normalize: 'lens' },
@@ -136,7 +127,6 @@ const TOOL_SPECS = {
   },
   get_source: {
     name: 'get_source',
-    description: "One tracked voice (X handle): profile summary, track record (hit rate, alpha vs SPY/BTC, smart-money status), and all live positions.",
     required: ['handle'],
     fields: {
       handle: { type: 'string', description: 'X handle, with or without @.', maxLength: 40, normalize: 'handle' },
@@ -198,7 +188,8 @@ function toTool(spec: ToolSpec): McpTool {
     properties,
   };
   if (spec.required.length) inputSchema.required = [...spec.required];
-  return { name: spec.name, description: spec.description, inputSchema };
+  // Client-facing prose is applied in src/app/api/mcp/route.ts (TOOL_DESCRIPTIONS).
+  return { name: spec.name, description: spec.name, inputSchema };
 }
 
 export const MCP_TOOLS: McpTool[] = Object.values(TOOL_SPECS).map(toTool);

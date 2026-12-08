@@ -305,6 +305,32 @@ describe('handle lookup and client errors', () => {
   });
 });
 
+describe('sector and industry labels', () => {
+  // Real Nasdaq industry strings from ticker_technicals. The strict label
+  // regex used to reject these because of ":" and "(".
+  const REAL_INDUSTRIES = [
+    'Biotechnology: Pharmaceutical Preparations',
+    'Computer Software: Prepackaged Software',
+    'Biotechnology: Biological Products (No Diagnostic Substances)',
+    'Beverages (Production/Distribution)',
+    'Auto Parts:O.E.M.',
+    'Mining & Quarrying of Nonmetallic Minerals (No Fuels)',
+  ];
+
+  test('query and sector accept real names that contain : or (', () => {
+    for (const name of REAL_INDUSTRIES) {
+      const asQuery = call('screen_tickers', { query: name });
+      assert.equal(asQuery.ok, true, `query ${name}`);
+      if (!asQuery.ok) return;
+      assert.equal(asQuery.logArgs.query, name);
+      const asSector = call('screen_tickers', { sector: [name] });
+      assert.equal(asSector.ok, true, `sector ${name}`);
+      if (!asSector.ok) return;
+      assert.deepEqual(asSector.logArgs.sector, [name]);
+    }
+  });
+});
+
 describe('rate limit', () => {
   test('allows the per-minute budget and then rejects', () => {
     const key = `test:${Date.now()}:${Math.random()}`;
@@ -316,5 +342,16 @@ describe('rate limit', () => {
     assert.equal(blocked.allowed, false);
     assert.ok(blocked.retryAfterSec >= 1);
     assert.equal(blocked.remaining, 0);
+  });
+
+  test('a batch cost is charged in full or not at all', () => {
+    const key = `batch:${Date.now()}:${Math.random()}`;
+    assert.equal(consumeRateLimit(key, 60, 60_000, 50).remaining, 10);
+    const denied = consumeRateLimit(key, 60, 60_000, 20);
+    assert.equal(denied.allowed, false);
+    assert.equal(denied.remaining, 10);
+    const rest = consumeRateLimit(key, 60, 60_000, 10);
+    assert.equal(rest.allowed, true);
+    assert.equal(rest.remaining, 0);
   });
 });
