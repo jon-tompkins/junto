@@ -9,7 +9,10 @@
 // below; until it does, its arguments are rejected and nothing from them
 // is logged.
 
+import { escapeLike } from '@/lib/like';
 import { PHASES } from '@/lib/technicals/phase';
+
+export { escapeLike };
 
 export const JSONRPC_INVALID_REQUEST = -32600;
 export const JSONRPC_INVALID_PARAMS = -32602;
@@ -455,11 +458,6 @@ export function loggableArgs(tool: string, args: unknown): Record<string, unknow
 export function oversizedBatch(body: unknown): { code: number; message: string } | null {
   if (!Array.isArray(body) || body.length <= MAX_BATCH) return null;
   return { code: JSONRPC_INVALID_REQUEST, message: `Batch exceeds maximum of ${MAX_BATCH} requests.` };
-}
-
-/** Escape Postgres LIKE/ILIKE metacharacters so a handle match is literal. */
-export function escapeLike(value: string): string {
-  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 }
 
 /**

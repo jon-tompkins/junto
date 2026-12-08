@@ -2,7 +2,7 @@ import { NextRequest, NextResponse, after } from 'next/server';
 import { createHash } from 'crypto';
 import { getSupabase } from '@/lib/db/client';
 import { getSourceHitRates } from '@/lib/leaderboard';
-import { canonicalTicker, isScoredInstrument, presentOpenPosition, tickerQueryKeys } from '@/lib/instruments';
+import { canonicalTicker, isScoredInstrument, presentOpenPosition, tickerSpellings } from '@/lib/instruments';
 import { equitySectorFallback, fetchCurrentPrice, isEquityDespiteCrypto } from '@/lib/prices';
 import { getProfileByHandle, getTickerSupporters } from '@/lib/db/source-analyst-profiles';
 import type { SupportEntry } from '@/lib/synthesis/supports';
@@ -127,9 +127,10 @@ async function screen(a: any) {
   return { matched: out.length, universe: rows.length, live_days: LIVE_DAYS, rows: out.slice(0, limit).map(compact) };
 }
 
-async function ticker(a: any) {
+async function ticker(a: { ticker?: string }) {
+  // guardToolCall already checked the symbol. Fold aliases, then match stored spellings exactly.
   const t = canonicalTicker(String(a.ticker ?? ''));
-  const keys = tickerQueryKeys(String(a.ticker ?? ''));
+  const keys = t ? tickerSpellings(t) : [];
   if (!t || !keys.length) throw new Error('ticker is required');
   const rows = await getTickerRows();
   const row = rows.find((r) => r.ticker === t);
