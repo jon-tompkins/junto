@@ -15,6 +15,12 @@ export interface ThemeFields {
   since?: string | null;
   asset_class?: string | null;
   stance?: string | null;
+  /** Finer than last_mentioned when a caller has it. Not on source_positions today. */
+  updated_at?: string | null;
+  created_at?: string | null;
+  /** Opening-call instant, when known. */
+  entry_at?: string | null;
+  entry_price?: number | null;
 }
 
 // Words that end in s but are not plurals, plus a few finance terms we should
@@ -55,26 +61,24 @@ export function isPreservedKey(ticker: string): boolean {
 }
 
 /**
- * Listed symbols go through canonicalTicker ($SPCX and spcx are SPCX).
- * A cashtag on a phrase keeps the phrase's case; canonicalTicker's length
- * is how many leading $ were removed, so this does not reimplement that strip.
+ * Listed symbols go through canonicalTicker (`$SPCX` and `spcx` are `SPCX`).
+ * Other keys only drop a leading cashtag. canonicalTicker uppercases, and
+ * `ß` becomes `SS`, so its length cannot be used to slice the original.
  */
 function withoutCashtag(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed || isPreservedKey(trimmed)) return trimmed;
-  const symbol = canonicalTicker(trimmed);
-  if (isTickerShaped(trimmed)) return symbol;
-  return trimmed.slice(trimmed.length - symbol.length);
+  if (isTickerShaped(trimmed)) return canonicalTicker(trimmed);
+  return trimmed.replace(/^\$+/, '');
 }
 
 function isSymbolSpelling(ticker: string): boolean {
   if (isPreservedKey(ticker)) return false;
-  if (isTickerShaped(ticker)) return true;
-  const canon = canonicalTicker(ticker);
-  if (!isTickerShaped(canon)) return false;
-  // "btc" is a symbol. "Samsung" and "biotech" are names.
-  const body = ticker.trim().slice(ticker.trim().length - canon.length);
-  return !/[a-z]/.test(body) || body.length <= 5;
+  const body = ticker.trim().replace(/^\$+/, '');
+  if (!body || isTickerShaped(body)) return !!body && isTickerShaped(body);
+  // "btc" is a symbol. "Samsung", "biotech", and "Straße" are names.
+  if (/[a-z]/.test(body) && body.length > 5) return false;
+  return isTickerShaped(canonicalTicker(body));
 }
 
 /**
@@ -109,31 +113,38 @@ function stemWord(word: string): string {
  * Comparison key only. Callers must not display or store this string.
  * Preserved identities (chain addresses, BRK-B) come back unchanged.
  */
-export function normalizeThemeKey(raw: string): string {
+export function normalizeThemeKey(raw: string, assetClass?: string | null): string {
   const trimmed = (raw ?? '').trim();
   if (!trimmed) return '';
   if (isPreservedKey(trimmed)) return trimmed;
   const body = withoutCashtag(trimmed);
   if (isPreservedKey(body)) return trimmed;
-  let s = body.toLowerCase();
+  let s = body.toLocaleLowerCase('en');
   s = s.replace(/\(s\)/g, 's');
   s = s.replace(/[_/|+&]+/g, ' ');
   s = s.replace(/-/g, ' ');
-  s = s.replace(/[^a-z0-9\s]/g, '');
+  // Keep Unicode letters (Straße, 币安人生). Drop punctuation only.
+  s = s.replace(/[^\p{L}\p{N}\s]/gu, '');
   s = s.replace(/\s+/g, ' ').trim();
-  // Ticker-shaped symbols are not plural-stemmed. PANWS, GRABS, and LONGS
-  // are different symbols from PANW, GRAB, and LONG.
-  if (!isTickerShaped(body) && !isTickerShaped(canonicalTicker(body))) {
+  // Trailing-s fold is for words. All-caps 2–6 symbols, equity/crypto rows,
+  // and known tickers stay intact: PANWS is not PANW.
+  if (s && !blocksPluralStem(body, assetClass)) {
     s = s
       .split(' ')
       .map((word) => WORD_SYNONYMS[stemWord(word)] ?? stemWord(word))
       .join(' ');
     s = PHRASE_SYNONYMS[s] ?? s;
   }
-  // CJK and other letters outside [a-z0-9] strip to empty. Keep each of those
-  // keys distinct by falling back to the trimmed, Unicode-lowercased original.
   if (!s) return body.toLocaleLowerCase('en');
   return s;
+}
+
+function blocksPluralStem(body: string, assetClass?: string | null): boolean {
+  if (assetClass === 'equity' || assetClass === 'crypto') return true;
+  if (/^[A-Z]{2,6}$/.test(body)) return true;
+  if (!isTickerShaped(body)) return false;
+  const kind = classifyTicker(canonicalTicker(body));
+  return kind === 'crypto' || kind === 'equity';
 }
 
 function mentionTime(pos: ThemeFields | null | undefined): number {
@@ -153,11 +164,13 @@ function instant(value?: string | null): number {
 const STANCE_RANK: Record<string, number> = { bullish: 0, bearish: 1, cautious: 2, neutral: 3 };
 
 /**
- * Which duplicate row wins.
- * 1. Later last_mentioned (full timestamp, not the calendar day alone).
- * 2. Later since, when last_mentioned ties or both are missing.
- * 3. Fixed stance order above, so two same-day opposite rows always pick
- *    the same side. Key spelling is not a tie-break.
+ * Which duplicate row wins. Key spelling is not a tie-break.
+ * 1. Later last_mentioned.
+ * 2. A finer clock when the row has one — updated_at, then created_at, then
+ *    entry_at (the opening tweet). source_positions does not store these;
+ *    when both rows lack them this step is a tie and the rule below applies.
+ * 3. Later since.
+ * 4. Fixed stance order above.
  */
 function prefers(aKey: string, a: ThemeFields, bKey: string, b: ThemeFields): boolean {
   void aKey;
@@ -165,6 +178,12 @@ function prefers(aKey: string, a: ThemeFields, bKey: string, b: ThemeFields): bo
   const la = instant(a.last_mentioned);
   const lb = instant(b.last_mentioned);
   if (la !== lb) return la > lb;
+  for (const field of ['updated_at', 'created_at', 'entry_at'] as const) {
+    if (!a[field] && !b[field]) continue;
+    const da = instant(a[field]);
+    const db = instant(b[field]);
+    if (da !== db) return da > db;
+  }
   const sa = instant(a.since);
   const sb = instant(b.since);
   if (sa !== sb) return sa > sb;
@@ -178,13 +197,13 @@ function prefers(aKey: string, a: ThemeFields, bKey: string, b: ThemeFields): bo
  * group with a rewritten form. $SPCX and SPCX share one. gold and GOLD share
  * one. AAPL and MSFT do not.
  */
-export function comparisonKey(ticker: string): string {
+export function comparisonKey(ticker: string, assetClass?: string | null): string {
   const trimmed = (ticker ?? '').trim();
   if (!trimmed) return '';
   if (isPreservedKey(trimmed)) return `\0id:${trimmed}`;
   const body = withoutCashtag(trimmed);
   if (isPreservedKey(body)) return `\0id:${body}`;
-  return `n:${normalizeThemeKey(body)}`;
+  return `n:${normalizeThemeKey(body, assetClass)}`;
 }
 
 /** Original spelling to show or store. Most-used wins; ties break alphabetically. */
@@ -196,34 +215,38 @@ export function chooseCanonicalSpelling(items: { spelling: string; count: number
   return sorted[0]?.spelling ?? '';
 }
 
-function listedSymbol(spelling: string): string | null {
-  const canon = canonicalTicker(spelling);
-  if (!canon || !isTickerShaped(canon) || isPreservedKey(canon)) return null;
-  const kind = classifyTicker(canon);
-  return kind === 'crypto' || kind === 'equity' ? canon : null;
+type SpellingChoice = {
+  spelling: string;
+  count: number;
+  asset_class?: string | null;
+  entry_price?: number | null;
+};
+
+function groupIsInstrument(items: SpellingChoice[]): boolean {
+  return items.some((item) =>
+    item.asset_class === 'equity'
+    || item.asset_class === 'crypto'
+    || (typeof item.entry_price === 'number' && Number.isFinite(item.entry_price)),
+  );
 }
 
 /**
- * Label for a folded group. An all-caps ticker-shaped spelling wins, and so
- * does a known crypto/equity symbol stored in any case (Near → NEAR). Other
- * themes keep the most-used original spelling.
+ * All-caps label only when this group is an instrument (equity/crypto, or a
+ * priced row) AND that all-caps spelling is one of the stored keys.
+ * Never invent GOLD from a theme stored as gold, and never drop a leading $.
  */
-function symbolLabel(items: { spelling: string; count: number }[]): string | null {
+function symbolLabel(items: SpellingChoice[]): string | null {
+  if (!groupIsInstrument(items)) return null;
   const caps = items.filter((item) => {
     const spelling = item.spelling.trim();
     return spelling === canonicalTicker(spelling) && isTickerShaped(spelling);
   });
-  if (caps.length) return chooseCanonicalSpelling(caps);
-  const listed = [...items].sort((a, b) => b.count - a.count || a.spelling.localeCompare(b.spelling));
-  for (const item of listed) {
-    const symbol = listedSymbol(item.spelling);
-    if (symbol) return symbol;
-  }
-  return null;
+  if (!caps.length) return null;
+  return chooseCanonicalSpelling(caps);
 }
 
-/** Uppercase a known symbol in the group; otherwise `fallback` or the most-used spelling. */
-export function displayTicker(items: { spelling: string; count: number }[], fallback?: string): string {
+/** Stored spelling for a group. `fallback` is used when nothing else qualifies. */
+export function displayTicker(items: SpellingChoice[], fallback?: string): string {
   return symbolLabel(items) || fallback || chooseCanonicalSpelling(items);
 }
 
@@ -256,9 +279,9 @@ export function outcomeQueryTicker(requested: string): string {
 }
 
 function storedSpelling(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed || isPreservedKey(trimmed)) return trimmed;
-  return withoutCashtag(trimmed);
+  // Keep a leading cashtag. `$ANT` is a stored spelling; comparison still
+  // matches it to ANT via canonicalTicker.
+  return raw.trim();
 }
 
 /**
@@ -274,10 +297,10 @@ export function resolveThemeStorageKey(
   if (typeof emitted !== 'string') return emitted;
   const trimmed = emitted.trim();
   if (!trimmed) return emitted;
-  const cmp = comparisonKey(trimmed);
+  const cmp = comparisonKey(trimmed, _assetClass);
   let winner: string | null = null;
   for (const [key, pos] of Object.entries(existing || {})) {
-    if (!pos || comparisonKey(key) !== cmp) continue;
+    if (!pos || comparisonKey(key, pos.asset_class) !== cmp) continue;
     if (winner == null || prefers(key, pos, winner, existing?.[winner] || {})) winner = key;
   }
   return winner ?? storedSpelling(trimmed);
@@ -296,7 +319,7 @@ export function resolveEmittedPositions<T extends ThemeFields>(
   const groups = new Map<string, { raw: string; pos: T }[]>();
   for (const [raw, pos] of Object.entries(emitted || {})) {
     if (!pos || typeof raw !== 'string') continue;
-    const cmp = comparisonKey(raw);
+    const cmp = comparisonKey(raw, pos.asset_class);
     const list = groups.get(cmp) ?? [];
     list.push({ raw, pos });
     groups.set(cmp, list);
@@ -306,7 +329,7 @@ export function resolveEmittedPositions<T extends ThemeFields>(
   for (const [cmp, list] of groups) {
     const stored = Object.entries(existing || {}).filter((entry): entry is [string, ThemeFields] => {
       const [key, pos] = entry;
-      return !!pos && comparisonKey(key) === cmp;
+      return !!pos && comparisonKey(key, pos.asset_class) === cmp;
     });
     let storage: string;
     if (stored.length) {
@@ -354,7 +377,7 @@ export function collapseThemePositions<T extends ThemeFields>(
   const groups = new Map<string, { key: string; pos: T }[]>();
   for (const [key, pos] of Object.entries(positions)) {
     if (!pos || typeof pos !== 'object') continue;
-    const cmp = comparisonKey(key);
+    const cmp = comparisonKey(key, pos.asset_class);
     const list = groups.get(cmp) ?? [];
     list.push({ key, pos });
     groups.set(cmp, list);
@@ -365,7 +388,12 @@ export function collapseThemePositions<T extends ThemeFields>(
     const winner = list.reduce((best, cur) => (prefers(cur.key, cur.pos, best.key, best.pos) ? cur : best));
     const counts = new Map<string, number>();
     for (const item of list) counts.set(item.key, (counts.get(item.key) ?? 0) + 1);
-    const label = displayTicker([...counts].map(([spelling, count]) => ({ spelling, count })), winner.key);
+    const label = displayTicker(list.map((item) => ({
+      spelling: item.key,
+      count: counts.get(item.key) ?? 1,
+      asset_class: item.pos.asset_class,
+      entry_price: item.pos.entry_price,
+    })), winner.key);
     out[label] = winner.pos;
   }
   return out;
@@ -379,26 +407,38 @@ export type ThemePositionRow = ThemeFields & {
 /** Same collapse for per-row reads (one source, or many). Latest mention wins. */
 export function collapseThemeRows<T extends ThemePositionRow>(rows: readonly T[] | null | undefined): T[] {
   if (!rows?.length) return [];
-  const kept = new Map<string, { row: T; spellings: Map<string, number> }>();
+  const kept = new Map<string, { row: T; spellings: Map<string, SpellingChoice> }>();
   const order: string[] = [];
 
   for (const row of rows) {
     if (!row || typeof row.ticker !== 'string') continue;
-    const bucket = `${row.source_id ?? ''}\0${comparisonKey(row.ticker)}`;
+    const bucket = `${row.source_id ?? ''}\0${comparisonKey(row.ticker, row.asset_class)}`;
     const prev = kept.get(bucket);
+    const choice: SpellingChoice = {
+      spelling: row.ticker,
+      count: 1,
+      asset_class: row.asset_class,
+      entry_price: row.entry_price,
+    };
     if (!prev) {
-      kept.set(bucket, { row, spellings: new Map([[row.ticker, 1]]) });
+      kept.set(bucket, { row, spellings: new Map([[row.ticker, choice]]) });
       order.push(bucket);
       continue;
     }
-    prev.spellings.set(row.ticker, (prev.spellings.get(row.ticker) ?? 0) + 1);
+    const prior = prev.spellings.get(row.ticker);
+    prev.spellings.set(row.ticker, {
+      spelling: row.ticker,
+      count: (prior?.count ?? 0) + 1,
+      asset_class: row.asset_class ?? prior?.asset_class,
+      entry_price: typeof row.entry_price === 'number' ? row.entry_price : prior?.entry_price,
+    });
     if (prefers(row.ticker, row, prev.row.ticker, prev.row)) prev.row = row;
   }
 
   return order
     .map((key) => {
       const entry = kept.get(key)!;
-      const label = displayTicker([...entry.spellings].map(([spelling, count]) => ({ spelling, count })), entry.row.ticker);
+      const label = displayTicker([...entry.spellings.values()], entry.row.ticker);
       const row = label && label !== entry.row.ticker ? { ...entry.row, ticker: label } : entry.row;
       return row;
     })

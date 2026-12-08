@@ -63,7 +63,7 @@ test('extraction reuses the source existing theme key', () => {
 
   assert.equal(resolveThemeStorageKey('Data_Centers', {}, 'sector'), 'Data_Centers');
   assert.equal(resolveThemeStorageKey('robotics', {}, 'sector'), 'robotics');
-  assert.equal(normalizeThemeKey('robotics'), 'robotics');
+  assert.equal(normalizeThemeKey('robotics'), 'robotic');
   assert.equal(resolveThemeStorageKey('protein language models', {
     'protein language model(s)': { stance: 'bullish', last_mentioned: '2026-11-02', asset_class: 'sector' },
   }, 'sector'), 'protein language model(s)');
@@ -85,8 +85,8 @@ test('conflicting duplicate themes show one stance — latest mention wins', () 
     Samsung: { stance: 'bullish', last_mentioned: '2026-12-02', since: '2026-11-01', asset_class: 'sector' },
     SAMSUNG: { stance: 'neutral', last_mentioned: '2026-11-20', since: '2026-11-01', asset_class: 'sector' },
   });
-  assert.deepEqual(Object.keys(zephyr), ['SAMSUNG']);
-  assert.equal(zephyr.SAMSUNG.stance, 'bullish');
+  assert.deepEqual(Object.keys(zephyr), ['Samsung']);
+  assert.equal(zephyr.Samsung.stance, 'bullish');
 
   const evan = selectPosition({
     Hyperliquid: { stance: 'cautious', last_mentioned: '2026-11-01', since: '2026-10-01', asset_class: 'sector' },
@@ -142,13 +142,13 @@ test('per-source theme rows collapse and a symbol query still finds a theme spel
   const zephyrThemes = rows.filter((r) => r.source_id === 'zephyr' && r.ticker !== 'BTC');
   assert.equal(zephyrThemes.length, 1);
   assert.equal(zephyrThemes[0].stance, 'bullish');
-  assert.equal(zephyrThemes[0].ticker, 'SAMSUNG');
-  assert.equal(rows.filter((r) => r.ticker === 'Samsung').length, 1);
+  assert.equal(zephyrThemes[0].ticker, 'Samsung');
+  assert.equal(rows.filter((r) => r.ticker === 'Samsung').length, 2);
 
   const gold = selectPosition({
     gold: { stance: 'bullish', last_mentioned: '2026-12-01', asset_class: 'sector' },
   }, 'GOLD');
-  assert.equal(gold?.key, 'GOLD');
+  assert.equal(gold?.key, 'gold');
   assert.equal(gold?.position.stance, 'bullish');
 });
 
@@ -159,10 +159,10 @@ test('display and storage keep an original spelling', () => {
     'Claude Fable 5.2': { stance: 'cautious', last_mentioned: '2026-12-03', asset_class: 'sector' },
   });
   assert.deepEqual(Object.keys(single).sort(), ['Claude Fable 5.2', 'S&P 500', 'robotics']);
-  assert.equal(normalizeThemeKey('robotics'), 'robotics');
+  assert.equal(normalizeThemeKey('robotics'), 'robotic');
   assert.equal(normalizeThemeKey('S&P 500'), 's p 500');
   assert.equal(normalizeThemeKey('Claude Fable 5.2'), 'claude fable 52');
-  assert.notEqual(comparisonKey('robotics'), comparisonKey('robotic'));
+  assert.equal(comparisonKey('robotics'), comparisonKey('robotic'));
   assert.equal(
     chooseCanonicalSpelling([
       { spelling: 'robotic', count: 1 },
@@ -246,8 +246,8 @@ test('all-caps duplicates fold with the same theme, not with a different ticker'
     TURTLE: { stance: 'bearish', last_mentioned: '2026-11-02' },
   });
   assert.equal(Object.keys(names).length, 2);
-  assert.equal(names.INTEL.stance, 'bullish');
-  assert.equal(names.TURTLE.stance, 'cautious');
+  assert.equal(names.Intel.stance, 'bullish');
+  assert.equal(names.Turtle.stance, 'cautious');
 
   const spcx = collapseThemePositions({
     $SPCX: { stance: 'bearish', last_mentioned: '2026-11-01', asset_class: 'equity' },
@@ -290,18 +290,47 @@ test('distinct CJK keys do not share an empty comparison key', () => {
   );
 });
 
-test('ticker-shaped symbols keep an uppercase label and are not plural-stripped', () => {
+test('themes keep their stored spelling; instruments prefer a stored all-caps ticker', () => {
+  const theme = collapseThemePositions({
+    gold: { stance: 'bullish', last_mentioned: '2026-12-01', asset_class: 'sector' },
+  });
+  assert.deepEqual(Object.keys(theme), ['gold']);
+
+  const metaName = collapseThemePositions({
+    Meta: { stance: 'bullish', last_mentioned: '2026-12-02', asset_class: 'equity' },
+  });
+  assert.deepEqual(Object.keys(metaName), ['Meta']);
+
+  const metaStored = collapseThemePositions({
+    Meta: { stance: 'bullish', last_mentioned: '2026-12-02', asset_class: 'equity' },
+    META: { stance: 'neutral', last_mentioned: '2026-12-01', asset_class: 'equity' },
+  });
+  assert.equal(Object.keys(metaStored)[0], 'META');
+  assert.equal(metaStored.META.stance, 'bullish');
+
+  const metaPriced = collapseThemePositions({
+    Meta: { stance: 'bullish', last_mentioned: '2026-12-02', asset_class: 'equity', entry_price: 20 },
+    META: { stance: 'neutral', last_mentioned: '2026-12-01', asset_class: 'equity', entry_price: 20 },
+  });
+  assert.equal(Object.keys(metaPriced)[0], 'META');
+
+  const cashtags = collapseThemePositions({
+    $ANT: { stance: 'bullish', last_mentioned: '2026-12-02', asset_class: 'equity' },
+    $OAI: { stance: 'bearish', last_mentioned: '2026-12-02', asset_class: 'sector' },
+  });
+  assert.equal(cashtags.$ANT.stance, 'bullish');
+  assert.equal(cashtags.$OAI.stance, 'bearish');
+});
+
+test('trailing s folds words and not ticker-shaped symbols', () => {
+  assert.equal(comparisonKey('memecoins'), comparisonKey('memecoin'));
+  assert.equal(comparisonKey('neoclouds'), comparisonKey('neocloud'));
+  assert.equal(comparisonKey('grains'), comparisonKey('grain'));
   assert.notEqual(comparisonKey('PANWS'), comparisonKey('PANW'));
   assert.notEqual(comparisonKey('GRABS'), comparisonKey('GRAB'));
   assert.notEqual(comparisonKey('LONGS'), comparisonKey('LONG'));
-  const near = collapseThemePositions({
-    Near: { stance: 'bullish', last_mentioned: '2026-12-02', asset_class: 'crypto' },
-    Luna: { stance: 'bearish', last_mentioned: '2026-12-02', asset_class: 'crypto' },
-    Aave: { stance: 'bullish', last_mentioned: '2026-12-02', asset_class: 'crypto' },
-    Meta: { stance: 'neutral', last_mentioned: '2026-12-02', asset_class: 'equity' },
-    Base: { stance: 'cautious', last_mentioned: '2026-12-02', asset_class: 'equity' },
-  });
-  assert.deepEqual(Object.keys(near).sort(), ['AAVE', 'BASE', 'LUNA', 'META', 'NEAR']);
+  assert.notEqual(comparisonKey('longs', 'equity'), comparisonKey('long', 'equity'));
+  assert.equal(normalizeThemeKey('Straße'), 'straße');
 });
 
 test('same-day opposite stances do not depend on key spelling', () => {
@@ -320,4 +349,11 @@ test('same-day opposite stances do not depend on key spelling', () => {
     GOLD: { stance: 'bullish', last_mentioned: '2026-12-08T09:00:00Z', since: '2026-11-01' },
   });
   assert.equal(Object.values(laterBear)[0].stance, 'bearish');
+
+  // updated_at is finer than since when last_mentioned is the same day.
+  const finer = collapseThemePositions({
+    gold: { stance: 'bearish', last_mentioned: '2026-12-08', since: '2026-12-01', updated_at: '2026-12-08T18:00:00Z' },
+    GOLD: { stance: 'bullish', last_mentioned: '2026-12-08', since: '2026-12-08', updated_at: '2026-12-08T09:00:00Z' },
+  });
+  assert.equal(Object.values(finer)[0].stance, 'bearish');
 });

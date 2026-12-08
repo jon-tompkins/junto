@@ -72,7 +72,7 @@ export async function GET(req: NextRequest) {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  const groups: Record<string, PositionGroup & { spellings: Map<string, number> }> = {};
+  const groups: Record<string, PositionGroup & { spellings: Map<string, { count: number; asset_class?: string | null; entry_price?: number | null }> }> = {};
 
   for (const profile of profiles || []) {
     if (allowedSourceIds && !allowedSourceIds.has(profile.source_id)) continue;
@@ -99,7 +99,22 @@ export async function GET(req: NextRequest) {
           spellings: new Map(),
         };
       }
-      groups[key].spellings.set(ticker, (groups[key].spellings.get(ticker) ?? 0) + 1);
+      const prior = groups[key].spellings.get(ticker);
+      const nextClass = (pos as { asset_class?: string | null }).asset_class;
+      const priorClass = prior?.asset_class;
+      // An equity/crypto row makes the spelling an instrument even if another
+      // source filed the same spelling as a theme.
+      const asset_class =
+        nextClass === 'equity' || nextClass === 'crypto' ? nextClass
+        : priorClass === 'equity' || priorClass === 'crypto' ? priorClass
+        : nextClass ?? priorClass;
+      groups[key].spellings.set(ticker, {
+        count: (prior?.count ?? 0) + 1,
+        asset_class,
+        entry_price: typeof (pos as { entry_price?: number }).entry_price === 'number'
+          ? (pos as { entry_price: number }).entry_price
+          : prior?.entry_price,
+      });
       const stale = isStalePosition(pos);
       groups[key].count += 1;
       if (!stale) groups[key].fresh_count += 1;
@@ -128,7 +143,12 @@ export async function GET(req: NextRequest) {
   // has one, otherwise the most-used original. Closed calls are counted once
   // per lowercased spelling, not once per raw spelling.
   const items = Object.values(groups).map((g) => {
-    const ticker = displayTicker([...g.spellings].map(([spelling, count]) => ({ spelling, count }))) || g.ticker;
+    const ticker = displayTicker([...g.spellings].map(([spelling, meta]) => ({
+      spelling,
+      count: meta.count,
+      asset_class: meta.asset_class,
+      entry_price: meta.entry_price,
+    }))) || g.ticker;
     const closed_count = closedCountForSpellings(g.spellings.keys(), closedByRaw);
     const { spellings: _spellings, ...rest } = g;
     return { ...rest, ticker, closed_count, category: classify(ticker) };
