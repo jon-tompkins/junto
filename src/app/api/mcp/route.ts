@@ -5,6 +5,7 @@ import { getSourceHitRates } from '@/lib/leaderboard';
 import { getProfileByHandle } from '@/lib/db/source-analyst-profiles';
 import { PHASES, PHASE_BLURB } from '@/lib/technicals/phase';
 import { LIVE_DAYS, getTickerRows, type TickerRow } from '@/lib/public-feed/tickers';
+import { isPositionActive, positionActiveSince } from '@/lib/position-freshness';
 import { SCREEN_LENSES, hlSignals, juntoSignals, listLenses } from '@/lib/lenses';
 import { GET as getMacroBundle } from '@/app/api/public/v1/macro/route';
 
@@ -224,13 +225,24 @@ async function source(a: any) {
   const { data: src } = await sb.from('sources').select('id, handle_or_url, is_reporter').ilike('handle_or_url', handle).maybeSingle();
   if (!src && !profile) return { handle, found: false };
   const id = (src as any)?.id;
+  const activeSince = positionActiveSince();
   const [posRes, hits] = await Promise.all([
     id
-      ? sb.from('source_positions').select('ticker, stance, since, last_mentioned, conviction, note, mark_return_pct').eq('source_id', id).order('last_mentioned', { ascending: false }).limit(100)
+      ? sb.from('source_positions')
+          .select('ticker, stance, since, last_mentioned, conviction, note, mark_return_pct')
+          .eq('source_id', id)
+          // Date filter before the limit so expired rows (common on quiet accounts)
+          // cannot crowd out live ones. Null last_mentioned falls back to since.
+          .or(`last_mentioned.gte.${activeSince},and(last_mentioned.is.null,since.gte.${activeSince})`)
+          .order('last_mentioned', { ascending: false, nullsFirst: false })
+          .limit(100)
       : Promise.resolve({ data: [] as any[] }),
     getSourceHitRates(1).catch(() => []),
   ]);
   const h: any = hits.find((x) => x.source_id === id);
+  // Quiet accounts are never re-synthesized, so rows past the expiry window
+  // still sit in the table. They are not live positions.
+  const positions = ((posRes.data ?? []) as Array<{ last_mentioned?: string | null; since?: string | null }>).filter((p) => isPositionActive(p));
   return {
     handle: (src as any)?.handle_or_url ?? handle,
     wire_account: !!(src as any)?.is_reporter,
@@ -238,7 +250,7 @@ async function source(a: any) {
     track_record: h
       ? { smart_money: h.is_smart_money, smart_summary: h.smart_summary, hit_rate: h.hit_rate, scored_calls: h.scored, avg_alpha_pct: h.avg_alpha_pct, reaction_rate: h.reaction_rate }
       : null,
-    positions: posRes.data ?? [],
+    positions,
     web: `https://www.myjunto.xyz/sources/${encodeURIComponent(handle)}`,
   };
 }

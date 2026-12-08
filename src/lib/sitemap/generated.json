@@ -447,7 +447,7 @@
   {
    "route": "/leaderboard",
    "file": "src/app/leaderboard/page.tsx",
-   "loc": 91,
+   "loc": 92,
    "linksTo": [],
    "redirectsTo": null,
    "from": [

@@ -1,5 +1,6 @@
 import { ImageResponse } from 'next/og';
 import { getSupabase } from '@/lib/db/client';
+import { isPositionActive } from '@/lib/position-freshness';
 
 export const alt = 'Position tracker on MyJunto';
 export const size = { width: 1200, height: 630 };
@@ -17,9 +18,9 @@ async function getTickerData(ticker: string) {
   const breakdown = { bullish: 0, bearish: 0, cautious: 0, neutral: 0 };
   const holders: { source_id: string; stance: string }[] = [];
   for (const p of data || []) {
-    const positions = (p.positions as Record<string, { stance: string }>) || {};
+    const positions = (p.positions as Record<string, { stance: string; last_mentioned?: string | null; since?: string | null }>) || {};
     const key = Object.keys(positions).find((k) => k.toUpperCase() === ticker);
-    if (!key) continue;
+    if (!key || !isPositionActive(positions[key])) continue;
     const s = positions[key].stance as keyof typeof breakdown;
     if (s in breakdown) breakdown[s] += 1;
     if (p.source_id) holders.push({ source_id: p.source_id, stance: String(s) });

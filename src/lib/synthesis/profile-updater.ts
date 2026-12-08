@@ -2,6 +2,7 @@ import { getAnthropic, HAIKU_MODEL } from './client';
 import { getSourceProfile, upsertSourceProfile, recordCallOutcomes, PositionEntry, CallOutcome } from '../db/source-analyst-profiles';
 import { fetchCurrentPrice, fetchPriceAtOrAfter, fetchEntryContext, fetchBenchmarkReturn, reactionFields, isPriceable, type PriceOpts } from '../prices';
 import { recordCost, anthropicHaikuCostCents } from '../costs';
+import { POSITION_EXPIRY_DAYS, positionAgeDays } from '../position-freshness';
 import {
   countRawMentions,
   earliestRawMention,
@@ -30,7 +31,6 @@ function maxDate(a?: string | null, b?: string | null): string | undefined {
   return da >= db ? (a as string) : (b as string);
 }
 
-const STALE_DROP_DAYS = 60;
 // Conviction is only re-judged after this many new mentions accrue since the last
 // judgment (or immediately on a new position / stance flip). Keeps conviction stable
 // and, once positions are per-row, avoids an LLM call on every passing mention.
@@ -39,7 +39,7 @@ const CONVICTION_RECHECK_MENTIONS = 5;
 // Carry existing positions forward, advancing last_mentioned from a raw-text scan
 // of the account's own posts in the window (cashtag / bare symbol / alias;
 // retweets ignored) so staleness tracks actual tweeting regardless of what the
-// LLM returns. Stale positions persist until STALE_DROP_DAYS without any mention.
+// LLM returns. Stale positions persist until POSITION_EXPIRY_DAYS without any mention.
 // Used by BOTH the normal path and the parse-failure fallback — the latter is
 // what keeps position-dense accounts (whose synthesis output truncates past
 // max_tokens) from freezing as stale.
@@ -52,9 +52,11 @@ function carryOverExistingPositions(
   for (const [ticker, pos] of Object.entries(existingPositions)) {
     const rawMention = latestRawMention(rawScanTweets, ticker, pos.aliases);
     const effectiveLastMentioned = maxDate(pos.last_mentioned || pos.since, rawMention);
-    const refDate = (effectiveLastMentioned || pos.last_mentioned || pos.since) as string;
-    const daysOld = Math.floor((Date.now() - new Date(refDate).getTime()) / 86_400_000);
-    if (daysOld < STALE_DROP_DAYS) {
+    const daysOld = positionAgeDays({
+      last_mentioned: effectiveLastMentioned || pos.last_mentioned,
+      since: pos.since,
+    });
+    if (daysOld != null && daysOld < POSITION_EXPIRY_DAYS) {
       // Uptick the mechanical mention counter for mentions on days after the old
       // watermark (idempotent). If nothing new, keep the entry untouched.
       const added = countRawMentions(rawScanTweets, ticker, pos.aliases, pos.last_mentioned || pos.since);
@@ -164,7 +166,7 @@ export async function updateSourceProfile(
   const today = new Date().toISOString().split('T')[0];
 
   // Start with carried-over existing positions (raw-scan advances last_mentioned;
-  // stale ones persist until STALE_DROP_DAYS). Model positions override below.
+  // stale ones persist until POSITION_EXPIRY_DAYS). Model positions override below.
   const enriched: Record<string, PositionEntry> = carryOverExistingPositions(existing?.positions, rawScanTweets);
 
   // Process Claude's returned positions — these override the carry-over
@@ -268,9 +270,8 @@ export async function updateSourceProfile(
     for (const [ticker, prev] of Object.entries(existing.positions)) {
       const now = enriched[ticker];
       if (!now) {
-        const refDate = prev.last_mentioned || prev.since;
-        const daysOld = Math.floor((Date.now() - new Date(refDate).getTime()) / 86_400_000);
-        closeEvents.push({ ticker, prev, reason: daysOld >= STALE_DROP_DAYS ? 'stale' : 'dropped' });
+        const daysOld = positionAgeDays(prev);
+        closeEvents.push({ ticker, prev, reason: daysOld != null && daysOld >= POSITION_EXPIRY_DAYS ? 'stale' : 'dropped' });
       } else if (now.stance !== prev.stance) {
         closeEvents.push({ ticker, prev, reason: 'flip' });
       }

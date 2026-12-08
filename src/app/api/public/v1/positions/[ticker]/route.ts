@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withApiKey } from '@/lib/api-auth';
 import { getSupabase } from '@/lib/db/client';
+import { isPositionActive } from '@/lib/position-freshness';
 
 interface SourceStance {
   handle: string;
@@ -28,6 +29,7 @@ export const GET = (req: NextRequest, { params }: { params: Promise<{ ticker: st
       const matchKey = Object.keys(positions).find((k) => k.toUpperCase() === ticker);
       if (!matchKey) continue;
       const p = positions[matchKey];
+      if (!isPositionActive(p)) continue;
       const source = (row as any).source;
       if (!source) continue;
       sources.push({

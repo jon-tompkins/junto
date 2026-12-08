@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabase } from '@/lib/db/client';
+import { isPositionActive } from '@/lib/position-freshness';
 
 export type PositionCategory = 'crypto' | 'equity' | 'theme';
 
@@ -82,7 +83,7 @@ export async function GET(req: NextRequest) {
 
     for (const [ticker, pos] of Object.entries(positions)) {
       const stance = (pos as any).stance as string;
-      if (!stance) continue;
+      if (!stance || !isPositionActive(pos as any)) continue;
       const normalized = ticker.toUpperCase();
       const key = `${normalized}::${stance}`;
       if (!groups[key]) {

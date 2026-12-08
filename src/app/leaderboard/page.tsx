@@ -79,8 +79,9 @@ export default async function LeaderboardPage() {
           whose non-chased calls held {SMART_MONEY.minHoldDays}+ days make money against the market the way
           good traders do: winners bigger than losers (gains vs market at least{' '}
           {SMART_MONEY.minProfitFactor}&times; losses, and still ahead without their single best call),
-          positive in most months. Closed calls count fully; open positions are marked to market daily
-          and count at half weight. Win rate isn&rsquo;t a requirement &mdash; cutting losers fast and
+          positive in most months. Closed calls count fully; open positions restated within{' '}
+          {SMART_MONEY.maxOpenAgeDays} days are marked to market daily and count at half weight.
+          Win rate isn&rsquo;t a requirement &mdash; cutting losers fast and
           letting winners run counts.
           Track records are informational, not investment advice.
         </p>

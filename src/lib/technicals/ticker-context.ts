@@ -1,5 +1,6 @@
 import { getSupabase } from '@/lib/db/client';
 import { getTickerSummary } from '@/lib/db/ticker-reports';
+import { isPositionActive } from '@/lib/position-freshness';
 import { getStack } from './read';
 import { PHASE_LABEL, PHASE_BLURB, PHASE_SCORE } from './phase';
 import { MEME_LABEL, NARRATIVE_LABEL, crowdVsTape } from './sentiment';
@@ -32,7 +33,7 @@ export async function buildTickerContext(ticker: string): Promise<{ text: string
     ? await supabase.from('sources').select('id, handle_or_url, is_reporter').in('id', ids)
     : { data: [] as Array<{ id: string; handle_or_url: string; is_reporter: boolean | null }> };
   const meta = new Map((srcs ?? []).map((s) => [s.id, s]));
-  const calls = pos.filter((p) => !meta.get(p.source_id)?.is_reporter).slice(0, MAX_CALLS);
+  const calls = pos.filter((p) => isPositionActive(p) && !meta.get(p.source_id)?.is_reporter).slice(0, MAX_CALLS);
 
   const out: string[] = [`TICKER: $${t}`];
   if (stack?.self) {

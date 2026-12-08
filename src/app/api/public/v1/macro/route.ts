@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSupabase } from '@/lib/db/client';
 import { BENCHMARK_BY_TICKER } from '@/lib/technicals/universe';
 import { getSourceHitRates } from '@/lib/leaderboard';
+import { positionActiveSince } from '@/lib/position-freshness';
 
 export const dynamic = 'force-dynamic';
 
@@ -122,7 +123,7 @@ export async function GET() {
     for (let i = 0; i < tickers.length; i += 200) {
       const chunk = tickers.slice(i, i + 200);
       const [pRes, tRes] = await Promise.all([
-        sb.from('source_positions').select('source_id, ticker').in('ticker', chunk).limit(10000),
+        sb.from('source_positions').select('source_id, ticker').in('ticker', chunk).gte('last_mentioned', positionActiveSince()).limit(10000),
         sb.from('ticker_technicals').select('ticker, kind, sector, industry, metrics').in('ticker', chunk),
       ]);
       const seen = new Map<string, Set<string>>();

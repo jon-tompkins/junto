@@ -1,4 +1,5 @@
 import { getSupabase } from '@/lib/db/client';
+import { isOpenCallFresh, isPositionActive, SMART_MONEY_OPEN_FRESH_DAYS } from '@/lib/position-freshness';
 
 /**
  * Leaderboard data layer, built on the normalized `source_positions` table
@@ -23,7 +24,7 @@ export interface SourceHitRateRow {
   handle: string;
   display_name: string | null;
   avatar_url: string | null;
-  /** Distinct tracked positions (rows in source_positions) — the sample-size gate. */
+  /** Distinct positions still inside the expiry window — the sample-size gate. Expired rows are not a current book. */
   total_positions: number;
   /** Mean conviction (1–5) across the source's current tracked positions. */
   avg_conviction: number | null;
@@ -63,7 +64,8 @@ export interface SourceHitRateRow {
  *
  * Closed calls count fully; OPEN positions (marked daily by /api/cron/mark-positions)
  * count at openWeight — realized results matter more, but a book of open winners is
- * still evidence. No hit-rate gate: cutting losers small and letting winners run
+ * still evidence, and only while last restated within maxOpenAgeDays. A silent book
+ * does not keep the badge. No hit-rate gate: cutting losers small and letting winners run
  * (low hit rate, big payoff) is exactly what we want to find, so the core test is
  * profit factor (Σ winning alpha ÷ Σ losing alpha), with a guard so one moonshot
  * can't carry it. Calibrated Oct 2026 (57 sources eligible; ~4 pass).
@@ -77,6 +79,9 @@ export const SMART_MONEY = {
   minProfitFactorExTop: 1.1, // still profitable without the single best call
   minPositiveMonthShare: 2 / 3, // weighted alpha positive in ≥ ⅔ of months…
   minMonths: 2,           // …across at least 2 (open positions count in the current month)
+  // Open calls only count while last restated within this many days. See
+  // position-freshness.ts — shorter than the 60-day position expiry on purpose.
+  maxOpenAgeDays: SMART_MONEY_OPEN_FRESH_DAYS,
 } as const;
 
 export interface SmartMoneyStats {
@@ -104,6 +109,15 @@ function heldDays(from: string, to: string | number): number {
   return (new Date(to).getTime() - new Date(from).getTime()) / 86_400_000;
 }
 
+/**
+ * Clock for open-call scoring. An object on purpose: `rows.map(toOpenSmartCall)`
+ * would otherwise pass the array index as a numeric `now`, and every open call
+ * would be scored as if it were held since 1970 and then dropped.
+ */
+export interface SmartMoneyClock {
+  now?: number;
+}
+
 /** A closed call's contribution to the smart-money sample, or null if it doesn't qualify. */
 export function toSmartCall(o: {
   outcome: string | null;
@@ -118,15 +132,60 @@ export function toSmartCall(o: {
   return { weight: 1, alpha: Number(o.alpha_pct), month: o.exit_date.slice(0, 7) };
 }
 
-/** An open position's (marked-to-market) contribution, or null if it doesn't qualify. */
+/**
+ * An open position's (marked-to-market) contribution, or null if it doesn't qualify.
+ * Stale opens are excluded: last_mentioned (else since) must be within
+ * SMART_MONEY.maxOpenAgeDays. A quiet account's ancient book does not keep the badge.
+ * Pass `{ now }` from tests. Do not pass a bare number — see SmartMoneyClock.
+ */
 export function toOpenSmartCall(p: {
   since: string | null;
+  last_mentioned?: string | null;
   is_reaction: boolean | null;
   mark_alpha_pct: number | string | null;
-}): SmartCall | null {
+}, clock?: SmartMoneyClock): SmartCall | null {
+  const now = clock?.now ?? Date.now();
   if (p.mark_alpha_pct == null || p.is_reaction !== false || !p.since) return null;
-  if (heldDays(p.since, Date.now()) < SMART_MONEY.minHoldDays) return null;
-  return { weight: SMART_MONEY.openWeight, alpha: Number(p.mark_alpha_pct), month: new Date().toISOString().slice(0, 7) };
+  if (!isOpenCallFresh({ last_mentioned: p.last_mentioned, since: p.since }, now)) return null;
+  if (heldDays(p.since, now) < SMART_MONEY.minHoldDays) return null;
+  return { weight: SMART_MONEY.openWeight, alpha: Number(p.mark_alpha_pct), month: new Date(now).toISOString().slice(0, 7) };
+}
+
+/** Badge decision shared by the leaderboard, MCP (via getSourceHitRates), and the source route. */
+export function smartMoneyVerdict(
+  calls: SmartCall[],
+  opts?: { reporter?: boolean },
+): { smart: SmartMoneyStats | null; is_smart_money: boolean; smart_summary: string | null } {
+  const smart = smartStats(calls);
+  // Wire/news accounts report. They never wear the badge, on any surface.
+  const is_smart_money = !opts?.reporter && isSmartMoney(smart);
+  return {
+    smart,
+    is_smart_money,
+    smart_summary: smart && is_smart_money ? smartMoneySummary(smart) : null,
+  };
+}
+
+/**
+ * Track-record badge for one source. The source page route calls this directly
+ * so it cannot drift from the leaderboard / MCP, which score the same calls
+ * through toSmartCall + toOpenSmartCall and then smartMoneyVerdict.
+ */
+export function scoreSourceSmartMoney(
+  closed: Array<Parameters<typeof toSmartCall>[0]>,
+  opens: Array<Parameters<typeof toOpenSmartCall>[0]>,
+  opts?: SmartMoneyClock & { reporter?: boolean },
+): { smart: SmartMoneyStats | null; is_smart_money: boolean; smart_summary: string | null } {
+  const calls: SmartCall[] = [];
+  for (const row of closed) {
+    const call = toSmartCall(row);
+    if (call) calls.push(call);
+  }
+  for (const row of opens) {
+    const call = toOpenSmartCall(row, opts);
+    if (call) calls.push(call);
+  }
+  return smartMoneyVerdict(calls, opts);
 }
 
 export function smartStats(calls: SmartCall[]): SmartMoneyStats | null {
@@ -195,7 +254,10 @@ async function fetchAll<T>(
 }
 
 interface PositionAgg {
-  total: number;
+  /** Rows still inside POSITION_EXPIRY_DAYS. This is the sample-size gate and the displayed count. */
+  live: number;
+  /** Every stored row, including expired. A lookup can still return a track record for a quiet book. */
+  stored: number;
   convSum: number;
   convCount: number;
   convByTicker: Map<string, number>; // upper(ticker) -> conviction, for win-conviction join
@@ -217,10 +279,34 @@ function wilsonLower(wins: number, n: number): number {
 }
 
 /**
+ * Whether a source gets a track-record row.
+ *
+ * The sample-size gate (`minPositions`, 20 on the leaderboard) counts LIVE
+ * positions only — expired rows do not carry a quiet account onto the board.
+ * A scored closed call always qualifies. Lookups pass `minPositions <= 1`
+ * (MCP `get_source`): a source that still has stored rows, all of them expired,
+ * keeps a track record instead of null. That is the YouTube case — channels
+ * whose open book has gone quiet but is not an empty account. No stored rows
+ * and no scored calls means there is nothing to report.
+ */
+export function sourceQualifiesForTrackRecord(
+  livePositions: number,
+  storedPositions: number,
+  scoredCalls: number,
+  minPositions: number,
+): boolean {
+  if (livePositions >= minPositions) return true;
+  if (scoredCalls >= 1) return true;
+  return minPositions <= 1 && storedPositions >= 1;
+}
+
+/**
  * Sources ranked by closed-call hit rate, gated by a minimum number of distinct
  * tracked positions so a source we barely follow can't top the board.
  *
- * @param minPositions Minimum rows in source_positions to qualify (default 20).
+ * @param minPositions Minimum LIVE rows in source_positions to qualify (default 20).
+ * Expired rows do not count. Callers that pass 1 are lookups (MCP get_source):
+ * a source with only expired rows is still returned so track_record is not null.
  */
 export async function getSourceHitRates(minPositions = 20): Promise<SourceHitRateRow[]> {
   const supabase = getSupabase();
@@ -231,10 +317,11 @@ export async function getSourceHitRates(minPositions = 20): Promise<SourceHitRat
     ticker: string;
     conviction: number | null;
     since: string | null;
+    last_mentioned: string | null;
     is_reaction: boolean | null;
     mark_alpha_pct: number | null;
   }>(() =>
-    supabase.from('source_positions').select('source_id, ticker, conviction, since, is_reaction, mark_alpha_pct'),
+    supabase.from('source_positions').select('source_id, ticker, conviction, since, last_mentioned, is_reaction, mark_alpha_pct'),
   );
   const openSmart = new Map<string, SmartCall[]>();
   for (const p of positions) {
@@ -244,10 +331,19 @@ export async function getSourceHitRates(minPositions = 20): Promise<SourceHitRat
 
   const posAgg = new Map<string, PositionAgg>();
   for (const p of positions) {
+    // Sample size and conviction describe the live book. Expired rows stay in
+    // the table until the source is re-synthesized; they are not current positions.
+    // `stored` still counts them so a lookup (minPositions <= 1) can return a
+    // track record for a quiet source instead of null.
     const a =
       posAgg.get(p.source_id) ||
-      { total: 0, convSum: 0, convCount: 0, convByTicker: new Map<string, number>() };
-    a.total += 1;
+      { live: 0, stored: 0, convSum: 0, convCount: 0, convByTicker: new Map<string, number>() };
+    a.stored += 1;
+    if (!isPositionActive(p)) {
+      posAgg.set(p.source_id, a);
+      continue;
+    }
+    a.live += 1;
     if (p.conviction != null) {
       a.convSum += Number(p.conviction);
       a.convCount += 1;
@@ -324,11 +420,15 @@ export async function getSourceHitRates(minPositions = 20): Promise<SourceHitRat
     outAgg.set(o.source_id, a);
   }
 
-  // 3) Inclusion gate — a source appears if it either clears the tracked-position
-  //    sample gate OR has at least one scored (win/loss) closed call.
+  // 3) Inclusion gate — see sourceQualifiesForTrackRecord.
   const candidateIds = new Set<string>();
-  for (const [id, a] of posAgg) if (a.total >= minPositions) candidateIds.add(id);
-  for (const [id, a] of outAgg) if (a.wins + a.losses >= 1) candidateIds.add(id);
+  const seen = new Set<string>([...posAgg.keys(), ...outAgg.keys()]);
+  for (const id of seen) {
+    const live = posAgg.get(id)?.live ?? 0;
+    const stored = posAgg.get(id)?.stored ?? 0;
+    const scored = (outAgg.get(id)?.wins ?? 0) + (outAgg.get(id)?.losses ?? 0);
+    if (sourceQualifiesForTrackRecord(live, stored, scored, minPositions)) candidateIds.add(id);
+  }
   if (candidateIds.size === 0) return [];
 
   // 4) Source metadata (handle / name / avatar) for the ones we can link to.
@@ -353,14 +453,14 @@ export async function getSourceHitRates(minPositions = 20): Promise<SourceHitRat
     if (!m?.handle_or_url) continue; // only rank sources we can actually link to
     if (m.is_reporter) continue; // wire/news accounts report, they don't make calls
 
-    const pa = posAgg.get(source_id) ?? { total: 0, convSum: 0, convCount: 0, convByTicker: new Map<string, number>() };
+    const pa = posAgg.get(source_id) ?? { live: 0, stored: 0, convSum: 0, convCount: 0, convByTicker: new Map<string, number>() };
     const oa = outAgg.get(source_id);
     const wins = oa?.wins ?? 0;
     const losses = oa?.losses ?? 0;
     const scored = wins + losses;
     const hit_rate = scored > 0 ? wins / scored : null;
     const avg_conviction = pa.convCount > 0 ? pa.convSum / pa.convCount : null;
-    const smart = smartStats([...(oa?.smartCalls ?? []), ...(openSmart.get(source_id) ?? [])]);
+    const verdict = smartMoneyVerdict([...(oa?.smartCalls ?? []), ...(openSmart.get(source_id) ?? [])]);
     const avg_conviction_wins =
       oa && oa.winConvCount > 0 ? oa.winConvSum / oa.winConvCount : null;
 
@@ -369,7 +469,7 @@ export async function getSourceHitRates(minPositions = 20): Promise<SourceHitRat
       handle: m.handle_or_url,
       display_name: m.display_name ?? null,
       avatar_url: m.avatar_url ?? null,
-      total_positions: pa.total,
+      total_positions: pa.live,
       avg_conviction,
       wins,
       losses,
@@ -382,9 +482,9 @@ export async function getSourceHitRates(minPositions = 20): Promise<SourceHitRat
       wilson_score: wilsonLower(wins, scored),
       reaction_rate: oa && oa.reactionPriced > 0 ? oa.reactions / oa.reactionPriced : null,
       avg_alpha_pct: oa && oa.alphaCount > 0 ? oa.alphaSum / oa.alphaCount : null,
-      smart,
-      is_smart_money: isSmartMoney(smart),
-      smart_summary: smart && isSmartMoney(smart) ? smartMoneySummary(smart) : null,
+      smart: verdict.smart,
+      is_smart_money: verdict.is_smart_money,
+      smart_summary: verdict.smart_summary,
     });
   }
 
@@ -428,12 +528,12 @@ export async function getPositionsForSource(sourceId: string): Promise<Array<{
     .order('conviction', { ascending: false, nullsFirst: false })
     .order('mentions', { ascending: false });
   if (error) throw error;
-  return (data ?? []) as Array<{
+  return ((data ?? []) as Array<{
     ticker: string;
     stance: string;
     conviction: number | null;
     mentions: number;
     since: string | null;
     last_mentioned: string | null;
-  }>;
+  }>).filter((p) => isPositionActive(p));
 }

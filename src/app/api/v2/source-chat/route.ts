@@ -7,6 +7,7 @@ import { getAnthropic, HAIKU_MODEL } from '@/lib/synthesis/client';
 import { PRONOUN_RULE } from '@/lib/synthesis/prompts';
 import { authLimiter } from '@/lib/rate-limit';
 import { recordCost, anthropicHaikuCostCents } from '@/lib/costs';
+import { activePositions } from '@/lib/position-freshness';
 
 // Mirrors /api/v2/junto-chat exactly, but scoped to a SINGLE source instead of a
 // whole junto. Same limits + protections: rate limit, auth, Pro/Operator gate,
@@ -163,7 +164,7 @@ export async function POST(req: NextRequest) {
 
     const profileSections: string[] = [];
     if (profile) {
-      const positions = profile.positions || {};
+      const positions = activePositions(profile.positions || {});
       const posEntries = Object.entries(positions).map(([ticker, pos]: [string, any]) => {
         let line = `${ticker}${pos.asset_class ? ` [${pos.asset_class}${Array.isArray(pos.aliases) && pos.aliases.length ? `, aka ${pos.aliases.slice(0, 2).join('/')}` : ''}]` : ''}: ${pos.stance}`;
         if (pos.note) line += ` — ${pos.note}`;

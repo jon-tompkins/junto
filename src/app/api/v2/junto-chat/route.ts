@@ -7,6 +7,7 @@ import { getAnthropic, HAIKU_MODEL } from '@/lib/synthesis/client';
 import { PRONOUN_RULE } from '@/lib/synthesis/prompts';
 import { authLimiter } from '@/lib/rate-limit';
 import { recordCost, anthropicHaikuCostCents } from '@/lib/costs';
+import { activePositions } from '@/lib/position-freshness';
 
 const CREDITS_PER_QUERY = 10;
 const MAX_QUESTION_LEN = 500;
@@ -186,7 +187,7 @@ export async function POST(req: NextRequest) {
     if (profiles && profiles.length > 0) {
       for (const p of profiles) {
         const handle = sourceHandleMap[p.source_id] || 'unknown';
-        const positions = p.positions || {};
+        const positions = activePositions(p.positions || {});
         const posEntries = Object.entries(positions)
           .map(([ticker, pos]: [string, any]) => {
             let line = `${ticker}${pos.asset_class ? ` [${pos.asset_class}${Array.isArray(pos.aliases) && pos.aliases.length ? `, aka ${pos.aliases.slice(0, 2).join('/')}` : ''}]` : ''}: ${pos.stance}`;

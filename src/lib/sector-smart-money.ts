@@ -1,4 +1,5 @@
 import { getSupabase } from '@/lib/db/client';
+import { isOpenCallFresh } from '@/lib/position-freshness';
 import { isCryptoTicker } from '@/lib/trading/asset';
 
 /**
@@ -8,7 +9,7 @@ import { isCryptoTicker } from '@/lib/trading/asset';
  *
  * Score per (source, sector):
  *   - closed scored calls (win/loss) with alpha, non-reaction → weight 1
- *   - open positions marked to market (mark_alpha_pct), non-reaction → weight 0.5
+ *   - open positions marked to market (mark_alpha_pct), non-reaction, restated within the smart-money freshness window → weight 0.5
  *   - alpha is already vs the asset's benchmark (SPY for equities, BTC for crypto)
  *   - each call's alpha clamped to ±100 so one moonshot can't carry a list
  *   - score = Σ w·α / (Σ w + SHRINK) — shrinks thin records toward 0
@@ -117,8 +118,8 @@ export async function scoreSectors(sectors: string[]): Promise<Map<string, Secto
     fetchAll<{ ticker: string; sector: string | null }>(() => supabase.from('ticker_technicals').select('ticker, sector')),
     fetchAll<{ source_id: string; ticker: string; outcome: string; alpha_pct: number | null; is_reaction: boolean | null }>(() =>
       supabase.from('source_call_outcomes').select('source_id, ticker, outcome, alpha_pct, is_reaction')),
-    fetchAll<{ source_id: string; ticker: string; mark_alpha_pct: number | null; is_reaction: boolean | null }>(() =>
-      supabase.from('source_positions').select('source_id, ticker, mark_alpha_pct, is_reaction')),
+    fetchAll<{ source_id: string; ticker: string; mark_alpha_pct: number | null; is_reaction: boolean | null; last_mentioned: string | null; since: string | null }>(() =>
+      supabase.from('source_positions').select('source_id, ticker, mark_alpha_pct, is_reaction, last_mentioned, since')),
     fetchAll<{ id: string; handle_or_url: string | null; is_reporter: boolean | null; type: string | null }>(() =>
       supabase.from('sources').select('id, handle_or_url, is_reporter, type')),
   ]);
@@ -158,7 +159,8 @@ export async function scoreSectors(sectors: string[]): Promise<Map<string, Secto
     }
   }
   for (const p of positions) {
-    if (p.is_reaction !== false || p.mark_alpha_pct == null) continue;
+    // Same freshness rule as the SMART_MONEY badge: a silent open call is not a live book.
+    if (p.is_reaction !== false || p.mark_alpha_pct == null || !isOpenCallFresh(p)) continue;
     for (const sector of bucketsFor(p.ticker)) {
       const a = get(sector, p.source_id);
       a.calls.push({ w: 0.5, a: clamp(Number(p.mark_alpha_pct)) });
