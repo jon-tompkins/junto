@@ -1,5 +1,6 @@
 import { getSupabase } from '@/lib/db/client';
-import { classifyTicker, isPriceable, type AssetClass } from '@/lib/prices';
+import { canonicalTicker, tickerSpellings } from '@/lib/instruments';
+import { isPriceable, resolveListedClass, type AssetClass } from '@/lib/prices';
 import { fetchBars } from './bars';
 import { buildSeries } from './series';
 import { classifyPhase } from './phase';
@@ -39,7 +40,7 @@ export async function nameUniverse(days: number): Promise<string[]> {
       .range(from, from + 999);
     if (error) throw error;
     for (const r of data ?? []) {
-      const t = String(r.ticker || '').toUpperCase();
+      const t = canonicalTicker(String(r.ticker || ''));
       if (t && !STABLES.has(t) && isPriceable(t, r.asset_class as AssetClass)) seen.add(t);
     }
     if (!data || data.length < 1000) break;
@@ -68,32 +69,36 @@ export async function refreshTechnicals(opts: { budgetMs?: number; concurrency?:
   const conc = opts.concurrency ?? 6;
   const supabase = getSupabase();
 
-  const names = opts.only ?? (await nameUniverse(opts.days ?? 120));
-  const all = [...new Set([...BENCHMARKS.map((b) => b.ticker), ...names.map((n) => n.toUpperCase())])];
+  const names = (opts.only ?? (await nameUniverse(opts.days ?? 120))).map((n) => canonicalTicker(n));
+  const all = [...new Set([...BENCHMARKS.map((b) => b.ticker), ...names])];
 
   // Coins missing from prices.ts CRYPTO_TICKERS (ZEC, HYPE…) would be fetched as stocks;
   // trust the extractor's asset_class label instead — by majority, so a symbol shared by a
   // coin and a stock (STX = Seagate vs Stacks) follows how sources actually use it rather
-  // than flipping to crypto on a single stray label.
-  const labelVotes = new Map<string, number>(); // +1 crypto, -1 equity
+  // than flipping to crypto on a single stray label. EQUITY_DESPITE_CRYPTO (ANT) ignores
+  // that vote: the listed equity wins even when some rows still say crypto.
+  const labelVotes = new Map<string, number>(); // +1 crypto, -1 equity, keyed by canonical symbol
   for (let i = 0; i < all.length; i += 300) {
+    const slice = all.slice(i, i + 300);
+    const wanted = new Set(slice);
+    const queryTickers = [...new Set(slice.flatMap((t) => tickerSpellings(t)))];
     for (let from = 0; ; from += 1000) {
       const { data } = await supabase
         .from('source_positions')
         .select('ticker, asset_class')
         .in('asset_class', ['crypto', 'equity'])
-        .in('ticker', all.slice(i, i + 300))
+        .in('ticker', queryTickers)
         .order('ticker')
         .order('source_id')
         .range(from, from + 999);
       for (const r of data ?? []) {
-        const t = String(r.ticker).toUpperCase();
+        const t = canonicalTicker(String(r.ticker));
+        if (!wanted.has(t)) continue;
         labelVotes.set(t, (labelVotes.get(t) ?? 0) + (r.asset_class === 'crypto' ? 1 : -1));
       }
       if (!data || data.length < 1000) break;
     }
   }
-  const cryptoHint = new Set([...labelVotes].filter(([, v]) => v > 0).map(([t]) => t));
 
   const existing = new Map<string, { phase: string; phase_since: string | null; updated_at: string; profile_checked_at: string | null; sector: string | null; industry: string | null }>();
   for (let i = 0; i < all.length; i += 300) {
@@ -123,7 +128,8 @@ export async function refreshTechnicals(opts: { budgetMs?: number; concurrency?:
 
   async function one(ticker: string) {
     const bench = BENCHMARK_BY_TICKER.get(ticker);
-    const got = await fetchBars(ticker, bench && ticker !== 'BTC' ? 'etf' : cryptoHint.has(ticker) ? 'crypto' : undefined);
+    const cls = resolveListedClass(ticker, labelVotes.get(ticker) ?? 0);
+    const got = await fetchBars(ticker, bench && ticker !== 'BTC' ? 'etf' : cls === 'crypto' ? 'crypto' : undefined);
     const res = got && classifyPhase(got.bars);
     if (!got || !res) {
       noData++;
@@ -134,7 +140,7 @@ export async function refreshTechnicals(opts: { budgetMs?: number; concurrency?:
 
     let sector = prev?.sector ?? null, industry = prev?.industry ?? null;
     let profileAt = prev?.profile_checked_at ?? null;
-    const isEquityName = !bench && classifyTicker(ticker) === 'equity' && !cryptoHint.has(ticker) && got.source !== 'hyperliquid';
+    const isEquityName = !bench && cls === 'equity' && got.source !== 'hyperliquid';
     // A name re-classified coin → equity still carries sector 'Crypto'; re-profile it now.
     const profileStale = !profileAt || prev?.sector === 'Crypto' || Date.now() - new Date(profileAt).getTime() > PROFILE_TTL_DAYS * 864e5;
     if (isEquityName && profileStale && profiles < 200) {
@@ -144,7 +150,7 @@ export async function refreshTechnicals(opts: { budgetMs?: number; concurrency?:
       if (p) ({ sector, industry } = p);
     }
     // Coins: 'Crypto' sector (no ETF) so the Tape uses BTC, not SPY, as the market tier.
-    if (!bench && (cryptoHint.has(ticker) || classifyTicker(ticker) === 'crypto')) {
+    if (!bench && cls === 'crypto') {
       sector = 'Crypto';
       industry = null;
     }

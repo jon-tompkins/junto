@@ -20,13 +20,52 @@ const EXCHANGE_SUFFIX_RE = /^[A-Z0-9]+\.(AX|WA|HK|TO|L|PA|DE|MI|BR|SW|SG|KL|NZ|O
 
 export type PriceType = 'crypto' | 'equity' | 'theme';
 
+/**
+ * Listed equities whose symbol is also a crypto token. The value is the Nasdaq
+ * sector to use when the stored profile is missing or still says Crypto.
+ * ANT is Anthropic (Nasdaq, listed 2026-11-19), not Aragon (ANT-USD).
+ * A crypto asset_class majority must not switch these onto the token.
+ */
+export const EQUITY_DESPITE_CRYPTO: Record<string, string> = {
+  ANT: 'Technology',
+};
+
+export function isEquityDespiteCrypto(ticker: string): boolean {
+  return Object.prototype.hasOwnProperty.call(EQUITY_DESPITE_CRYPTO, canonicalTicker(ticker));
+}
+
+/** Sector to show when a known equity collision has no real equity profile yet. */
+export function equitySectorFallback(ticker: string): string | null {
+  return EQUITY_DESPITE_CRYPTO[canonicalTicker(ticker)] ?? null;
+}
+
 export function classifyTicker(ticker: string): PriceType {
-  const raw = ticker.trim().replace(/^\$+/, '');
-  if (/[\s]/.test(raw) || /[a-z]/.test(raw)) return 'theme';
-  if (EXCHANGE_SUFFIX_RE.test(raw)) return 'equity';
-  if (CRYPTO_TICKERS.has(raw)) return 'crypto';
-  if (/^[A-Z]{1,5}$/.test(raw)) return 'equity';
+  const stripped = ticker.trim().replace(/^\$+/, '');
+  if (!stripped) return 'theme';
+  const symbol = canonicalTicker(stripped);
+  // Mixed-case names stay themes ("Gold", "Samsung"). An alias has already
+  // folded onto its listed symbol, so "Anthropic" is ANT, not a theme.
+  const aliased = symbol !== stripped.toUpperCase();
+  if (!aliased && (/[\s]/.test(stripped) || /[a-z]/.test(stripped))) return 'theme';
+  if (EXCHANGE_SUFFIX_RE.test(symbol)) return 'equity';
+  if (isEquityDespiteCrypto(symbol)) return 'equity';
+  if (CRYPTO_TICKERS.has(symbol)) return 'crypto';
+  if (/^[A-Z]{1,5}$/.test(symbol)) return 'equity';
   return 'theme';
+}
+
+/**
+ * Class used to fetch bars and assign a sector.
+ * Equity-despite-crypto wins over a crypto majority and over CRYPTO_TICKERS.
+ * Otherwise a positive voice vote (more crypto labels than equity labels)
+ * selects the coin — how ZEC, HYPE, and a Stacks-majority STX are resolved.
+ * A zero or equity-leaning vote keeps classifyTicker.
+ */
+export function resolveListedClass(ticker: string, cryptoVote = 0): PriceType {
+  const listed = classifyTicker(ticker);
+  if (listed === 'theme' || isEquityDespiteCrypto(ticker)) return listed === 'theme' ? 'theme' : 'equity';
+  if (cryptoVote > 0) return 'crypto';
+  return listed;
 }
 
 // ── Priceability of ANALYST positions ────────────────────────────────────────
@@ -52,7 +91,7 @@ export const AMBIGUOUS_TICKERS = new Set([
 
 // Sync half of the rule (no network): is this key even eligible to be priced?
 export function isPriceable(ticker: string, assetClass?: AssetClass): boolean {
-  // Private-company pseudo-tickers (ANT = Anthropic) are not listings we score.
+  // Still-private keys (OpenAI, Stripe) are not listings. ANT is listed.
   if (isNonInstrument(ticker)) return false;
   if (classifyTicker(ticker) === 'theme') return false;
   if (AMBIGUOUS_TICKERS.has(ticker.toUpperCase()) && assetClass !== 'equity') return false;
@@ -129,9 +168,8 @@ async function yahooPrice(symbol: string): Promise<number | null> {
 }
 
 export async function fetchCurrentPrice(ticker: string, opts?: PriceOpts): Promise<number | null> {
-  const type = classifyTicker(ticker);
-  if (type === 'theme') return null;
-  const symbol = type === 'crypto' ? `${ticker}-USD` : ticker;
+  const symbol = yahooSymbol(ticker);
+  if (!symbol) return null;
   if (!gated(opts)) return yahooPrice(symbol);
   if (!isPriceable(ticker, opts!.assetClass)) return null;
   const q = await yahooQuote(symbol);
@@ -181,7 +219,8 @@ export interface DailyBars {
 export function yahooSymbol(ticker: string): string | null {
   const type = classifyTicker(ticker);
   if (type === 'theme') return null;
-  return type === 'crypto' ? `${ticker}-USD` : ticker;
+  const symbol = canonicalTicker(ticker);
+  return type === 'crypto' ? `${symbol}-USD` : symbol;
 }
 
 export async function fetchDailyBars(symbol: string, period1: number, period2: number): Promise<DailyBars | null> {

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse, after } from 'next/server';
 import { createHash } from 'crypto';
 import { getSupabase } from '@/lib/db/client';
 import { getSourceHitRates } from '@/lib/leaderboard';
-import { isScoredInstrument, presentOpenPosition } from '@/lib/instruments';
+import { canonicalTicker, isScoredInstrument, presentOpenPosition, tickerReadFilter } from '@/lib/instruments';
 import { getProfileByHandle, getTickerSupporters } from '@/lib/db/source-analyst-profiles';
 import type { SupportEntry } from '@/lib/synthesis/supports';
 import { PHASES, PHASE_BLURB } from '@/lib/technicals/phase';
@@ -127,7 +127,7 @@ async function screen(a: any) {
 }
 
 async function ticker(a: any) {
-  const t = String(a.ticker ?? '').trim().toUpperCase().replace(/^\$/, '');
+  const t = canonicalTicker(String(a.ticker ?? ''));
   if (!t) throw new Error('ticker is required');
   const rows = await getTickerRows();
   const row = rows.find((r) => r.ticker === t);
@@ -136,7 +136,7 @@ async function ticker(a: any) {
   const [posRes, hits] = await Promise.all([
     sb.from('source_positions')
       .select('source_id, stance, since, last_mentioned, conviction, mentions, note, mark_return_pct')
-      .eq('ticker', t)
+      .or(tickerReadFilter(t))
       .gte('last_mentioned', liveCut)
       .order('last_mentioned', { ascending: false })
       .limit(200),

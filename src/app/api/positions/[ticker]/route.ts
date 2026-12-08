@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSupabase } from '@/lib/db/client';
 import { getSourceHitRatesForTicker } from '@/lib/db/source-analyst-profiles';
 import { isPositionActive } from '@/lib/position-freshness';
-import { presentClosedCall, presentOpenPosition } from '@/lib/instruments';
+import { canonicalTicker, presentClosedCall, presentOpenPosition, tickerReadFilter } from '@/lib/instruments';
 import { outcomeQueryTicker, selectPosition } from '@/lib/positions/theme-keys';
 
 export async function GET(
@@ -11,7 +11,7 @@ export async function GET(
 ) {
   const { ticker: rawTicker } = await params;
   const requested = decodeURIComponent(rawTicker).trim();
-  const ticker = outcomeQueryTicker(requested);
+  const ticker = canonicalTicker(outcomeQueryTicker(requested));
   const supabase = getSupabase();
 
   const { data: profiles, error } = await supabase
@@ -82,7 +82,7 @@ export async function GET(
   const { data: outcomes } = await supabase
     .from('source_call_outcomes')
     .select('source_id, stance, outcome, return_pct, entry_price, exit_price, entry_date, exit_date, close_reason, source:sources(handle_or_url, display_name, avatar_url)')
-    .ilike('ticker', ticker)
+    .or(tickerReadFilter(ticker))
     .order('exit_date', { ascending: false, nullsFirst: false });
   const closedCalls = (outcomes || []).map((o: any) => presentClosedCall({
     ticker,

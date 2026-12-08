@@ -4,7 +4,7 @@ import { isPositionActive } from '@/lib/position-freshness';
 import { getStack } from './read';
 import { PHASE_LABEL, PHASE_BLURB, PHASE_SCORE } from './phase';
 import { MEME_LABEL, NARRATIVE_LABEL, crowdVsTape } from './sentiment';
-import { isScoredInstrument } from '@/lib/instruments';
+import { canonicalTicker, isScoredInstrument, tickerReadFilter } from '@/lib/instruments';
 
 const pct = (x: number | null | undefined) => (x == null ? 'n/a' : `${x >= 0 ? '+' : ''}${x.toFixed(1)}%`);
 const MAX_CALLS = 40;
@@ -13,7 +13,7 @@ const MAX_CALLS = 40;
  *  tape (market→name phases), crowd reads, tracked analyst calls (reporters excluded),
  *  and the latest social summary. Returns null when there's nothing to ground on. */
 export async function buildTickerContext(ticker: string): Promise<{ text: string; calls: number } | null> {
-  const t = ticker.toUpperCase();
+  const t = canonicalTicker(ticker);
   const supabase = getSupabase();
   const [stack, summary, posRes] = await Promise.all([
     getStack(t).catch(() => null),
@@ -21,7 +21,7 @@ export async function buildTickerContext(ticker: string): Promise<{ text: string
     supabase
       .from('source_positions')
       .select('source_id, stance, conviction, since, last_mentioned, note, target_price, entry_price, mark_return_pct, is_reaction')
-      .eq('ticker', t)
+      .or(tickerReadFilter(t))
       .order('last_mentioned', { ascending: false })
       .limit(200),
   ]);

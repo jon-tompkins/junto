@@ -2,11 +2,14 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { toOpenSmartCall, toSmartCall } from './leaderboard';
 import {
+  canonicalTicker,
   guardExtractedPosition,
   isScoredInstrument,
   presentClosedCall,
   presentOpenPosition,
   summarizeHitRate,
+  tickerReadFilter,
+  tickerSpellings,
 } from './instruments';
 import { isPriceable, storedAnalystEntryPrice } from './prices';
 import { EXTRACTION_USER_INSTRUCTION, PROFILE_EXTRACTION_SYSTEM_PROMPT } from './synthesis/tweet-stance';
@@ -115,6 +118,29 @@ describe('listing dates and private companies', () => {
     assert.match(PROFILE_EXTRACTION_SYSTEM_PROMPT, /asset_class "sector"/);
     assert.match(PROFILE_EXTRACTION_SYSTEM_PROMPT, /only this account's own words count as its stance/);
     assert.match(EXTRACTION_USER_INSTRUCTION, /do not invent a ticker/i);
+  });
+
+  it('ANTHROPIC spellings are ANT, and pre-listing calls stay unpriced', () => {
+    assert.equal(canonicalTicker('ANTHROPIC'), 'ANT');
+    assert.equal(canonicalTicker('$ANTHROPIC'), 'ANT');
+    assert.equal(canonicalTicker('Anthropic'), 'ANT');
+    assert.equal(canonicalTicker('$ant'), 'ANT');
+    assert.ok(tickerSpellings('ANT').includes('ANTHROPIC'));
+    assert.ok(tickerSpellings('ANT').includes('$ANTHROPIC'));
+    assert.ok(tickerSpellings('$ANTHROPIC').includes('Anthropic'));
+    assert.match(tickerReadFilter('ANTHROPIC'), /ticker\.ilike\.ANT\b/);
+    assert.match(tickerReadFilter('ANT'), /ticker\.ilike\."\$ANTHROPIC"/);
+
+    assert.equal(storedAnalystEntryPrice('ANTHROPIC', 'equity', [], 115, POST_ANT), 115);
+    assert.equal(storedAnalystEntryPrice('$ANTHROPIC', 'equity', [], 115, '2026-12-01'), 115);
+    assert.equal(storedAnalystEntryPrice('Anthropic', 'equity', [], 115, '2026-12-01'), 115);
+    assert.equal(storedAnalystEntryPrice('ANTHROPIC', 'equity', [], 115, PRE_ANT), null);
+    assert.equal(storedAnalystEntryPrice('$ANTHROPIC', 'sector', [], 80, PRE_ANT), null);
+    assert.equal(isScoredInstrument('ANTHROPIC', PRE_ANT), false);
+    assert.equal(isScoredInstrument('$ANTHROPIC', POST_ANT), true);
+    assert.equal(isScoredInstrument('Anthropic', '2026-07-27'), false);
+    assert.equal(isPriceable('ANTHROPIC', 'equity'), true);
+    assert.equal(isPriceable('Anthropic', 'sector'), true);
   });
 
   it('themes stay unpriced', () => {

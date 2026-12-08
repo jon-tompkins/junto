@@ -1,3 +1,4 @@
+import { canonicalTicker, tickerSpellings } from '@/lib/instruments';
 import { getSupabase } from './client';
 import { extractTickers } from '@/lib/utils/tickers';
 import type { NewsletterRun, NewsletterRunStatus } from '@/types';
@@ -174,7 +175,7 @@ export async function getPublicRunsByTicker(ticker: string, limit = 60): Promise
     .select('id, newsletter_id, subject, generated_at, tickers, newsletters_v2!inner(name, is_public)')
     .eq('status', 'delivered')
     .eq('newsletters_v2.is_public', true)
-    .contains('tickers', [ticker.toUpperCase()])
+    .overlaps('tickers', tickerSpellings(canonicalTicker(ticker)))
     .order('generated_at', { ascending: false })
     .limit(limit);
   if (error) {

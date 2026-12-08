@@ -1,4 +1,4 @@
-import { canonicalTicker, isTickerShaped } from '../instruments';
+import { canonicalTicker, isTickerAlias, isTickerShaped } from '../instruments';
 import { classifyTicker } from '../prices';
 
 // Theme position keys are free text ("data centers", "data_centers", "Samsung").
@@ -68,12 +68,15 @@ export function isPreservedKey(ticker: string): boolean {
 function withoutCashtag(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed || isPreservedKey(trimmed)) return trimmed;
-  if (isTickerShaped(trimmed)) return canonicalTicker(trimmed);
+  // ANTHROPIC / $ANTHROPIC / Anthropic fold onto ANT. A mixed-case name that
+  // is not an alias ("Samsung") keeps its spelling.
+  if (isTickerAlias(trimmed) || isTickerShaped(trimmed)) return canonicalTicker(trimmed);
   return trimmed.replace(/^\$+/, '');
 }
 
 function isSymbolSpelling(ticker: string): boolean {
   if (isPreservedKey(ticker)) return false;
+  if (isTickerAlias(ticker)) return true;
   const body = ticker.trim().replace(/^\$+/, '');
   if (!body || isTickerShaped(body)) return !!body && isTickerShaped(body);
   // "btc" is a symbol. "Samsung", "biotech", and "Straße" are names.

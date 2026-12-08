@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { classifyTicker } from '@/lib/prices';
+import { yahooSymbol } from '@/lib/prices';
 
 // GET /api/quote?symbol=AAPL - validate ticker and get basic info
 export async function GET(request: NextRequest) {
@@ -21,10 +21,11 @@ export async function GET(request: NextRequest) {
 
     // Crypto tickers (BTC, ETH, ...) trade on Yahoo under a -USD pair, not the
     // bare symbol — bare "BTC" resolves to an unrelated equity (~$27).
-    const yahooSymbol = classifyTicker(symbol) === 'crypto' ? `${symbol}-USD` : symbol;
+    // Aliases (ANTHROPIC) use the listed symbol (ANT), not the token pair.
+    const listed = yahooSymbol(symbol) ?? symbol;
 
     // Use Yahoo Finance API to validate ticker
-    const yahooUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?interval=1d&range=1d`;
+    const yahooUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(listed)}?interval=1d&range=1d`;
     
     const response = await fetch(yahooUrl, {
       headers: {

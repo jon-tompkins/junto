@@ -1,4 +1,5 @@
 import { getSupabase } from '@/lib/db/client';
+import { canonicalTicker } from '@/lib/instruments';
 import { BENCHMARK_BY_TICKER, industryEtf, sectorEtf } from '@/lib/technicals/universe';
 import { getSourceHitRates } from '@/lib/leaderboard';
 
@@ -53,7 +54,8 @@ export async function loadTickerRows() {
     const social = new Map<string, { bull: number; bear: number; neutral: number; smartBull: number; smartBear: number; last: string; seen: Set<string> }>();
     for (const p of pos) {
       if (reporter.has(p.source_id)) continue;
-      const s = social.get(p.ticker) ?? { bull: 0, bear: 0, neutral: 0, smartBull: 0, smartBear: 0, last: '', seen: new Set<string>() };
+      const key = canonicalTicker(String(p.ticker || ''));
+      const s = social.get(key) ?? { bull: 0, bear: 0, neutral: 0, smartBull: 0, smartBear: 0, last: '', seen: new Set<string>() };
       if (s.seen.has(p.source_id)) continue;
       s.seen.add(p.source_id);
       const lean = p.stance === 'bullish' ? 'bull' : p.stance === 'bearish' || p.stance === 'cautious' ? 'bear' : 'neutral';
@@ -61,7 +63,7 @@ export async function loadTickerRows() {
       if (smart.has(p.source_id) && lean === 'bull') s.smartBull += 1;
       if (smart.has(p.source_id) && lean === 'bear') s.smartBear += 1;
       if ((p.last_mentioned ?? '') > s.last) s.last = p.last_mentioned ?? '';
-      social.set(p.ticker, s);
+      social.set(key, s);
     }
 
     const phaseOf = new Map(tech.map((r) => [r.ticker, r.phase as string | null]));

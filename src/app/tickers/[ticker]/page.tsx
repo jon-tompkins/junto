@@ -11,6 +11,7 @@ import { HeadwindsCard } from '@/components/technicals/headwinds-card';
 import { getTechnicals } from '@/lib/technicals/read';
 import { TickerChat } from '@/components/ticker-chat';
 import { ResearchReports } from '@/components/research-reports';
+import { canonicalTicker } from '@/lib/instruments';
 import { classifyTicker } from '@/lib/prices';
 
 const BASE = 'https://www.myjunto.xyz';
@@ -39,7 +40,7 @@ export async function generateMetadata({
   params: Promise<{ ticker: string }>;
 }): Promise<Metadata> {
   const { ticker } = await params;
-  const t = decodeURIComponent(ticker).toUpperCase();
+  const t = canonicalTicker(decodeURIComponent(ticker));
   const title = `$${t} — dispatch coverage & mentions`;
   const stances = await loadStances(t);
   const counts: Record<string, number> = {};
@@ -68,7 +69,7 @@ export default async function TickerCoveragePage({
 }) {
   const { ticker } = await params;
   const { page: pageParam } = await searchParams;
-  const t = decodeURIComponent(ticker).toUpperCase();
+  const t = canonicalTicker(decodeURIComponent(ticker));
   const [runs, stances, tech, supporters] = await Promise.all([
     getPublicRunsByTicker(t, 60),
     loadStances(t),

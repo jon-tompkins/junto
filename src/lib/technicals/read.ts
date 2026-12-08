@@ -1,6 +1,7 @@
 import { getSupabase } from '@/lib/db/client';
 import { isPositionActive } from '@/lib/position-freshness';
-import { classifyTicker } from '@/lib/prices';
+import { canonicalTicker, tickerReadFilter } from '@/lib/instruments';
+import { classifyTicker, isEquityDespiteCrypto } from '@/lib/prices';
 import { stackScore, type Phase, type PhaseMetrics } from './phase';
 import { BENCHMARK_BY_TICKER, BENCHMARKS } from './universe';
 import type { PhaseSeries } from './series';
@@ -26,7 +27,7 @@ const COLS = 'ticker, kind, phase, prev_phase, phase_since, score, as_of, metric
 
 export async function getTechnicals(tickers: string[]): Promise<Map<string, TechRow>> {
   const out = new Map<string, TechRow>();
-  const uniq = [...new Set(tickers.map((t) => t.toUpperCase()))];
+  const uniq = [...new Set(tickers.map((t) => canonicalTicker(t)))];
   if (!uniq.length) return out;
   try {
     const { data } = await getSupabase().from('ticker_technicals').select(COLS).in('ticker', uniq);
@@ -44,7 +45,7 @@ export async function getSentiment(ticker: string): Promise<{ narrative: Narrati
     const { data: pos } = await supabase
       .from('source_positions')
       .select('source_id, stance, conviction, since, last_mentioned')
-      .eq('ticker', ticker.toUpperCase())
+      .or(tickerReadFilter(canonicalTicker(ticker)))
       .limit(2000);
     const rows = (pos ?? []) as PositionLite[];
     const ids = [...new Set(rows.map((p) => p.source_id))];
@@ -79,11 +80,13 @@ export async function getStack(ticker: string): Promise<{
   narrative: NarrativeRead | null;
   memetics: MemeRead | null;
 } | null> {
-  const t = ticker.toUpperCase();
+  const t = canonicalTicker(ticker);
   const [techMap, sentiment] = await Promise.all([getTechnicals([t]), getSentiment(t)]);
   const self = techMap.get(t) ?? null;
   if (!self) return null;
-  const crypto = classifyTicker(t) === 'crypto' || self.sector === 'Crypto';
+  // A known equity that still carries a stale Crypto tag is not a coin. Its
+  // phase row may be the token's until the technicals refresh rewrites it.
+  const crypto = !isEquityDespiteCrypto(t) && (classifyTicker(t) === 'crypto' || self.sector === 'Crypto');
   const market = crypto ? (t === 'BTC' ? null : 'BTC') : 'SPY';
   const refs = [market, self.sector_etf, self.industry_etf].filter(Boolean) as string[];
   const rows = await getTechnicals(refs);
@@ -166,7 +169,7 @@ export async function getBenchmarkPage(etf: string, turnDays = 14) {
 /** Chart series for one ticker (null until the refresh has written it). Kept out of COLS: ~10KB/row. */
 export async function getSeries(ticker: string): Promise<PhaseSeries | null> {
   try {
-    const { data } = await getSupabase().from('ticker_technicals').select('series').eq('ticker', ticker.toUpperCase()).maybeSingle();
+    const { data } = await getSupabase().from('ticker_technicals').select('series').eq('ticker', canonicalTicker(ticker)).maybeSingle();
     const s = (data as { series: PhaseSeries | null } | null)?.series;
     return s && Array.isArray(s.c) && s.c.length > 1 ? s : null;
   } catch {

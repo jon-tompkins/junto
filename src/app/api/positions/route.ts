@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabase } from '@/lib/db/client';
 import { isPositionActive } from '@/lib/position-freshness';
+import { classifyTicker } from '@/lib/prices';
 import { closedCountForSpellings, collapseThemePositions, comparisonKey, displayTicker } from '@/lib/positions/theme-keys';
 
 export type PositionCategory = 'crypto' | 'equity' | 'theme';
@@ -23,33 +24,6 @@ function isStalePosition(pos: any): boolean {
   if (!ref) return false;
   const days = Math.floor((Date.now() - new Date(ref).getTime()) / 86_400_000);
   return days >= STALE_DAYS;
-}
-
-// Well-known crypto tickers — anything here beats the equity heuristic
-const CRYPTO_TICKERS = new Set([
-  'BTC','ETH','SOL','BNB','XRP','ADA','DOT','AVAX','LINK','UNI','MATIC','DOGE',
-  'LTC','BCH','ATOM','FIL','TRX','ETC','NEAR','ICP','APT','ARB','OP','PEPE',
-  'SHIB','CRO','VET','ALGO','HBAR','XLM','SAND','MANA','AXS','THETA','FTM',
-  'ONE','ROSE','ZIL','ENJ','BAT','CVX','CRV','AAVE','COMP','MKR','SNX','YFI',
-  'SUSHI','UMA','BAL','RLB','DYDX','INJ','SUI','SEI','TIA','PYTH','JTO','WIF',
-  'BONK','FLOKI','BLUR','PENDLE','STRK','WLD','BOME','RNDR','RENDER','FET',
-  'AGIX','OCEAN','GRT','LPT','NMR','GF','API3','BAND','TRB','CAKE','GMT',
-  'LUNC','LUNA','UST','DAI','USDC','USDT','FRAX','TUSD','BUSD',
-]);
-
-// Exchange suffixes that indicate a listed equity
-const EXCHANGE_SUFFIX_RE = /^[A-Z0-9]+\.(AX|WA|HK|TO|L|PA|DE|MI|BR|SW|SG|KL|NZ|OL|ST|CO|HE|IS|LS|AS|MC|VX|BK|JK|TW|KS|NS|BO|SN|MX|SA|BA|CR|LN|VI|PR|AT|BU|RO|WA|IR)$/;
-
-function classify(ticker: string): PositionCategory {
-  // Spaces or lowercase → descriptive theme
-  if (/[\s]/.test(ticker) || /[a-z]/.test(ticker)) return 'theme';
-  // Exchange-suffixed tickers (DRO.AX, EOS.AX, VGO.WA) → equity
-  if (EXCHANGE_SUFFIX_RE.test(ticker)) return 'equity';
-  // Known crypto list wins
-  if (CRYPTO_TICKERS.has(ticker)) return 'crypto';
-  // Short all-caps (1–5 chars) not in crypto → equity ticker
-  if (/^[A-Z]{1,5}$/.test(ticker)) return 'equity';
-  return 'theme';
 }
 
 export async function GET(req: NextRequest) {
@@ -93,7 +67,7 @@ export async function GET(req: NextRequest) {
           stance,
           count: 0,
           fresh_count: 0,
-          category: classify(ticker),
+          category: classifyTicker(ticker),
           sources: [],
           closed_count: 0,
           spellings: new Map(),
@@ -151,7 +125,7 @@ export async function GET(req: NextRequest) {
     }))) || g.ticker;
     const closed_count = closedCountForSpellings(g.spellings.keys(), closedByRaw);
     const { spellings: _spellings, ...rest } = g;
-    return { ...rest, ticker, closed_count, category: classify(ticker) };
+    return { ...rest, ticker, closed_count, category: classifyTicker(ticker) };
   }).sort((a, b) => b.count - a.count);
 
   return NextResponse.json({ items });
