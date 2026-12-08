@@ -415,6 +415,8 @@ test('the extraction prompt only attributes the account\'s own words', () => {
   assert.match(PROFILE_EXTRACTION_SYSTEM_PROMPT, /Reporting someone else's trade \(e\.g\. "X closed shorts"\) is not this account's position/);
   assert.match(PROFILE_EXTRACTION_SYSTEM_PROMPT, /Closing shorts is not a bearish call/);
   assert.match(PROFILE_EXTRACTION_SYSTEM_PROMPT, /not this account's words/);
+  assert.match(PROFILE_EXTRACTION_SYSTEM_PROMPT, /reuse an existing theme key exactly/);
+  assert.match(PROFILE_EXTRACTION_SYSTEM_PROMPT, /data centers/);
   assert.match(EXTRACTION_USER_INSTRUCTION, /own stance/);
   assert.match(EXTRACTION_USER_INSTRUCTION, /someone else's trade/);
   assert.match(EXTRACTION_USER_INSTRUCTION, /closing shorts as a bearish call/);

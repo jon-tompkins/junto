@@ -1,6 +1,7 @@
 import { getSupabase } from './client';
 import { activePositions, isPositionActive } from '@/lib/position-freshness';
 import { isAlwaysPrivateKey, isScoredInstrument, summarizeHitRate } from '@/lib/instruments';
+import { collapseThemePositions, collapseThemeRows } from '../positions/theme-keys';
 
 export interface PositionEntry {
   stance: 'bullish' | 'bearish' | 'neutral' | 'cautious';
@@ -356,7 +357,7 @@ export async function getTickerStances(ticker: string): Promise<TickerStance[]> 
   const supabase = getSupabase();
   const { data: rows, error } = await supabase
     .from('source_positions')
-    .select('source_id, stance, conviction, mentions, since, last_mentioned, mark_return_pct')
+    .select('source_id, ticker, stance, conviction, mentions, since, last_mentioned, mark_return_pct, asset_class')
     .ilike('ticker', ticker)
     .order('conviction', { ascending: false, nullsFirst: false });
   if (error || !rows?.length) {
@@ -368,7 +369,8 @@ export async function getTickerStances(ticker: string): Promise<TickerStance[]> 
     .select('id, handle_or_url, display_name, is_reporter')
     .in('id', rows.map((r) => r.source_id));
   const byId = new Map((sources ?? []).map((s) => [s.id, s]));
-  return rows.flatMap((r) => {
+  const live = collapseThemeRows(rows.filter((r) => isPositionActive(r)));
+  return live.flatMap((r) => {
     const src = byId.get(r.source_id);
     // Past the expiry window this is history, not a live stance — even if the
     // source has not been re-synthesized (quiet accounts never drop rows).
@@ -442,7 +444,7 @@ export async function getAllProfilesWithSources(): Promise<SourceProfileWithSour
   if (error) throw error;
   return ((data || []) as SourceProfileWithSource[]).map((row) => ({
     ...row,
-    positions: activePositions(row.positions),
+    positions: collapseThemePositions(activePositions(row.positions)),
   }));
 }
 
@@ -471,5 +473,5 @@ export async function getProfileByHandle(handle: string): Promise<SourceProfileW
   if (error?.code === 'PGRST116') return null;
   if (error) throw error;
   const row = data as SourceProfileWithSource;
-  return { ...row, positions: activePositions(row.positions) };
+  return { ...row, positions: collapseThemePositions(activePositions(row.positions)) };
 }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabase } from '@/lib/db/client';
 import { isPositionActive } from '@/lib/position-freshness';
+import { closedCountForSpellings, collapseThemePositions, comparisonKey, displayTicker } from '@/lib/positions/theme-keys';
 
 export type PositionCategory = 'crypto' | 'equity' | 'theme';
 
@@ -71,11 +72,11 @@ export async function GET(req: NextRequest) {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  const groups: Record<string, PositionGroup> = {};
+  const groups: Record<string, PositionGroup & { spellings: Map<string, { count: number; asset_class?: string | null; entry_price?: number | null }> }> = {};
 
   for (const profile of profiles || []) {
     if (allowedSourceIds && !allowedSourceIds.has(profile.source_id)) continue;
-    const positions = (profile.positions as Record<string, any>) || {};
+    const positions = collapseThemePositions((profile.positions as Record<string, any>) || {});
     const src = profile.source as any;
     const handle = src?.handle_or_url ?? '';
     const display_name = src?.display_name ?? null;
@@ -84,19 +85,36 @@ export async function GET(req: NextRequest) {
     for (const [ticker, pos] of Object.entries(positions)) {
       const stance = (pos as any).stance as string;
       if (!stance || !isPositionActive(pos as any)) continue;
-      const normalized = ticker.toUpperCase();
-      const key = `${normalized}::${stance}`;
+      const bucket = comparisonKey(ticker);
+      const key = `${bucket}::${stance}`;
       if (!groups[key]) {
         groups[key] = {
-          ticker: normalized,
+          ticker,
           stance,
           count: 0,
           fresh_count: 0,
-          category: classify(normalized),
+          category: classify(ticker),
           sources: [],
           closed_count: 0,
+          spellings: new Map(),
         };
       }
+      const prior = groups[key].spellings.get(ticker);
+      const nextClass = (pos as { asset_class?: string | null }).asset_class;
+      const priorClass = prior?.asset_class;
+      // An equity/crypto row makes the spelling an instrument even if another
+      // source filed the same spelling as a theme.
+      const asset_class =
+        nextClass === 'equity' || nextClass === 'crypto' ? nextClass
+        : priorClass === 'equity' || priorClass === 'crypto' ? priorClass
+        : nextClass ?? priorClass;
+      groups[key].spellings.set(ticker, {
+        count: (prior?.count ?? 0) + 1,
+        asset_class,
+        entry_price: typeof (pos as { entry_price?: number }).entry_price === 'number'
+          ? (pos as { entry_price: number }).entry_price
+          : prior?.entry_price,
+      });
       const stale = isStalePosition(pos);
       groups[key].count += 1;
       if (!stale) groups[key].fresh_count += 1;
@@ -114,18 +132,27 @@ export async function GET(req: NextRequest) {
     closedQuery = closedQuery.in('source_id', [...allowedSourceIds]);
   }
   const { data: closedRows } = await closedQuery;
-  const closedByTicker = new Map<string, number>();
+  const closedByRaw = new Map<string, number>();
   for (const row of closedRows || []) {
-    const t = (row.ticker as string).toUpperCase();
-    closedByTicker.set(t, (closedByTicker.get(t) ?? 0) + 1);
+    const raw = String(row.ticker ?? '');
+    const k = raw.toLocaleLowerCase('en');
+    closedByRaw.set(k, (closedByRaw.get(k) ?? 0) + 1);
   }
 
-  // Stamp each group with its ticker's closed count.
-  for (const g of Object.values(groups)) {
-    g.closed_count = closedByTicker.get(g.ticker) ?? 0;
-  }
-
-  const items = Object.values(groups).sort((a, b) => b.count - a.count);
+  // Label each group with a ticker-shaped uppercase spelling when the group
+  // has one, otherwise the most-used original. Closed calls are counted once
+  // per lowercased spelling, not once per raw spelling.
+  const items = Object.values(groups).map((g) => {
+    const ticker = displayTicker([...g.spellings].map(([spelling, meta]) => ({
+      spelling,
+      count: meta.count,
+      asset_class: meta.asset_class,
+      entry_price: meta.entry_price,
+    }))) || g.ticker;
+    const closed_count = closedCountForSpellings(g.spellings.keys(), closedByRaw);
+    const { spellings: _spellings, ...rest } = g;
+    return { ...rest, ticker, closed_count, category: classify(ticker) };
+  }).sort((a, b) => b.count - a.count);
 
   return NextResponse.json({ items });
 }

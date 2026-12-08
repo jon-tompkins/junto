@@ -15,6 +15,7 @@ import {
   PROFILE_EXTRACTION_SYSTEM_PROMPT,
   type StanceTweet,
 } from './tweet-stance';
+import { resolveEmittedPositions, themeKeysForPrompt } from '../positions/theme-keys';
 
 interface ProfileUpdateResult {
   summary: string | null;
@@ -112,6 +113,11 @@ export async function updateSourceProfile(
       }`
     : 'No existing profile.';
 
+  const themeKeys = themeKeysForPrompt(existing?.positions);
+  const themeKeyHint = themeKeys.length
+    ? `\nExisting theme keys — when the tweets discuss one of these, return that exact string (do not invent a new spelling, plural, or separator): ${themeKeys.join(', ')}`
+    : '';
+
   const client = getAnthropic();
   const response = await client.messages.create({
     model: HAIKU_MODEL,
@@ -123,7 +129,7 @@ export async function updateSourceProfile(
     messages: [
       {
         role: 'user',
-        content: `Handle: @${handle}\n\n${existingBlock}${cashtagHint}\n\nNew tweets:\n${tweetBlock}\n\n${EXTRACTION_USER_INSTRUCTION}`,
+        content: `Handle: @${handle}\n\n${existingBlock}${themeKeyHint}${cashtagHint}\n\nNew tweets:\n${tweetBlock}\n\n${EXTRACTION_USER_INSTRUCTION}`,
       },
     ],
   });
@@ -174,9 +180,15 @@ export async function updateSourceProfile(
   // stale ones persist until POSITION_EXPIRY_DAYS). Model positions override below.
   const enriched: Record<string, PositionEntry> = carryOverExistingPositions(existing?.positions, rawScanTweets);
 
+  // One storage key per theme. A new spelling updates an existing stored
+  // spelling (never a normalized comparison key). Two spellings in this
+  // response resolve the same way regardless of object order. Rows already
+  // duplicated in the blob stay until a separate cleanup.
+  const resolved = resolveEmittedPositions(parsed.positions || {}, existing?.positions);
+
   // Process Claude's returned positions — these override the carry-over
   await Promise.all(
-    Object.entries(parsed.positions).map(async ([ticker, pos]) => {
+    [...resolved.entries()].map(async ([ticker, pos]) => {
       const prev = existing?.positions?.[ticker];
       const stanceFlipped = prev && prev.stance !== pos.stance;
 

@@ -2,6 +2,7 @@ import { getSupabase } from '@/lib/db/client';
 import { isScoredInstrument } from '@/lib/instruments';
 import { AMBIGUOUS_TICKERS } from '@/lib/prices';
 import { isPositionActive } from '@/lib/position-freshness';
+import { collapseThemeRows, comparisonKey } from '@/lib/positions/theme-keys';
 
 /**
  * History-aware dispatches (Oct 2026). The dispatch writer used to see only the last
@@ -126,8 +127,18 @@ export async function buildSourceHistory(
   // Standing views and "current stance" are live calls only. Expired rows stay
   // in `positions` so today's tweets still match their aliases, but they are
   // not described as a view the account holds now. Closed outcomes are separate.
-  const livePositions = positions.filter((p) => isPositionActive(p));
-  const current = new Map(livePositions.map((p) => [`${p.source_id}|${p.ticker}`, p]));
+  const livePositions = collapseThemeRows(positions.filter((p) => isPositionActive(p)));
+  const current = new Map<string, Position>();
+  for (const p of livePositions) {
+    current.set(`${p.source_id}|${p.ticker}`, p);
+    current.set(`${p.source_id}|${comparisonKey(p.ticker)}`, p);
+  }
+  const hasWeight = (ticker: string) => {
+    if (tickerWeights.has(ticker)) return true;
+    const cmp = comparisonKey(ticker);
+    for (const key of tickerWeights.keys()) if (comparisonKey(key) === cmp) return true;
+    return false;
+  };
 
   const dates = new Set<string>();
   const returns = new Set<string>();
@@ -142,7 +153,7 @@ export async function buildSourceHistory(
   // ── standing views on today's names ──
   const standing: string[] = [];
   const relevant = livePositions
-    .filter((p) => tickerWeights.has(p.ticker) && (p.stance === 'bullish' || p.stance === 'bearish') && p.since && handleById[p.source_id])
+    .filter((p) => hasWeight(p.ticker) && (p.stance === 'bullish' || p.stance === 'bearish') && p.since && handleById[p.source_id])
     .sort((a, b) => (tickerWeights.get(b.ticker)! - tickerWeights.get(a.ticker)!) || a.ticker.localeCompare(b.ticker) || (a.since! < b.since! ? -1 : 1))
     .slice(0, MAX_STANDING_LINES);
   for (const p of relevant) {
@@ -181,8 +192,8 @@ export async function buildSourceHistory(
   for (const o of outcomes) {
     if (changes.length >= MAX_CHANGES) break;
     if (o.close_reason !== 'flip' || !o.exit_date || !o.entry_date) continue;
-    if (daysSince(o.exit_date) > FLIP_WINDOW_DAYS || !tickerWeights.has(o.ticker)) continue;
-    const now = current.get(`${o.source_id}|${o.ticker}`);
+    if (daysSince(o.exit_date) > FLIP_WINDOW_DAYS || !hasWeight(o.ticker)) continue;
+    const now = current.get(`${o.source_id}|${o.ticker}`) ?? current.get(`${o.source_id}|${comparisonKey(o.ticker)}`);
     const h = handleById[o.source_id];
     if (!h || !now || now.stance === o.stance) continue;
     if ((perAccount.get(h) ?? 0) >= MAX_CHANGES_PER_ACCOUNT) continue; // don't let one account fill the list
@@ -201,7 +212,7 @@ export async function buildSourceHistory(
   const holding: string[] = [];
   const holds: SourceHistory['holds'] = [];
   const held = livePositions
-    .filter((p) => isScoredInstrument(p.ticker, p.since) && tickerWeights.has(p.ticker) && (p.stance === 'bullish' || p.stance === 'bearish') && p.since && handleById[p.source_id])
+    .filter((p) => isScoredInstrument(p.ticker, p.since) && hasWeight(p.ticker) && (p.stance === 'bullish' || p.stance === 'bearish') && p.since && handleById[p.source_id])
     .filter((p) => p.mark_return_pct != null && Number(p.mark_return_pct) <= DRAWDOWN_PCT)
     .filter((p) => (p.conviction ?? 0) >= DRAWDOWN_MIN_CONVICTION)
     .filter((p) => p.last_mentioned && daysSince(p.last_mentioned) <= RESTATED_WITHIN_DAYS)

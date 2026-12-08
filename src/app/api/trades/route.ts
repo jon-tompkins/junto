@@ -3,6 +3,7 @@ import { getSupabase } from '@/lib/db/client';
 import { classifyTicker } from '@/lib/prices';
 import { isPositionActive } from '@/lib/position-freshness';
 import { isAlwaysPrivateKey, presentClosedCall, presentOpenPosition } from '@/lib/instruments';
+import { collapseThemePositions } from '@/lib/positions/theme-keys';
 
 export const revalidate = 0;
 
@@ -68,7 +69,7 @@ export async function GET() {
     for (const prof of profilesRes.data || []) {
       const src = sourceById.get(prof.source_id);
       if (!src) continue;
-      const positions = (prof.positions || {}) as Record<string, any>;
+      const positions = collapseThemePositions((prof.positions || {}) as Record<string, any>);
       for (const [ticker, raw] of Object.entries(positions)) {
         if (!isPositionActive(raw)) continue;
         const pos = presentOpenPosition(ticker, raw);

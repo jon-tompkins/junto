@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withApiKey } from '@/lib/api-auth';
 import { getSupabase } from '@/lib/db/client';
 import { isPositionActive } from '@/lib/position-freshness';
+import { outcomeQueryTicker, selectPosition } from '@/lib/positions/theme-keys';
 
 interface SourceStance {
   handle: string;
@@ -14,7 +15,8 @@ interface SourceStance {
 export const GET = (req: NextRequest, { params }: { params: Promise<{ ticker: string }> }) =>
   withApiKey('GET /positions/:ticker', 'position_consensus', async () => {
     const { ticker: rawTicker } = await params;
-    const ticker = rawTicker.toUpperCase();
+    const requested = decodeURIComponent(rawTicker).trim();
+    const ticker = outcomeQueryTicker(requested);
 
     // Pull every analyst profile and aggregate sources that have a position on
     // this ticker. positions is JSONB so we filter in JS (corpus is small).
@@ -25,11 +27,10 @@ export const GET = (req: NextRequest, { params }: { params: Promise<{ ticker: st
 
     const sources: SourceStance[] = [];
     for (const row of data || []) {
-      const positions = (row as any).positions || {};
-      const matchKey = Object.keys(positions).find((k) => k.toUpperCase() === ticker);
-      if (!matchKey) continue;
-      const p = positions[matchKey];
-      if (!isPositionActive(p)) continue;
+      const positions = ((row as any).positions || {}) as Record<string, any>;
+      const selected = selectPosition(positions, requested);
+      if (!selected || !isPositionActive(selected.position)) continue;
+      const p = selected.position;
       const source = (row as any).source;
       if (!source) continue;
       sources.push({

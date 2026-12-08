@@ -64,7 +64,9 @@ Normalization:
 - Use canonical ticker symbols: BTC not Bitcoin, ETH not Ethereum, SOL not Solana
 - Tickers with exchange suffixes are valid: DRO.AX, EOS.AX, VGO.WA
 - Never duplicate: if an existing key covers the same asset, update it
-- Max 1–3 words for sector/theme keys: "semiconductors" not "semiconductor supply chains"
+- Theme keys: reuse an existing theme key exactly when it is the same theme. Case, spaces, hyphens, underscores, and a simple plural are the same theme ("data centers", "data_centers", "Data Centers", and "data center" are one key — return the existing spelling).
+- A brand-new theme key is lowercase words separated by spaces, singular where natural: "semiconductor" not "Semiconductors" or "semi_conductors"
+- Max 1–3 words for sector/theme keys: "semiconductor" not "semiconductor supply chains"
 
 Output schema — include ONLY positions discussed in the new tweets. Do NOT include a "since" date, that is managed externally:
 {

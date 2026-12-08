@@ -4,6 +4,7 @@ import { classifyTicker } from '@/lib/prices';
 import { isAlwaysPrivateKey, presentClosedCall, presentOpenPosition } from '@/lib/instruments';
 import { getSourceHitRatesForTicker } from '@/lib/db/source-analyst-profiles';
 import { isPositionActive } from '@/lib/position-freshness';
+import { outcomeQueryTicker, selectPosition } from '@/lib/positions/theme-keys';
 
 export const revalidate = 0;
 
@@ -34,7 +35,8 @@ export async function GET(
 ) {
   try {
     const { sourceId, ticker: rawTicker } = await params;
-    const ticker = decodeURIComponent(rawTicker).toUpperCase();
+    const requested = decodeURIComponent(rawTicker).trim();
+    const ticker = outcomeQueryTicker(requested);
     const supabase = getSupabase();
 
     const [srcRes, profRes] = await Promise.all([
@@ -54,10 +56,10 @@ export async function GET(
     if (!src) return NextResponse.json({ error: 'Source not found' }, { status: 404 });
 
     const positions = (profRes.data?.positions || {}) as Record<string, any>;
-    const matchKey = Object.keys(positions).find((k) => k.toUpperCase() === ticker);
+    const selected = selectPosition(positions, requested);
+    const raw = selected?.position ?? null;
     // Expired opens are not a live trade. Closed outcomes below are unchanged.
-    const raw = matchKey ? positions[matchKey] : null;
-    const pos = matchKey && raw && isPositionActive(raw) ? presentOpenPosition(matchKey, raw) : null;
+    const pos = selected && raw && isPositionActive(raw) ? presentOpenPosition(selected.key, raw) : null;
 
     // Closed outcome for this exact source+ticker (realized receipt), if any.
     const { data: outcomes } = await supabase

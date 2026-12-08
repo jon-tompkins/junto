@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabase } from '@/lib/db/client';
 import { positionActiveSince } from '@/lib/position-freshness';
+import { comparisonKey, displayTicker } from '@/lib/positions/theme-keys';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +30,18 @@ export async function GET(req: NextRequest) {
       .limit(40),
   ]);
 
-  const tickers = [...new Set((posRes.data || []).map((r: any) => String(r.ticker).toUpperCase()))];
+  const spellingCounts = new Map<string, Map<string, number>>();
+  for (const r of posRes.data || []) {
+    const raw = String((r as { ticker: string }).ticker ?? '').trim();
+    if (!raw) continue;
+    const bucket = comparisonKey(raw);
+    const counts = spellingCounts.get(bucket) ?? new Map<string, number>();
+    counts.set(raw, (counts.get(raw) ?? 0) + 1);
+    spellingCounts.set(bucket, counts);
+  }
+  const tickers = [...spellingCounts.values()].map((counts) =>
+    displayTicker([...counts].map(([spelling, count]) => ({ spelling, count }))),
+  );
   // Always let the user jump to a ticker they typed, even if it's not tracked yet.
   const typed = q.toUpperCase();
   if (/^[A-Z]{1,6}$/.test(typed) && !tickers.includes(typed)) tickers.unshift(typed);

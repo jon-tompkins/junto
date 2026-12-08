@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabase } from '@/lib/db/client';
+import { dedupePulseSummary } from '@/lib/positions/theme-keys';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
     console.error('[public/pulse]', error.message);
     return NextResponse.json({ error: 'Query failed' }, { status: 500 });
   }
-  const clean = { ...data } as Record<string, unknown>;
+  const clean = dedupePulseSummary({ ...data } as Record<string, unknown>);
   for (const key of ['hot', 'consensus', 'new_calls', 'best_open', 'worst_open', 'recent_closed']) {
     if (Array.isArray(clean[key])) clean[key] = (clean[key] as { ticker?: string }[]).filter((r) => isRealTicker(r.ticker));
   }
