@@ -106,6 +106,11 @@ function ownTextMentions(content: string, patterns: ReturnType<typeof mentionPat
     || patterns.aliasRes.some((r) => r.test(content));
 }
 
+/** Cashtag, bare symbol, or alias. Same matcher as the raw mention scan. */
+export function textMentionsAsset(content: string, ticker: string, aliases?: string[]): boolean {
+  return ownTextMentions(content || '', mentionPatterns(ticker, aliases));
+}
+
 // Latest YYYY-MM-DD where this asset appears in the account's own text
 // (cashtag, bare symbol of length ≥ 4, or alias). Retweets are not mentions:
 // they must not refresh last_mentioned. Quoted text is not part of `content`.
