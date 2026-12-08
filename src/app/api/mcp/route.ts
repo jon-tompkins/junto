@@ -3,7 +3,8 @@ import { createHash } from 'crypto';
 import { getSupabase } from '@/lib/db/client';
 import { getSourceHitRates } from '@/lib/leaderboard';
 import { isScoredInstrument, presentOpenPosition } from '@/lib/instruments';
-import { getProfileByHandle } from '@/lib/db/source-analyst-profiles';
+import { getProfileByHandle, getTickerSupporters } from '@/lib/db/source-analyst-profiles';
+import type { SupportEntry } from '@/lib/synthesis/supports';
 import { PHASES, PHASE_BLURB } from '@/lib/technicals/phase';
 import { LIVE_DAYS, getTickerRows, type TickerRow } from '@/lib/public-feed/tickers';
 import { isPositionActive, positionActiveSince } from '@/lib/position-freshness';
@@ -36,15 +37,16 @@ export const maxDuration = 60;
 const PROTOCOL = '2025-06-18';
 const PHASE_DOC = PHASES.map((p) => `${p}: ${PHASE_BLURB[p]}`).join(' ');
 
-const INSTRUCTIONS = `myjunto tracks ~1,600 stocks, ETFs and crypto. For each it computes a daily, price-only trend phase (${PHASE_DOC}) and records what tracked X/Twitter analysts ("voices") are saying, with each voice's scored track record. "Smart money" voices pass a long-horizon, benchmark-beating track-record test. Wire/news reporter accounts are excluded from crowd counts. Crowd lean needs ≥3 voices: bullish/bearish when net lean ≥ 1/3 either way, else split; <3 = quiet. Stances are opinions, not advice.`;
+const INSTRUCTIONS = `myjunto tracks ~1,600 stocks, ETFs and crypto. For each it computes a daily, price-only trend phase (${PHASE_DOC}) and records what tracked X/Twitter analysts ("voices") are saying, with each voice's scored track record. "Smart money" voices pass a long-horizon, benchmark-beating track-record test. Wire/news reporter accounts are excluded from crowd counts. Crowd lean needs ≥3 voices: bullish/bearish when net lean ≥ 1/3 either way, else split; <3 = quiet. Stances are opinions, not advice. get_ticker.supporters and get_source.supports are retweets. They are unscored: not positions, and not counted in crowd lean, hit rate, or smart money.`;
 
 // Client-facing tool descriptions. tools/list serves these strings; input
 // schemas (additionalProperties: false) live in src/lib/mcp/guard.ts.
+// get_ticker and get_source take no arguments beyond ticker and handle.
 const TOOL_DESCRIPTIONS = {
   screen_tickers:
     'Screen every tracked name by its own trend phase, its sector ETF and industry ETF phase, crowd lean of tracked voices, sector, and smart-money interest. Returns a ranked list. Crypto names use BTC as their sector benchmark.',
   get_ticker:
-    'Full read on one ticker: trend phase and since when, price vs 50/200-day averages, sector and industry phase, crowd lean, and every tracked voice with a live stance (stance, note, conviction, last mentioned, track record, smart-money flag).',
+    'Full read on one ticker: trend phase and since when, price vs 50/200-day averages, sector and industry phase, crowd lean, and every tracked voice with a live stance (stance, note, conviction, last mentioned, track record, smart-money flag). Also returns supporters: accounts that retweeted a post about this name. supporters is unscored and is not part of the voice list or crowd lean. When the name has supporters and no tracked positions, found is true, positions is empty, and supporters_only is true.',
   get_market:
     'Market from 50,000 feet: trend phase of SPY/QQQ/IWM/BTC/gold/bonds/dollar/oil, the most important phase turns of the past week, and how tracked voices lean on each macro asset (with the top macro voices and their records).',
   list_lenses:
@@ -52,7 +54,7 @@ const TOOL_DESCRIPTIONS = {
   get_lens_signals:
     "Recent signals from one lens. Junto lenses: each voice's recent calls (ticker, stance, note, whether it's a new call, return since, the name's trend phase, the voice's record). Engine lens: HL top-trader signals with the engine's decision and forward returns. Screen lenses: the current matching names.",
   get_source:
-    'One tracked voice (X handle): profile summary, track record (hit rate, alpha vs SPY/BTC, smart-money status), and all live positions.',
+    'One tracked voice (X handle): profile summary, track record (hit rate, alpha vs SPY/BTC, smart-money status), and all live positions. Also returns supports: recent retweets with original_stance, labeled unscored, which are not positions and do not affect the track record.',
 } satisfies Record<McpToolName, string>;
 
 const TOOLS = MCP_TOOLS.map((tool) => ({
@@ -175,8 +177,19 @@ async function ticker(a: any) {
     });
   }
   voices.sort((x, y) => Number(y.smart_money) - Number(x.smart_money) || y.scored_calls - x.scored_calls);
-  if (!row && !voices.length) return { ticker: t, found: false, note: 'Not in the myjunto universe and no live voices.' };
-  return { ...(row ? compact(row) : { ticker: t, phase: null }), live_days: LIVE_DAYS, voice_list: voices.slice(0, 60), wire_mentions: wire.length, web: `https://www.myjunto.xyz/tickers/${encodeURIComponent(t)}` };
+  const supporterRows = await getTickerSupporters(t).catch(() => []);
+  const supporters = {
+    unscored: true as const,
+    note: 'Retweets of posts about this subject. Not positions, not scored, and excluded from crowd lean, hit rate, and smart money.',
+    accounts: supporterRows.map((s) => ({
+      handle: s.handle,
+      stance: s.stance,
+      original_author: s.original_author,
+      retweeted_at: s.retweeted_at,
+    })),
+  };
+  if (!row && !voices.length && !supporters.accounts.length) return { ticker: t, found: false, note: 'Not in the myjunto universe and no live voices.' };
+  return { ...(row ? compact(row) : { ticker: t, phase: null }), live_days: LIVE_DAYS, voice_list: voices.slice(0, 60), wire_mentions: wire.length, supporters, web: `https://www.myjunto.xyz/tickers/${encodeURIComponent(t)}` };
 }
 
 async function market() {
@@ -233,6 +246,17 @@ async function source(a: any) {
       const view = presentOpenPosition(p.ticker, p);
       return isScoredInstrument(p.ticker, p.since) ? p : { ...view, mark_return_pct: null };
     }),
+    supports: {
+      unscored: true as const,
+      note: 'Retweets this account boosted. Not positions and not scored.',
+      entries: ((profile?.supports ?? []) as SupportEntry[]).map((entry) => ({
+        subject: entry.subject,
+        ...(entry.stance ? { stance: entry.stance } : {}),
+        original_author: entry.original_author,
+        tweet_id: entry.tweet_id,
+        retweeted_at: entry.retweeted_at,
+      })),
+    },
     web: `https://www.myjunto.xyz/sources/${encodeURIComponent(handle)}`,
   };
 }

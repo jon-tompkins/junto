@@ -16,9 +16,9 @@ export const metadata: Metadata = {
 
 const TOOLS: { name: string; what: string }[] = [
   { name: 'get_market', what: 'SPY, QQQ, IWM, BTC, gold, bonds, dollar and oil: trend phase, the week’s biggest phase turns, and how tracked voices lean on each.' },
-  { name: 'get_ticker', what: 'One name in full: trend phase and since when, price vs 50/200-day averages, sector and industry phase, crowd lean, and every voice with a live stance plus their track record.' },
+  { name: 'get_ticker', what: 'One name in full: trend phase and since when, price vs 50/200-day averages, sector and industry phase, crowd lean, and every voice with a live stance plus their track record. Includes unscored retweet supporters, separate from the voice list.' },
   { name: 'screen_tickers', what: 'Filter everything by phase, sector/industry ETF phase, crowd lean, sector, smart-money interest or recent phase turns. Sorted, ranked list back.' },
-  { name: 'get_source', what: 'One tracked X account: summary, hit rate, alpha vs SPY/BTC, smart-money status and all live positions.' },
+  { name: 'get_source', what: 'One tracked X account: summary, hit rate, alpha vs SPY/BTC, smart-money status and all live positions, plus unscored retweet supports.' },
   { name: 'list_lenses', what: 'Curated and auto-ranked voice sets (e.g. sector Smart Money juntos), the Hyperliquid top-trader engine, and saved screens.' },
   { name: 'get_lens_signals', what: 'What a lens is saying right now: recent calls with return since, trend phase and the caller’s record.' },
 ];

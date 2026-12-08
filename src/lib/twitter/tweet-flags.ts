@@ -71,6 +71,41 @@ function nestedTweet(raw: Record<string, unknown>, keys: string[]): unknown {
 
 const EMPTY_QUOTE: QuoteContext = { isQuote: false, text: null, author: null };
 
+export interface RetweetContext {
+  text: string | null;
+  author: string | null;
+  /** Id of the original status, when the payload has one. */
+  id: string | null;
+  /** Quote nested inside the retweeted status, or on the outer payload. */
+  quote: QuoteContext;
+}
+
+function nestedId(record: Record<string, unknown>): string | null {
+  const id = record.id ?? record.id_str ?? record.tweetId ?? record.tweet_id;
+  if (typeof id === 'string' && id.trim()) return id.trim();
+  if (typeof id === 'number' && Number.isFinite(id)) return String(id);
+  return null;
+}
+
+/**
+ * The status that was retweeted. Quote text, when present, is the quoted
+ * tweet inside that status (a retweet of a quote). Null when the payload
+ * has no nested retweet and no quote.
+ */
+export function retweetFromRaw(raw: unknown): RetweetContext | null {
+  const record = asRecord(raw);
+  if (!record) return null;
+  const nested = asRecord(nestedTweet(record, ['retweeted_tweet', 'retweetedTweet', 'retweeted_status']));
+  const nestedQuote = nested ? quoteFromRaw(nested) : EMPTY_QUOTE;
+  const outerQuote = quoteFromRaw(record);
+  const quote = nestedQuote.text ? nestedQuote : outerQuote;
+  const text = nested ? nestedText(nested) : null;
+  const author = nested ? nestedAuthor(nested) : null;
+  const id = nested ? nestedId(nested) : null;
+  if (!text && !author && !quote.text && !id) return null;
+  return { text, author, id, quote };
+}
+
 /** Quote body + author from raw_data. No is_quote column exists; this is the read path. */
 export function quoteFromRaw(raw: unknown): QuoteContext {
   const record = asRecord(raw);

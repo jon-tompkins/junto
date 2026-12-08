@@ -3,13 +3,16 @@
 // Pure retweets are not this account's stance: they are dropped from the
 // extraction prompt and from the raw mention / staleness scans, so they cannot
 // create a position, refresh last_mentioned, inflate mentions, or anchor
-// entry_at / entry_price. Quote tweets count only via the account's added
+// entry_at / entry_price. A retweet is recorded separately as an unscored
+// support (see supports.ts). Quote tweets count only via the account's added
 // text; the quoted author's words are labelled and are not scanned.
 
 import { PRIVATE_COMPANY_EXTRACTION_RULE } from '../instruments';
 import { isPureRetweet, quoteFromRaw } from '../twitter/tweet-flags';
 
 export interface StanceTweet {
+  /** This account's status id, when the row has one. Retweet supports dedupe on it. */
+  twitter_id?: string;
   content: string;
   posted_at: string;
   likes?: number;

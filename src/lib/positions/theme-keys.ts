@@ -300,7 +300,7 @@ export function resolveThemeStorageKey(
   const cmp = comparisonKey(trimmed, _assetClass);
   let winner: string | null = null;
   for (const [key, pos] of Object.entries(existing || {})) {
-    if (!pos || comparisonKey(key, pos.asset_class) !== cmp) continue;
+    if (!pos || Array.isArray(pos) || comparisonKey(key, pos.asset_class) !== cmp) continue;
     if (winner == null || prefers(key, pos, winner, existing?.[winner] || {})) winner = key;
   }
   return winner ?? storedSpelling(trimmed);
@@ -318,7 +318,7 @@ export function resolveEmittedPositions<T extends ThemeFields>(
 ): Map<string, T> {
   const groups = new Map<string, { raw: string; pos: T }[]>();
   for (const [raw, pos] of Object.entries(emitted || {})) {
-    if (!pos || typeof raw !== 'string') continue;
+    if (!pos || Array.isArray(pos) || typeof raw !== 'string') continue;
     const cmp = comparisonKey(raw, pos.asset_class);
     const list = groups.get(cmp) ?? [];
     list.push({ raw, pos });
@@ -329,7 +329,7 @@ export function resolveEmittedPositions<T extends ThemeFields>(
   for (const [cmp, list] of groups) {
     const stored = Object.entries(existing || {}).filter((entry): entry is [string, ThemeFields] => {
       const [key, pos] = entry;
-      return !!pos && comparisonKey(key, pos.asset_class) === cmp;
+      return !!pos && !Array.isArray(pos) && comparisonKey(key, pos.asset_class) === cmp;
     });
     let storage: string;
     if (stored.length) {
@@ -358,7 +358,7 @@ export function themeKeysForPrompt(
   if (!positions) return [];
   const keys: string[] = [];
   for (const [key, pos] of Object.entries(positions)) {
-    if (pos && isThemeKey(key, pos.asset_class)) keys.push(key);
+    if (pos && !Array.isArray(pos) && isThemeKey(key, pos.asset_class)) keys.push(key);
   }
   keys.sort((a, b) => a.localeCompare(b));
   return keys;
@@ -376,7 +376,10 @@ export function collapseThemePositions<T extends ThemeFields>(
   if (!positions) return {};
   const groups = new Map<string, { key: string; pos: T }[]>();
   for (const [key, pos] of Object.entries(positions)) {
-    if (!pos || typeof pos !== 'object') continue;
+    // Arrays are the unscored supports bucket, not a theme row. "supports"
+    // and a theme named "support" share a comparison key, so the array must
+    // not enter the group or it can replace that theme.
+    if (!pos || typeof pos !== 'object' || Array.isArray(pos)) continue;
     const cmp = comparisonKey(key, pos.asset_class);
     const list = groups.get(cmp) ?? [];
     list.push({ key, pos });

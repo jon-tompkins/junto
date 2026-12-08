@@ -101,6 +101,13 @@ export function isAlwaysPrivateKey(ticker: string): boolean {
   return privateCompanyName(strippedKey(ticker)) != null;
 }
 
+/** Display name for a still-private company, including pseudo-tickers (`OAI` → OpenAI). */
+export function privateCompanySubject(ticker: string): string | null {
+  const t = canonicalTicker(ticker);
+  if (Object.prototype.hasOwnProperty.call(ALWAYS_PRIVATE_TICKERS, t)) return ALWAYS_PRIVATE_TICKERS[t];
+  return privateCompanyName(strippedKey(ticker));
+}
+
 /** @deprecated name kept for isPriceable: always-private keys are not instruments. Listed names are. */
 export function isNonInstrument(ticker: string): boolean {
   return isAlwaysPrivateKey(ticker);

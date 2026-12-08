@@ -5,7 +5,8 @@ import { notFound } from 'next/navigation';
 import { TopNav } from '@/components/top-nav';
 import { SignupCTA } from '@/components/signup-cta';
 import { getPublicRunsByTicker } from '@/lib/db/newsletter-runs';
-import { getTickerStances } from '@/lib/db/source-analyst-profiles';
+import { getTickerStances, getTickerSupporters } from '@/lib/db/source-analyst-profiles';
+import { formatBoostedBy } from '@/lib/synthesis/supports';
 import { HeadwindsCard } from '@/components/technicals/headwinds-card';
 import { getTechnicals } from '@/lib/technicals/read';
 import { TickerChat } from '@/components/ticker-chat';
@@ -68,7 +69,13 @@ export default async function TickerCoveragePage({
   const { ticker } = await params;
   const { page: pageParam } = await searchParams;
   const t = decodeURIComponent(ticker).toUpperCase();
-  const [runs, stances, tech] = await Promise.all([getPublicRunsByTicker(t, 60), loadStances(t), getTechnicals([t])]);
+  const [runs, stances, tech, supporters] = await Promise.all([
+    getPublicRunsByTicker(t, 60),
+    loadStances(t),
+    getTechnicals([t]),
+    getTickerSupporters(t),
+  ]);
+  const boostedBy = formatBoostedBy(supporters.map((s) => s.handle));
   // A ticker with tracked analyst positions (or a daily trend read) is worth a page even before any dispatch has covered it.
   if (runs.length === 0 && stances.length === 0 && !tech.has(t)) notFound();
 
@@ -173,7 +180,12 @@ export default async function TickerCoveragePage({
             <Link href={`/positions/${encodeURIComponent(t)}`} className="inline-block mt-3 text-xs text-brass hover:underline">
               {stances.length > MAX_ANALYSTS ? `All ${stances.length} analysts, entries and targets` : 'Entries, targets and closed calls'} →
             </Link>
+            {boostedBy && <p className="mt-3 text-xs text-parchment/50">{boostedBy}</p>}
           </section>
+        )}
+
+        {stances.length === 0 && boostedBy && (
+          <p className="text-xs text-parchment/50 mb-8">{boostedBy}</p>
         )}
 
         {classifyTicker(t) === 'equity' && <ResearchReports ticker={t} />}

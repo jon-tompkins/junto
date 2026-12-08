@@ -99,7 +99,10 @@ export function activePositions<T extends PositionTimestamps>(
   const out: Record<string, T> = {};
   if (!positions) return out;
   for (const [ticker, pos] of Object.entries(positions)) {
-    if (pos && isPositionActive(pos, now)) out[ticker] = pos;
+    // The profile JSON stores an unscored `supports` array under one key.
+    // It has no stance clock and must not be returned as a position.
+    if (!pos || typeof pos !== 'object' || Array.isArray(pos)) continue;
+    if (isPositionActive(pos, now)) out[ticker] = pos;
   }
   return out;
 }
