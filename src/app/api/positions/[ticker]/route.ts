@@ -3,13 +3,15 @@ import { getSupabase } from '@/lib/db/client';
 import { getSourceHitRatesForTicker } from '@/lib/db/source-analyst-profiles';
 import { isPositionActive } from '@/lib/position-freshness';
 import { presentClosedCall, presentOpenPosition } from '@/lib/instruments';
+import { outcomeQueryTicker, selectPosition } from '@/lib/positions/theme-keys';
 
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ ticker: string }> },
 ) {
   const { ticker: rawTicker } = await params;
-  const ticker = decodeURIComponent(rawTicker).toUpperCase();
+  const requested = decodeURIComponent(rawTicker).trim();
+  const ticker = outcomeQueryTicker(requested);
   const supabase = getSupabase();
 
   const { data: profiles, error } = await supabase
@@ -36,11 +38,11 @@ export async function GET(
 
   for (const profile of profiles || []) {
     const positions = profile.positions as Record<string, any> || {};
-    const matchKey = Object.keys(positions).find((k) => k.toUpperCase() === ticker);
-    if (!matchKey) continue;
+    const selected = selectPosition(positions, requested);
+    if (!selected) continue;
 
-    if (!isPositionActive(positions[matchKey])) continue;
-    const pos = presentOpenPosition(matchKey, positions[matchKey]);
+    if (!isPositionActive(selected.position)) continue;
+    const pos = presentOpenPosition(selected.key, selected.position);
     const stance = pos.stance as keyof typeof breakdown;
     if (stance in breakdown) breakdown[stance]++;
 

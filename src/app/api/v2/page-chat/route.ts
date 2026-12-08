@@ -6,6 +6,7 @@ import { deductCredits } from '@/lib/db/credits';
 import { getAnthropic, HAIKU_MODEL } from '@/lib/synthesis/client';
 import { authLimiter } from '@/lib/rate-limit';
 import { recordCost, anthropicHaikuCostCents } from '@/lib/costs';
+import { dedupePulseSummary } from '@/lib/positions/theme-keys';
 
 // Page-aware help widget backend. The client sends the question plus a small
 // context object describing what the user is looking at (page, window, asset
@@ -55,10 +56,11 @@ async function pulseData(days: number, asset: string | null, ticker: string | nu
   const exclude = (rep || []).map((r: any) => String(r.handle_or_url).replace(/^@/, '').toLowerCase());
   const { data, error } = await supabase.rpc('public_pulse_summary', { window_days: days, asset, exclude_handles: exclude });
   if (error || !data) return null;
+  const summary = dedupePulseSummary(data as Record<string, unknown>);
   const ok = (r: { ticker?: string }) => typeof r.ticker === 'string' && r.ticker === r.ticker.toUpperCase() && !NON_TICKERS.has(r.ticker);
   const slim = (m: Mix) => `${m.ticker}: ${m.bullish}↑ ${m.bearish}↓ ${m.neutral}• across ${m.sources} accts`;
-  const hot: Mix[] = (data.hot || []).filter(ok).slice(0, 20);
-  const consensus: Mix[] = (data.consensus || []).filter(ok);
+  const hot: Mix[] = ((summary.hot as Mix[]) || []).filter(ok).slice(0, 20);
+  const consensus: Mix[] = ((summary.consensus as Mix[]) || []).filter(ok);
   const lines: string[] = [];
   lines.push(`KPIs: ${JSON.stringify(data.kpis)}`);
   lines.push(`Hot (most covered): ${hot.map(slim).join(' | ')}`);
@@ -67,15 +69,15 @@ async function pulseData(days: number, asset: string | null, ticker: string | nu
   lines.push(`Most contested: ${decided.filter((m) => share(m) > 0.3 && share(m) < 0.7).slice(0, 8).map(slim).join(' | ')}`);
   lines.push(`Crowded long: ${[...decided].sort((a, b) => share(b) - share(a)).slice(0, 6).map(slim).join(' | ')}`);
   lines.push(`Crowded short: ${[...decided].sort((a, b) => share(a) - share(b)).slice(0, 6).map(slim).join(' | ')}`);
-  const calls = (data.new_calls || []).filter(ok).slice(0, 15).map((c: any) => `${c.stance} $${c.ticker} @${c.handle}${c.note ? ` — ${String(c.note).slice(0, 120)}` : ''}`);
+  const calls = ((summary.new_calls as any[]) || []).filter(ok).slice(0, 15).map((c: any) => `${c.stance} $${c.ticker} @${c.handle}${c.note ? ` — ${String(c.note).slice(0, 120)}` : ''}`);
   lines.push(`Fresh calls:\n  ${calls.join('\n  ')}`);
   const ret = (rows: any[]) => rows.filter(ok).slice(0, 8).map((c) => `$${c.ticker} ${c.stance === 'bullish' ? 'long' : 'short'} @${c.handle} ${Number(c.return_pct).toFixed(1)}%`).join(' | ');
-  lines.push(`Best open: ${ret(data.best_open || [])}`);
-  lines.push(`Worst open: ${ret(data.worst_open || [])}`);
-  lines.push(`Just closed: ${ret(data.recent_closed || [])}`);
+  lines.push(`Best open: ${ret((summary.best_open as any[]) || [])}`);
+  lines.push(`Worst open: ${ret((summary.worst_open as any[]) || [])}`);
+  lines.push(`Just closed: ${ret((summary.recent_closed as any[]) || [])}`);
   if (ticker) {
     const row = [...hot, ...consensus].find((m) => m.ticker === ticker);
-    const tc = (data.new_calls || []).filter((c: any) => c.ticker === ticker).slice(0, 10)
+    const tc = ((summary.new_calls as any[]) || []).filter((c: any) => c.ticker === ticker).slice(0, 10)
       .map((c: any) => `${c.stance} @${c.handle}${c.note ? ` — ${String(c.note).slice(0, 160)}` : ''}`);
     lines.push(`SELECTED $${ticker}: ${row ? slim(row) : 'not in the current top lists'}${tc.length ? `\n  Recent calls:\n  ${tc.join('\n  ')}` : ''}`);
   }

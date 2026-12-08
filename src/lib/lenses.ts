@@ -4,6 +4,7 @@ import { isScoredInstrument } from '@/lib/instruments';
 import { getTickerRows } from '@/lib/public-feed/tickers';
 import { isPositionActive } from '@/lib/position-freshness';
 import { SECTOR_JUNTO_OWNER } from '@/lib/sector-smart-money';
+import { collapseThemeRows } from '@/lib/positions/theme-keys';
 
 // A lens = anything that selects signal: a junto (set of voices), the HL Top Traders decision engine,
 // or a saved screen. Consumed via the MCP connector today; alerts / mandates / curator credit later.
@@ -90,7 +91,7 @@ export async function juntoSignals(juntoId: string, days: number, limit: number)
   if (!ids.length) return { lens: `junto:${juntoId}`, name: (j as any).name, signals: [] };
   const [posRes, srcRes, hits, rows] = await Promise.all([
     sb.from('source_positions')
-      .select('source_id, ticker, stance, since, last_mentioned, conviction, note, mark_return_pct')
+      .select('source_id, ticker, stance, since, last_mentioned, conviction, note, mark_return_pct, asset_class')
       .in('source_id', ids)
       .gte('last_mentioned', cutoff(days))
       .order('last_mentioned', { ascending: false })
@@ -108,7 +109,7 @@ export async function juntoSignals(juntoId: string, days: number, limit: number)
     lens: `junto:${juntoId}`,
     name: (j as any).name,
     window_days: days,
-    signals: ((posRes.data ?? []) as any[]).filter((p) => isPositionActive(p)).map((p) => {
+    signals: collapseThemeRows(((posRes.data ?? []) as any[]).filter((p) => isPositionActive(p))).map((p) => {
       const h = rec.get(p.source_id);
       const t = tick.get(p.ticker);
       return {

@@ -1,6 +1,7 @@
 import { getSupabase } from '@/lib/db/client';
 import { isOpenCallFresh, isPositionActive, SMART_MONEY_OPEN_FRESH_DAYS } from '@/lib/position-freshness';
 import { isScoredInstrument } from '@/lib/instruments';
+import { collapseThemeRows } from '@/lib/positions/theme-keys';
 
 /**
  * Leaderboard data layer, built on the normalized `source_positions` table
@@ -329,14 +330,15 @@ export async function getSourceHitRates(minPositions = 20): Promise<SourceHitRat
   }>(() =>
     supabase.from('source_positions').select('source_id, ticker, conviction, since, last_mentioned, is_reaction, mark_alpha_pct'),
   );
+  const collapsedPositions = collapseThemeRows(positions);
   const openSmart = new Map<string, SmartCall[]>();
-  for (const p of positions) {
+  for (const p of collapsedPositions) {
     const sc = toOpenSmartCall(p);
     if (sc) openSmart.set(p.source_id, [...(openSmart.get(p.source_id) ?? []), sc]);
   }
 
   const posAgg = new Map<string, PositionAgg>();
-  for (const p of positions) {
+  for (const p of collapsedPositions) {
     // Sample size and conviction describe the live book. Expired rows stay in
     // the table until the source is re-synthesized; they are not current positions.
     // `stored` still counts them so a lookup (minPositions <= 1) can return a

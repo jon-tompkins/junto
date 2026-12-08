@@ -1,6 +1,7 @@
 import { Metadata } from 'next';
 import { getSupabase } from '@/lib/db/client';
 import { isPositionActive } from '@/lib/position-freshness';
+import { selectPosition } from '@/lib/positions/theme-keys';
 
 async function getTickerStats(ticker: string) {
   const supabase = getSupabase();
@@ -9,11 +10,11 @@ async function getTickerStats(ticker: string) {
   const breakdown = { bullish: 0, bearish: 0, cautious: 0, neutral: 0 };
   let total = 0;
   for (const p of data || []) {
-    const positions = (p.positions as Record<string, { stance: string; last_mentioned?: string | null; since?: string | null }>) || {};
-    const key = Object.keys(positions).find((k) => k.toUpperCase() === ticker);
-    if (!key || !isPositionActive(positions[key])) continue;
+    const positions = (p.positions as Record<string, { stance: string; last_mentioned?: string | null; since?: string | null; asset_class?: string }>) || {};
+    const selected = selectPosition(positions, ticker);
+    if (!selected || !isPositionActive(selected.position)) continue;
     total += 1;
-    const s = positions[key].stance as keyof typeof breakdown;
+    const s = selected.position.stance as keyof typeof breakdown;
     if (s in breakdown) breakdown[s] += 1;
   }
   return { total, breakdown };
@@ -21,7 +22,7 @@ async function getTickerStats(ticker: string) {
 
 export async function generateMetadata({ params }: { params: Promise<{ ticker: string }> }): Promise<Metadata> {
   const { ticker: raw } = await params;
-  const ticker = decodeURIComponent(raw).toUpperCase();
+  const ticker = decodeURIComponent(raw).trim();
 
   let stats = { total: 0, breakdown: { bullish: 0, bearish: 0, cautious: 0, neutral: 0 } };
   let known = true;

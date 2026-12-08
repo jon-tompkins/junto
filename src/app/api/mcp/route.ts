@@ -9,6 +9,7 @@ import { LIVE_DAYS, getTickerRows, type TickerRow } from '@/lib/public-feed/tick
 import { isPositionActive, positionActiveSince } from '@/lib/position-freshness';
 import { SCREEN_LENSES, hlSignals, juntoSignals, listLenses } from '@/lib/lenses';
 import { GET as getMacroBundle } from '@/app/api/public/v1/macro/route';
+import { collapseThemeRows } from '@/lib/positions/theme-keys';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -230,7 +231,7 @@ async function source(a: any) {
   const [posRes, hits] = await Promise.all([
     id
       ? sb.from('source_positions')
-          .select('ticker, stance, since, last_mentioned, conviction, note, mark_return_pct')
+          .select('ticker, stance, since, last_mentioned, conviction, note, mark_return_pct, asset_class')
           .eq('source_id', id)
           // Date filter before the limit so expired rows (common on quiet accounts)
           // cannot crowd out live ones. Null last_mentioned falls back to since.
@@ -243,7 +244,9 @@ async function source(a: any) {
   const h: any = hits.find((x) => x.source_id === id);
   // Quiet accounts are never re-synthesized, so rows past the expiry window
   // still sit in the table. They are not live positions.
-  const positions = ((posRes.data ?? []) as Array<{ last_mentioned?: string | null; since?: string | null }>).filter((p) => isPositionActive(p));
+  const positions = collapseThemeRows(
+    ((posRes.data ?? []) as Array<{ ticker: string; last_mentioned?: string | null; since?: string | null; asset_class?: string | null }>).filter((p) => isPositionActive(p)),
+  );
   return {
     handle: (src as any)?.handle_or_url ?? handle,
     wire_account: !!(src as any)?.is_reporter,
@@ -251,7 +254,7 @@ async function source(a: any) {
     track_record: h
       ? { smart_money: h.is_smart_money, smart_summary: h.smart_summary, hit_rate: h.hit_rate, scored_calls: h.scored, avg_alpha_pct: h.avg_alpha_pct, reaction_rate: h.reaction_rate }
       : null,
-    positions: (positions as Array<{ ticker: string; since?: string | null; mark_return_pct?: number | null }>).map((p) => {
+    positions: positions.map((p) => {
       const view = presentOpenPosition(p.ticker, p);
       return isScoredInstrument(p.ticker, p.since) ? p : { ...view, mark_return_pct: null };
     }),
