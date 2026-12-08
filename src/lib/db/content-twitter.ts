@@ -1,5 +1,6 @@
 import { getSupabase } from './client';
 import type { ContentTwitter, GroupedTweets } from '@/types';
+import { isPureRetweet, quoteFromRaw, replyFlagFromRaw } from '../twitter/tweet-flags';
 
 const supabase = () => getSupabase();
 
@@ -79,6 +80,10 @@ export interface ProfileSynthesisTweet {
   replies: number;
   is_retweet: boolean;
   is_reply: boolean;
+  /** Derived from raw_data. content_twitter has no is_quote column. */
+  is_quote_tweet: boolean;
+  quoted_tweet_content: string | null;
+  quote_author: string | null;
   thread_id?: string;
   raw_data?: Record<string, unknown>;
 }
@@ -92,10 +97,12 @@ export interface ProfileSynthesisTweet {
  * old high-engagement tweets and positions read "stale" even right after a
  * re-synth. This is the fix for "actively tweeted about it but it shows stale".
  *
- * We guarantee the most recent `recent` tweets are always included, then top up
- * with the highest-engagement tweets from the remaining window for signal.
+ * We guarantee the most recent `recent` own posts are always included, then top up
+ * with the highest-engagement posts from the remaining window for signal.
+ * Pure retweets are removed first so they cannot take one of those slots.
  */
 function toProfileTweet(r: ContentTwitter): ProfileSynthesisTweet {
+  const quote = quoteFromRaw(r.raw_data);
   return {
     twitter_id: r.twitter_id,
     content: r.content,
@@ -103,8 +110,16 @@ function toProfileTweet(r: ContentTwitter): ProfileSynthesisTweet {
     likes: r.likes ?? 0,
     retweets: r.retweets ?? 0,
     replies: r.replies ?? 0,
-    is_retweet: r.is_retweet ?? false,
-    is_reply: r.is_reply ?? false,
+    // Column plus actor payload. A retweet whose text is "RT @" or whose
+    // raw_data.isRetweet is set is still a retweet when the column was missed.
+    is_retweet: isPureRetweet(r),
+    // Column was never written for historical rows (the actor's isReply was
+    // ignored). Derive it from raw_data so extraction sees the real flag
+    // without a backfill. New ingests persist is_reply directly.
+    is_reply: r.is_reply === true || replyFlagFromRaw(r.raw_data),
+    is_quote_tweet: quote.isQuote,
+    quoted_tweet_content: quote.text,
+    quote_author: quote.author,
     thread_id: r.thread_id ?? undefined,
     raw_data: r.raw_data,
   };
@@ -112,6 +127,8 @@ function toProfileTweet(r: ContentTwitter): ProfileSynthesisTweet {
 
 // Map the FULL set of rows (no sampling) — used for the raw-text last_mentioned
 // scan, which must see every tweet in the window, not just the LLM sample.
+// Retweets stay in this list; the scan skips them (is_retweet / RT @ / raw isRetweet).
+// Quote text is copied off raw_data (there is no quote column).
 export function mapProfileTweets(rows: ContentTwitter[]): ProfileSynthesisTweet[] {
   return rows.map(toProfileTweet);
 }
@@ -124,7 +141,11 @@ export function selectProfileSynthesisTweets(
   const topCount = opts.topEngagement ?? 15;
   const eng = (r: ContentTwitter) => (r.likes ?? 0) + (r.retweets ?? 0) * 2;
 
-  const byRecency = [...rows].sort(
+  // Drop pure retweets before sampling. They are not this account's words, and
+  // a viral retweet must not take a recency or engagement slot from an original post.
+  const ownPosts = rows.filter((r) => !isPureRetweet(r));
+
+  const byRecency = [...ownPosts].sort(
     (a, b) => new Date(b.posted_at).getTime() - new Date(a.posted_at).getTime()
   );
   const mostRecent = byRecency.slice(0, recentCount);
