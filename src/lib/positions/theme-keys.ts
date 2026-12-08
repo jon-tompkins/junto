@@ -1,4 +1,5 @@
 import { canonicalTicker, isTickerShaped } from '../instruments';
+import { classifyTicker } from '../prices';
 
 // Theme position keys are free text ("data centers", "data_centers", "Samsung").
 // The same source can end up with several rows for one theme. These helpers
@@ -120,12 +121,19 @@ export function normalizeThemeKey(raw: string): string {
   s = s.replace(/-/g, ' ');
   s = s.replace(/[^a-z0-9\s]/g, '');
   s = s.replace(/\s+/g, ' ').trim();
-  if (!s) return '';
-  s = s
-    .split(' ')
-    .map((word) => WORD_SYNONYMS[stemWord(word)] ?? stemWord(word))
-    .join(' ');
-  return PHRASE_SYNONYMS[s] ?? s;
+  // Ticker-shaped symbols are not plural-stemmed. PANWS, GRABS, and LONGS
+  // are different symbols from PANW, GRAB, and LONG.
+  if (!isTickerShaped(body) && !isTickerShaped(canonicalTicker(body))) {
+    s = s
+      .split(' ')
+      .map((word) => WORD_SYNONYMS[stemWord(word)] ?? stemWord(word))
+      .join(' ');
+    s = PHRASE_SYNONYMS[s] ?? s;
+  }
+  // CJK and other letters outside [a-z0-9] strip to empty. Keep each of those
+  // keys distinct by falling back to the trimmed, Unicode-lowercased original.
+  if (!s) return body.toLocaleLowerCase('en');
+  return s;
 }
 
 function mentionTime(pos: ThemeFields | null | undefined): number {
@@ -134,12 +142,35 @@ function mentionTime(pos: ThemeFields | null | undefined): number {
   return Number.isNaN(t) ? 0 : t;
 }
 
-/** True when row A should win over row B (later mention, then stable original key). */
+function instant(value?: string | null): number {
+  if (!value) return Number.NEGATIVE_INFINITY;
+  const t = Date.parse(value);
+  return Number.isNaN(t) ? Number.NEGATIVE_INFINITY : t;
+}
+
+// Same-instant opposite stances do not depend on key spelling.
+// bullish, then bearish, then cautious, then neutral.
+const STANCE_RANK: Record<string, number> = { bullish: 0, bearish: 1, cautious: 2, neutral: 3 };
+
+/**
+ * Which duplicate row wins.
+ * 1. Later last_mentioned (full timestamp, not the calendar day alone).
+ * 2. Later since, when last_mentioned ties or both are missing.
+ * 3. Fixed stance order above, so two same-day opposite rows always pick
+ *    the same side. Key spelling is not a tie-break.
+ */
 function prefers(aKey: string, a: ThemeFields, bKey: string, b: ThemeFields): boolean {
-  const ta = mentionTime(a);
-  const tb = mentionTime(b);
-  if (ta !== tb) return ta > tb;
-  return aKey.localeCompare(bKey) < 0;
+  void aKey;
+  void bKey;
+  const la = instant(a.last_mentioned);
+  const lb = instant(b.last_mentioned);
+  if (la !== lb) return la > lb;
+  const sa = instant(a.since);
+  const sb = instant(b.since);
+  if (sa !== sb) return sa > sb;
+  const ra = STANCE_RANK[a.stance ?? ''] ?? 4;
+  const rb = STANCE_RANK[b.stance ?? ''] ?? 4;
+  return ra < rb;
 }
 
 /**
@@ -163,6 +194,57 @@ export function chooseCanonicalSpelling(items: { spelling: string; count: number
     return a.spelling.localeCompare(b.spelling);
   });
   return sorted[0]?.spelling ?? '';
+}
+
+function listedSymbol(spelling: string): string | null {
+  const canon = canonicalTicker(spelling);
+  if (!canon || !isTickerShaped(canon) || isPreservedKey(canon)) return null;
+  const kind = classifyTicker(canon);
+  return kind === 'crypto' || kind === 'equity' ? canon : null;
+}
+
+/**
+ * Label for a folded group. An all-caps ticker-shaped spelling wins, and so
+ * does a known crypto/equity symbol stored in any case (Near → NEAR). Other
+ * themes keep the most-used original spelling.
+ */
+function symbolLabel(items: { spelling: string; count: number }[]): string | null {
+  const caps = items.filter((item) => {
+    const spelling = item.spelling.trim();
+    return spelling === canonicalTicker(spelling) && isTickerShaped(spelling);
+  });
+  if (caps.length) return chooseCanonicalSpelling(caps);
+  const listed = [...items].sort((a, b) => b.count - a.count || a.spelling.localeCompare(b.spelling));
+  for (const item of listed) {
+    const symbol = listedSymbol(item.spelling);
+    if (symbol) return symbol;
+  }
+  return null;
+}
+
+/** Uppercase a known symbol in the group; otherwise `fallback` or the most-used spelling. */
+export function displayTicker(items: { spelling: string; count: number }[], fallback?: string): string {
+  return symbolLabel(items) || fallback || chooseCanonicalSpelling(items);
+}
+
+/**
+ * Closed-call total for one heatmap group. Counts are already folded by
+ * lowercased outcome ticker, so each lowercased spelling is added once.
+ * META and meta must not both add the META total.
+ */
+export function closedCountForSpellings(
+  spellings: Iterable<string>,
+  closedByLower: ReadonlyMap<string, number>,
+): number {
+  const seen = new Set<string>();
+  let total = 0;
+  for (const spelling of spellings) {
+    const key = spelling.toLocaleLowerCase('en');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    total += closedByLower.get(key) ?? 0;
+  }
+  return total;
 }
 
 /**
@@ -281,7 +363,10 @@ export function collapseThemePositions<T extends ThemeFields>(
   const out: Record<string, T> = {};
   for (const list of groups.values()) {
     const winner = list.reduce((best, cur) => (prefers(cur.key, cur.pos, best.key, best.pos) ? cur : best));
-    out[winner.key] = winner.pos;
+    const counts = new Map<string, number>();
+    for (const item of list) counts.set(item.key, (counts.get(item.key) ?? 0) + 1);
+    const label = displayTicker([...counts].map(([spelling, count]) => ({ spelling, count })), winner.key);
+    out[label] = winner.pos;
   }
   return out;
 }
@@ -294,7 +379,7 @@ export type ThemePositionRow = ThemeFields & {
 /** Same collapse for per-row reads (one source, or many). Latest mention wins. */
 export function collapseThemeRows<T extends ThemePositionRow>(rows: readonly T[] | null | undefined): T[] {
   if (!rows?.length) return [];
-  const kept = new Map<string, T>();
+  const kept = new Map<string, { row: T; spellings: Map<string, number> }>();
   const order: string[] = [];
 
   for (const row of rows) {
@@ -302,15 +387,21 @@ export function collapseThemeRows<T extends ThemePositionRow>(rows: readonly T[]
     const bucket = `${row.source_id ?? ''}\0${comparisonKey(row.ticker)}`;
     const prev = kept.get(bucket);
     if (!prev) {
-      kept.set(bucket, row);
+      kept.set(bucket, { row, spellings: new Map([[row.ticker, 1]]) });
       order.push(bucket);
       continue;
     }
-    if (prefers(row.ticker, row, prev.ticker, prev)) kept.set(bucket, row);
+    prev.spellings.set(row.ticker, (prev.spellings.get(row.ticker) ?? 0) + 1);
+    if (prefers(row.ticker, row, prev.row.ticker, prev.row)) prev.row = row;
   }
 
   return order
-    .map((key) => kept.get(key)!)
+    .map((key) => {
+      const entry = kept.get(key)!;
+      const label = displayTicker([...entry.spellings].map(([spelling, count]) => ({ spelling, count })), entry.row.ticker);
+      const row = label && label !== entry.row.ticker ? { ...entry.row, ticker: label } : entry.row;
+      return row;
+    })
     .sort((a, b) => mentionTime(b) - mentionTime(a) || a.ticker.localeCompare(b.ticker));
 }
 
@@ -364,7 +455,7 @@ function mergePulseAggregates<T extends PulseTickerRow>(rows: T[]): T[] {
   }
   const merged: T[] = [];
   for (const list of groups.values()) {
-    const spelling = chooseCanonicalSpelling(list.map((row) => ({
+    const spelling = displayTicker(list.map((row) => ({
       spelling: String(row.ticker ?? ''),
       count: Number(row.sources) || 1,
     })));
@@ -393,7 +484,7 @@ function dedupePulsePerSource<T extends PulseTickerRow>(rows: T[]): T[] {
   }
   const out: T[] = [];
   for (const list of groups.values()) {
-    const spelling = chooseCanonicalSpelling(list.map((row) => ({ spelling: String(row.ticker ?? ''), count: 1 })));
+    const spelling = displayTicker(list.map((row) => ({ spelling: String(row.ticker ?? ''), count: 1 })));
     out.push(list.find((row) => row.ticker === spelling) ?? list[0]);
   }
   return out;

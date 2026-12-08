@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabase } from '@/lib/db/client';
 import { isPositionActive } from '@/lib/position-freshness';
-import { chooseCanonicalSpelling, collapseThemePositions, comparisonKey } from '@/lib/positions/theme-keys';
+import { closedCountForSpellings, collapseThemePositions, comparisonKey, displayTicker } from '@/lib/positions/theme-keys';
 
 export type PositionCategory = 'crypto' | 'equity' | 'theme';
 
@@ -120,16 +120,16 @@ export async function GET(req: NextRequest) {
   const closedByRaw = new Map<string, number>();
   for (const row of closedRows || []) {
     const raw = String(row.ticker ?? '');
-    const k = raw.toLowerCase();
+    const k = raw.toLocaleLowerCase('en');
     closedByRaw.set(k, (closedByRaw.get(k) ?? 0) + 1);
   }
 
-  // Label each group with the most-used original spelling, and count closed
-  // calls stored under those raw spellings (not the comparison key).
+  // Label each group with a ticker-shaped uppercase spelling when the group
+  // has one, otherwise the most-used original. Closed calls are counted once
+  // per lowercased spelling, not once per raw spelling.
   const items = Object.values(groups).map((g) => {
-    const ticker = chooseCanonicalSpelling([...g.spellings].map(([spelling, count]) => ({ spelling, count }))) || g.ticker;
-    let closed_count = 0;
-    for (const spelling of g.spellings.keys()) closed_count += closedByRaw.get(spelling.toLowerCase()) ?? 0;
+    const ticker = displayTicker([...g.spellings].map(([spelling, count]) => ({ spelling, count }))) || g.ticker;
+    const closed_count = closedCountForSpellings(g.spellings.keys(), closedByRaw);
     const { spellings: _spellings, ...rest } = g;
     return { ...rest, ticker, closed_count, category: classify(ticker) };
   }).sort((a, b) => b.count - a.count);

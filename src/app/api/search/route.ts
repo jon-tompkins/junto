@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabase } from '@/lib/db/client';
 import { positionActiveSince } from '@/lib/position-freshness';
-import { chooseCanonicalSpelling, comparisonKey } from '@/lib/positions/theme-keys';
+import { comparisonKey, displayTicker } from '@/lib/positions/theme-keys';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
     spellingCounts.set(bucket, counts);
   }
   const tickers = [...spellingCounts.values()].map((counts) =>
-    chooseCanonicalSpelling([...counts].map(([spelling, count]) => ({ spelling, count }))),
+    displayTicker([...counts].map(([spelling, count]) => ({ spelling, count }))),
   );
   // Always let the user jump to a ticker they typed, even if it's not tracked yet.
   const typed = q.toUpperCase();
