@@ -2,6 +2,13 @@ import { getSupabase } from './client';
 import { activePositions, isPositionActive } from '@/lib/position-freshness';
 import { isAlwaysPrivateKey, isScoredInstrument, summarizeHitRate } from '@/lib/instruments';
 import { collapseThemePositions, collapseThemeRows } from '../positions/theme-keys';
+import {
+  attachSupports,
+  positionRecords,
+  splitProfileBlob,
+  supportsForSubject,
+  type SupportEntry,
+} from '../synthesis/supports';
 
 export interface PositionEntry {
   stance: 'bullish' | 'bearish' | 'neutral' | 'cautious';
@@ -196,6 +203,11 @@ export interface SourceAnalystProfile {
   source_id: string;
   summary: string | null;
   positions: Record<string, PositionEntry>;
+  /**
+   * Retweets this account boosted. Present on single-profile reads.
+   * Not a position and not synced to source_positions.
+   */
+  supports?: SupportEntry[];
   last_updated: string;
   created_at: string;
 }
@@ -219,22 +231,52 @@ export async function getSourceProfile(sourceId: string): Promise<SourceAnalystP
 
   if (error?.code === 'PGRST116') return null; // not found
   if (error) throw error;
-  return data as SourceAnalystProfile;
+  return withSupports(data as SourceAnalystProfile);
+}
+
+function withSupports<T extends SourceAnalystProfile>(row: T): T {
+  const split = splitProfileBlob(row.positions);
+  return {
+    ...row,
+    positions: split.positions as Record<string, PositionEntry>,
+    supports: split.supports,
+  };
+}
+
+async function readStoredSupports(sourceId: string): Promise<SupportEntry[]> {
+  const supabase = getSupabase();
+  const { data } = await supabase
+    .from('source_analyst_profiles')
+    .select('positions')
+    .eq('source_id', sourceId)
+    .maybeSingle();
+  return splitProfileBlob(data?.positions).supports;
 }
 
 export async function upsertSourceProfile(
   sourceId: string,
   summary: string | null,
   positions: Record<string, PositionEntry>,
+  supports?: SupportEntry[],
+  opts?: { syncPositions?: boolean },
 ): Promise<void> {
   const supabase = getSupabase();
+  const split = splitProfileBlob(positions);
+  // Undefined keeps whatever is already stored, so a position-only writer
+  // (trade echo) cannot wipe retweet supports. An explicit array replaces them.
+  const finalSupports = supports !== undefined
+    ? supports
+    : split.supports.length
+      ? split.supports
+      : await readStoredSupports(sourceId);
+  const clean = split.positions as Record<string, PositionEntry>;
   const { error } = await supabase
     .from('source_analyst_profiles')
     .upsert(
       {
         source_id: sourceId,
         summary,
-        positions,
+        positions: attachSupports(clean, finalSupports),
         last_updated: new Date().toISOString(),
       },
       { onConflict: 'source_id' },
@@ -242,18 +284,35 @@ export async function upsertSourceProfile(
 
   if (error) throw error;
 
+  if (opts?.syncPositions === false) return;
+
   // Dual-write the normalized per-row table (source_positions). The blob above is
   // still the compatibility cache every existing reader uses; this table is the
-  // queryable per-row store. Best-effort — a sync failure must never break the
-  // primary profile write or synthesis.
+  // queryable per-row store. Supports stay in the blob and are not rows.
+  // Best-effort — a sync failure must never break the primary profile write or synthesis.
   try {
-    await syncSourcePositions(sourceId, positions);
+    await syncSourcePositions(sourceId, clean);
   } catch (err) {
     console.warn(
       `[source-positions] sync failed for ${sourceId}:`,
       err instanceof Error ? err.message : err,
     );
   }
+}
+
+/**
+ * Write the positions JSON only. Does not set last_updated and does not insert
+ * a row. Used for retweet supports so the 24h re-synth clock stays put.
+ */
+export async function updateProfileSupports(
+  sourceId: string,
+  positions: Record<string, unknown>,
+): Promise<void> {
+  const { error } = await getSupabase()
+    .from('source_analyst_profiles')
+    .update({ positions })
+    .eq('source_id', sourceId);
+  if (error) throw error;
 }
 
 // Mirror a source's positions map into the normalized source_positions table:
@@ -264,11 +323,12 @@ async function syncSourcePositions(
 ): Promise<void> {
   const supabase = getSupabase();
   const now = new Date().toISOString();
-  const tickers = Object.keys(positions);
+  const clean = positionRecords(positions);
+  const tickers = Object.keys(clean);
 
   if (tickers.length > 0) {
     const rows = tickers.map((ticker) => {
-      const p = positions[ticker];
+      const p = clean[ticker];
       return {
         source_id: sourceId,
         ticker,
@@ -393,6 +453,51 @@ export async function getTickerStances(ticker: string): Promise<TickerStance[]> 
   });
 }
 
+export interface TickerSupporter {
+  handle: string;
+  display_name: string | null;
+  /** Original tweet's direction, when it was unambiguous. Not this account's position. */
+  original_stance: 'bullish' | 'bearish' | null;
+  original_author: string;
+  retweeted_at: string;
+}
+
+/**
+ * Accounts that recently retweeted a post about this subject.
+ * Unscored: not a stance count, not a hit-rate input.
+ *
+ * TODO: this scans every profile JSON. Fine at the current corpus; replace
+ * with a targeted lookup if supports are queried often.
+ */
+export async function getTickerSupporters(subject: string): Promise<TickerSupporter[]> {
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from('source_analyst_profiles')
+    .select('positions, source:sources(handle_or_url, display_name)');
+  if (error || !data?.length) {
+    if (error) console.error('[source-analyst-profiles] getTickerSupporters failed:', error);
+    return [];
+  }
+  const out: TickerSupporter[] = [];
+  for (const row of data) {
+    const matched = supportsForSubject(splitProfileBlob(row.positions).supports, subject);
+    if (!matched.length) continue;
+    const latest = matched[0];
+    const src = row.source as { handle_or_url?: string | null; display_name?: string | null } | null;
+    const handle = src?.handle_or_url?.replace(/^@/, '');
+    if (!handle || handle.includes('/')) continue;
+    out.push({
+      handle,
+      display_name: src?.display_name ?? null,
+      original_stance: latest.original_stance ?? null,
+      original_author: latest.original_author,
+      retweeted_at: latest.retweeted_at,
+    });
+  }
+  out.sort((a, b) => b.retweeted_at.localeCompare(a.retweeted_at) || a.handle.localeCompare(b.handle));
+  return out.slice(0, 40);
+}
+
 // Returns Twitter sources that have stored tweets but no analyst profile yet,
 // plus sources whose profile hasn't been re-analyzed in >48h.
 // Used by collect-twitter to seed/refresh profiles in background after each poll cycle.
@@ -472,6 +577,6 @@ export async function getProfileByHandle(handle: string): Promise<SourceProfileW
 
   if (error?.code === 'PGRST116') return null;
   if (error) throw error;
-  const row = data as SourceProfileWithSource;
+  const row = withSupports(data as SourceProfileWithSource);
   return { ...row, positions: collapseThemePositions(activePositions(row.positions)) };
 }

@@ -151,9 +151,13 @@ test('tools/list serves descriptions from the route', async () => {
   const res = await POST(request({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, '203.0.113.51'));
   assert.equal(res.status, 200);
   const body = await res.json();
-  const ticker = (body.result.tools as Array<{ name: string; description: string; inputSchema: { additionalProperties: boolean } }>).find(
-    (tool) => tool.name === 'get_ticker',
-  );
+  const ticker = (body.result.tools as Array<{
+    name: string;
+    description: string;
+    inputSchema: { additionalProperties: boolean; properties?: Record<string, unknown> };
+  }>).find((tool) => tool.name === 'get_ticker');
   assert.match(ticker?.description ?? '', /Full read on one ticker/);
+  assert.match(ticker?.description ?? '', /supporters_only is true/);
   assert.equal(ticker?.inputSchema.additionalProperties, false);
+  assert.deepEqual(Object.keys(ticker?.inputSchema.properties ?? {}), ['ticker']);
 });

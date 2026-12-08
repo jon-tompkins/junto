@@ -8,7 +8,7 @@ import {
   markRunFailed,
 } from '@/lib/db/apify-runs';
 import { storeTwitterContent, getRecentContentForSources, selectProfileSynthesisTweets, mapProfileTweets } from '@/lib/db/content-twitter';
-import { updateSourceProfile } from '@/lib/synthesis/profile-updater';
+import { recordRetweetSupports, updateSourceProfile } from '@/lib/synthesis/profile-updater';
 import { getSourcesMissingOrStaleProfiles, getSourceProfile } from '@/lib/db/source-analyst-profiles';
 import { getSupabase } from '@/lib/db/client';
 import { countRecentTwitterIngests, twitterIngestStaleHours } from '@/lib/twitter/ingest-freshness';
@@ -190,8 +190,15 @@ async function cronGet(req: NextRequest) {
           : 336;
         const windowRows = await getRecentContentForSources([sourceId], windowHours);
         const tweets = selectProfileSynthesisTweets(windowRows);
-        if (tweets.length === 0) continue;
-        await updateSourceProfile(sourceId, handle, tweets, mapProfileTweets(windowRows));
+        const mapped = mapProfileTweets(windowRows);
+        // Position sampling drops pure retweets. A window of only retweets
+        // still records unscored supports, and does not call the model or
+        // move last_updated. A source with no profile is not given one here.
+        if (tweets.length === 0) {
+          await recordRetweetSupports(sourceId, handle, mapped);
+          continue;
+        }
+        await updateSourceProfile(sourceId, handle, tweets, mapped);
       } catch (err) {
         console.warn(
           `[collect-twitter] Profile update failed for @${handle}:`,
@@ -207,9 +214,12 @@ async function cronGet(req: NextRequest) {
       for (const src of toSeed) {
         const recent = await getRecentContentForSources([src.id], 336);
         const tweets = selectProfileSynthesisTweets(recent);
+        const mapped = mapProfileTweets(recent);
         if (tweets.length > 0) {
           console.log(`[collect-twitter] Seeding missing profile for @${src.handle_or_url} from ${tweets.length} stored tweets`);
-          await updateSourceProfile(src.id, src.handle_or_url, tweets, mapProfileTweets(recent));
+          await updateSourceProfile(src.id, src.handle_or_url, tweets, mapped);
+        } else {
+          await recordRetweetSupports(src.id, src.handle_or_url, mapped);
         }
       }
     } catch (err) {

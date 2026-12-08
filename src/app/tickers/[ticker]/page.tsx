@@ -5,7 +5,8 @@ import { notFound } from 'next/navigation';
 import { TopNav } from '@/components/top-nav';
 import { SignupCTA } from '@/components/signup-cta';
 import { getPublicRunsByTicker } from '@/lib/db/newsletter-runs';
-import { getTickerStances } from '@/lib/db/source-analyst-profiles';
+import { getTickerStances, getTickerSupporters } from '@/lib/db/source-analyst-profiles';
+import { formatBoostedBy } from '@/lib/synthesis/supports';
 import { HeadwindsCard } from '@/components/technicals/headwinds-card';
 import { getTechnicals } from '@/lib/technicals/read';
 import { TickerChat } from '@/components/ticker-chat';
@@ -68,9 +69,16 @@ export default async function TickerCoveragePage({
   const { ticker } = await params;
   const { page: pageParam } = await searchParams;
   const t = decodeURIComponent(ticker).toUpperCase();
-  const [runs, stances, tech] = await Promise.all([getPublicRunsByTicker(t, 60), loadStances(t), getTechnicals([t])]);
-  // A ticker with tracked analyst positions (or a daily trend read) is worth a page even before any dispatch has covered it.
-  if (runs.length === 0 && stances.length === 0 && !tech.has(t)) notFound();
+  const [runs, stances, tech, supporters] = await Promise.all([
+    getPublicRunsByTicker(t, 60),
+    loadStances(t),
+    getTechnicals([t]),
+    getTickerSupporters(t),
+  ]);
+  const boostedBy = formatBoostedBy(supporters.map((s) => s.handle));
+  // Supporters alone are enough to render. A ticker with no dispatches, no
+  // positions, no trend read, and no retweets is not.
+  if (runs.length === 0 && stances.length === 0 && !tech.has(t) && supporters.length === 0) notFound();
 
   const pages = Math.max(1, Math.ceil(runs.length / PER_PAGE));
   const page = Math.min(pages, Math.max(1, parseInt(pageParam || '1', 10) || 1));
@@ -173,6 +181,17 @@ export default async function TickerCoveragePage({
             <Link href={`/positions/${encodeURIComponent(t)}`} className="inline-block mt-3 text-xs text-brass hover:underline">
               {stances.length > MAX_ANALYSTS ? `All ${stances.length} analysts, entries and targets` : 'Entries, targets and closed calls'} →
             </Link>
+            {boostedBy && <p className="mt-3 text-xs text-parchment/50">{boostedBy}</p>}
+          </section>
+        )}
+
+        {stances.length === 0 && supporters.length > 0 && (
+          <section className="mb-8 rounded-lg border border-[rgb(var(--t-brass)/0.18)] bg-surface p-4">
+            <h2 className="text-[11px] uppercase tracking-wide text-brass/70 font-[var(--font-oswald)] mb-2">
+              Analyst stance
+            </h2>
+            <p className="text-sm text-parchment/70">No tracked positions.</p>
+            {boostedBy && <p className="mt-3 text-xs text-parchment/50">{boostedBy}</p>}
           </section>
         )}
 

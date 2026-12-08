@@ -32,8 +32,15 @@ const BOB_RT_RAW = {
   isReply: false,
   isQuote: false,
   retweeted_tweet: {
+    id: '2123762527037247851',
     text: 'Just closed all my gold shorts. Likely has more downside into DEC...',
     author: { userName: 'BobLoukas' },
+    // BobLoukas's status is itself a quote. The quoted text is not this account's words.
+    quoted_tweet: {
+      id: '2119104603526467610',
+      text: "Gold update. A green weekly candle likely just a normal counter-trend bounce within a weekly cycle decline.\n\nStick to clean trends until the market 'really' tells you otherwise.",
+      author: { userName: 'BobLoukas' },
+    },
   },
 };
 
@@ -116,6 +123,7 @@ test('BobLoukas gold retweet cannot create, refresh, count, or anchor a gold pos
   assert.match(block, /Adding physical gold on this dip\./);
   assert.doesNotMatch(block, /BobLoukas/);
   assert.doesNotMatch(block, /gold shorts/);
+  assert.doesNotMatch(block, /Gold update/);
 });
 
 test('a quote tweet counts the account\'s own bullish commentary and labels the quoted text', () => {
