@@ -13,6 +13,7 @@ import { SCREEN_LENSES, hlSignals, juntoSignals, listLenses } from '@/lib/lenses
 import { GET as getMacroBundle } from '@/app/api/public/v1/macro/route';
 import { collapseThemeRows } from '@/lib/positions/theme-keys';
 import { consumeRateLimit } from '@/lib/rate-limit';
+import { getChanges } from '@/lib/connector/changes';
 import {
   CROWDS,
   JSONRPC_INTERNAL,
@@ -54,6 +55,8 @@ const TOOL_DESCRIPTIONS = {
     'List lenses: curated or auto-ranked sets of voices (juntos, e.g. sector Smart Money), the HL Top Traders decision engine, and saved screens. Use get_lens_signals with an id to see what a lens is saying now.',
   get_lens_signals:
     "Recent signals from one lens. Junto lenses: each voice's recent calls (ticker, stance, note, whether it's a new call, return since, the name's trend phase, the voice's record). Engine lens: HL top-trader signals with the engine's decision and forward returns. Screen lenses: the current matching names.",
+  get_changes:
+    'What changed on each of your tickers since a cursor: trend phase turns, new calls, stance flips and closed calls by tracked voices, plus a one-line summary per ticker. Tickers only (max 50), window up to 30 days (default 7). Returns next_cursor: pass it back next time to get only new events (daily polling).',
   get_source:
     'One tracked voice (X handle): profile summary, track record (hit rate, alpha vs SPY/BTC, smart-money status), and all live positions. Also returns supports: recent retweets with original_stance, labeled unscored, which are not positions and do not affect the track record.',
 } satisfies Record<McpToolName, string>;
@@ -322,6 +325,7 @@ const HANDLERS = {
   get_source: source,
   list_lenses: async () => ({ lenses: await listLenses() }),
   get_lens_signals: lensSignals,
+  get_changes: (a: unknown) => getChanges(a),
 } satisfies Record<McpToolName, (a: any) => Promise<unknown>>;
 
 function dbError(where: string, error: { message?: string } | null | undefined): never {
