@@ -126,8 +126,10 @@ export async function trailMandateStops(mandate: Mandate): Promise<TrailResult[]
 
       const stillIn = await traderStillIn(mandate.junto_id, await followedWallets(t.id), coin, t.side);
       const prevPct = t.trail_pct != null ? Number(t.trail_pct) : null;
-      // Once tightened, stay tightened even if the trader re-enters later.
-      const pct = !stillIn ? exitPct : prevPct != null && prevPct < basePct ? prevPct : basePct;
+      // The trade's own trail (set at fill; may be volatility-widened past the
+      // mandate default) holds while the trader is in; trader exit tightens to
+      // the exit trail, and once tightened it never widens again.
+      const pct = !stillIn ? Math.min(exitPct, prevPct ?? Infinity) : prevPct ?? basePct;
       const level = trailLevel(t.side, hwm, pct);
       const cur = t.stop_price != null ? Number(t.stop_price) : null;
       const tighter = cur == null || (t.side === 'long' ? level > cur : level < cur);

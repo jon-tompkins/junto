@@ -46,7 +46,7 @@ async function logDecideRejection(mandateId: string, signal: import('./types').E
   await logSignal({ mandateId, signal, decision: 'skipped_guideline', decisionReason: reason.slice(0, 300) });
 }
 import { trailMandateStops, isTrailing, trailPricePct } from './trailing-stops';
-import { entriesPaused, checkDailyLoss, loadEntryContext, gateEntry, convictionFraction, autoEntries, autoExits, autoCapable, ALPACA_AUTO_DEFAULT_DAILY_ENTRIES, tickerHeldByOtherAlpacaMandate, notifyMandate, type EntryContext } from './autopilot';
+import { entriesPaused, checkDailyLoss, loadEntryContext, gateEntry, convictionFraction, autoEntries, autoExits, autoCapable, ALPACA_AUTO_DEFAULT_DAILY_ENTRIES, tickerHeldByOtherAlpacaMandate, notifyMandate, loadTape, planVolStop, copiedTraderLaddering, type EntryContext } from './autopilot';
 import { approveTrade } from './approval';
 import { handleAmendmentCallback } from './amendment';
 import { reconcileMandate } from './reconcile';
@@ -416,6 +416,7 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
       // (the driver rounds to szDecimals) and skip if it's below HL's ~$10 min.
       const isHlMandate = mandate.broker === 'hyperliquid';
       let qty: number;
+      let volStopPct: number | null = null; // set by the HL tape gate when it widens the stop
       if (isHlMandate) {
         // Margin-based sizing: decision.notional_usd is the capital (margin) to
         // commit — % of collateral. Leverage scales it into actual exposure, so
@@ -438,6 +439,41 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
           const convPct = Math.round(convictionFraction(Number(decision.conviction) || 3) * 100);
           decision.notional_usd = decision.notional_usd * v.weight;
           decision.entry_thesis = `${decision.entry_thesis}\n\nSizing: conviction ${decision.conviction} → ${convPct}% of max × copy weight ${Math.round(v.weight * 100)}% (copied traders hold $${Math.round(v.copiedNotional).toLocaleString()}) = $${decision.notional_usd.toFixed(2)} margin.`;
+
+          // Tape gates: thin market / too volatile for any sane stop / copied
+          // trader still laddering in. Otherwise widen the stop past recent
+          // noise and shrink size so the $ at risk is unchanged. Fail closed.
+          const coin = decision.ticker.toUpperCase();
+          const basePct = isTrailing(mandate)
+            ? trailPricePct(mandate, Number(mandate.trailing_stop_pct))
+            : decision.stop_pct;
+          let tapeSkip: string | null = null;
+          try {
+            const plan = planVolStop(basePct, await loadTape(mandate.mode, coin));
+            if (!plan.ok) tapeSkip = plan.reason ?? 'tape gate';
+            else {
+              // Ladder = FLAG only (backtest Dec 8: waiting would have skipped a
+              // +$107 STRK ladder short); the widened stop is what protects us.
+              const ladder = await copiedTraderLaddering(decision.source_urls, coin, decision.side).catch(() => null);
+              if (ladder) decision.entry_thesis = `${decision.entry_thesis}\n\n⚠️ Ladder: ${ladder.trim()}.`;
+              if (plan.scale < 1) {
+                volStopPct = plan.stopPct;
+                decision.notional_usd = decision.notional_usd * plan.scale;
+                decision.entry_thesis = `${decision.entry_thesis}\n\nVolatility: stop widened ${basePct.toFixed(2)}% → ${plan.stopPct.toFixed(2)}% to clear the last 15m range; size × ${plan.scale.toFixed(2)} so $ at risk is unchanged = $${decision.notional_usd.toFixed(2)} margin.`;
+              }
+            }
+          } catch (err: any) {
+            tapeSkip = `tape unavailable (failing closed): ${String(err?.message).slice(0, 80)}`;
+          }
+          if (tapeSkip) {
+            await logSignal({
+              mandateId: mandate.id,
+              signal: { ticker: decision.ticker, direction: decision.side, conviction: decision.conviction, source_urls: decision.source_urls },
+              decision: 'skipped_guideline',
+              decisionReason: `gate: ${tapeSkip}`.slice(0, 200),
+            });
+            continue;
+          }
         }
         let exposureNotional = decision.notional_usd * leverage;
         // Over the live per-order cap? Size down to the cap (2% headroom for
@@ -467,9 +503,9 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
       // Trailing mandates: stop = margin trail ÷ leverage, and no take-profit —
       // exits ride the trail.
       const trailing = isTrailing(mandate);
-      const stopPct = trailing
+      const stopPct = volStopPct ?? (trailing
         ? Number(trailPricePct(mandate, Number(mandate.trailing_stop_pct)).toFixed(2))
-        : decision.stop_pct;
+        : decision.stop_pct);
       decision.stop_pct = stopPct; // so the approval card shows the real stop
       if (trailing) decision.target_pct = 0;
       const stopPrice = decision.side === 'long'
@@ -488,6 +524,11 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
         targetPrice,
         proposalPrice: lastPrice,
       });
+      // A volatility-widened trail is per-trade: record it so approval places the
+      // native trail at this distance and the trail tick doesn't snap it back.
+      if (trailing && volStopPct != null) {
+        await getSupabase().from('trades').update({ trail_pct: volStopPct }).eq('id', tradeId);
+      }
 
       await addJournalEntry({
         tradeId,
@@ -529,7 +570,7 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
       if ((mandate.broker === 'hyperliquid' && autoEntries(mandate)) || alpacaAutoOk) {
         // Full auto: execute now, then tell the group what happened.
         const res = await approveTrade(tradeId, 'auto');
-        await notifyMandate(mandate, `🤖 <b>${mandate.name}</b> auto-${res.ok ? 'entered' : 'skipped'} ${decision.side.toUpperCase()} ${decision.ticker} (~$${(qty * lastPrice).toFixed(0)}, ${isTrailing(mandate) ? `${Number(mandate.trailing_stop_pct)}% margin trail, tightens if trader exits` : `${decision.stop_pct}% stop`})\n${res.message}\n\n${decision.entry_thesis.slice(0, 600)}`);
+        await notifyMandate(mandate, `🤖 <b>${mandate.name}</b> auto-${res.ok ? 'entered' : 'skipped'} ${decision.side.toUpperCase()} ${decision.ticker} (~$${(qty * lastPrice).toFixed(0)}, ${isTrailing(mandate) ? (volStopPct != null ? `${volStopPct.toFixed(1)}% price trail (volatility-widened, smaller size), tightens if trader exits` : `${Number(mandate.trailing_stop_pct)}% margin trail, tightens if trader exits`) : `${decision.stop_pct}% stop`})\n${res.message}\n\n${decision.entry_thesis.slice(0, 600)}`);
       } else {
         await requestApproval({
           userId: mandate.user_id,

@@ -289,7 +289,8 @@ export async function approveTrade(tradeId: string, source: 'telegram' | 'web' |
       // rejects it, fall back to a fixed stop; the trail tick retries native.
       const { isTrailing, trailPricePct } = await import('./trailing-stops');
       if (isTrailing(mandate) && typeof (alpaca as any).submitTrailingStop === 'function') {
-        const pct = trailPricePct(mandate, Number(mandate.trailing_stop_pct));
+        // Per-trade trail (volatility-widened at proposal) wins over the mandate default.
+        const pct = Number((trade as any).trail_pct) > 0 ? Number((trade as any).trail_pct) : trailPricePct(mandate, Number(mandate.trailing_stop_pct));
         try {
           const oid = await (alpaca as any).submitTrailingStop({ symbol: trade.ticker, qty, side: exitSide, retracementPct: pct });
           await updateTrade(tradeId, { status: 'open', stop_order_id: oid, target_order_id: null, trail_pct: pct } as any);

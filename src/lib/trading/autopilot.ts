@@ -250,3 +250,71 @@ export function gateEntry(
   }
   return verdict(true);
 }
+
+// ── Volatility / liquidity / ladder gates (Dec 8, after the ZETA stop-out:
+// a thin coin swung 40% in 4 minutes, our 5% trail sat inside the noise, and
+// the copied whale was laddering into the move with no stop at all).
+export const TAPE_MINUTES = 15;
+export const VOL_STOP_MULT = 1.5;      // stop ≥ 1.5× the recent 15m high-low range
+export const MAX_VOL_STOP_PCT = 25;    // needing a wider stop than this = too wild, skip
+export const MAX_DEAD_MINUTES = 3;     // zero-volume 1m bars in the window = thin market
+export const LADDER_MIN_ADD_MINUTES = 3; // trader added in ≥3 distinct minutes recently…
+export const LADDER_QUIET_MS = 5 * 60_000; // …and the last add was within 5 min → flagged on the entry
+
+export interface Tape { rangePct: number; deadMinutes: number; bars: number }
+
+/** Pure: 1m candles → range % of last close + dead-minute count (missing bars count as dead). */
+export function summarizeTape(candles: { h: any; l: any; c: any; v: any }[], minutes = TAPE_MINUTES): Tape {
+  if (!candles.length) return { rangePct: Infinity, deadMinutes: minutes, bars: 0 };
+  const hi = Math.max(...candles.map((c) => Number(c.h)));
+  const lo = Math.min(...candles.map((c) => Number(c.l)));
+  const last = Number(candles[candles.length - 1].c);
+  const dead = candles.filter((c) => !(Number(c.v) > 0)).length + Math.max(0, minutes - candles.length);
+  return { rangePct: last > 0 ? ((hi - lo) / last) * 100 : Infinity, deadMinutes: dead, bars: candles.length };
+}
+
+export async function loadTape(mode: 'paper' | 'live', coin: string, minutes = TAPE_MINUTES): Promise<Tape> {
+  const now = Date.now();
+  // Last `minutes` CLOSED-or-current bars; HL returns zero-volume bars for quiet minutes.
+  const candles = await info(mode, { type: 'candleSnapshot', req: { coin, interval: '1m', startTime: now - minutes * 60_000, endTime: now } });
+  return summarizeTape(Array.isArray(candles) ? candles.slice(-minutes) : [], minutes);
+}
+
+export interface VolPlan { ok: boolean; reason?: string; stopPct: number; scale: number }
+
+/**
+ * Pure: widen the stop to clear recent noise, shrink size so the $ at risk
+ * stays what `basePct` would have risked. Thin or too-wild tape → skip.
+ */
+export function planVolStop(basePct: number, tape: Tape): VolPlan {
+  if (tape.deadMinutes >= MAX_DEAD_MINUTES) {
+    return { ok: false, reason: `thin market: ${tape.deadMinutes}/${TAPE_MINUTES} dead 1m bars`, stopPct: basePct, scale: 0 };
+  }
+  const need = VOL_STOP_MULT * tape.rangePct;
+  if (!(need > basePct)) return { ok: true, stopPct: basePct, scale: 1 };
+  if (need > MAX_VOL_STOP_PCT) {
+    return { ok: false, reason: `too volatile: 15m range ${tape.rangePct.toFixed(1)}% needs a ${need.toFixed(0)}% stop (max ${MAX_VOL_STOP_PCT}%)`, stopPct: basePct, scale: 0 };
+  }
+  return { ok: true, stopPct: Number(need.toFixed(2)), scale: basePct / need };
+}
+
+/** Pure: is a copied trader still actively scaling into this coin+side? */
+export function ladderInProgress(fills: { coin: string; dir: string; time: number }[], coin: string, side: 'long' | 'short', now = Date.now()): { ladder: boolean; addMinutes: number; lastAddMs: number | null } {
+  const want = side === 'long' ? 'open long' : 'open short';
+  const adds = fills.filter((f) => String(f.coin).toUpperCase() === coin.toUpperCase() && String(f.dir).toLowerCase() === want && now - f.time <= TAPE_MINUTES * 60_000);
+  const minutes = new Set(adds.map((f) => Math.floor(f.time / 60_000)));
+  const lastAddMs = adds.length ? Math.max(...adds.map((f) => f.time)) : null;
+  const ladder = minutes.size >= LADDER_MIN_ADD_MINUTES && lastAddMs != null && now - lastAddMs < LADDER_QUIET_MS;
+  return { ladder, addMinutes: minutes.size, lastAddMs };
+}
+
+/** Any copied wallet (hypurrscan links) still laddering into coin+side? Wallet fills are always mainnet. */
+export async function copiedTraderLaddering(sourceUrls: string[], coin: string, side: 'long' | 'short'): Promise<string | null> {
+  const wallets = [...new Set(sourceUrls.map((u) => ADDR_RE.exec(u)?.[1]?.toLowerCase()).filter((a): a is string => !!a))];
+  for (const w of wallets) {
+    const fills = await info('live', { type: 'userFillsByTime', user: w, startTime: Date.now() - TAPE_MINUTES * 60_000, aggregateByTime: true });
+    const r = ladderInProgress(Array.isArray(fills) ? fills : [], coin, side);
+    if (r.ladder) return `${w.slice(0, 8)} still scaling in (adds in ${r.addMinutes} of last ${TAPE_MINUTES} min) `;
+  }
+  return null;
+}
