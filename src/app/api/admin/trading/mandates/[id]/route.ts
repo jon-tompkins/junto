@@ -280,6 +280,10 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     if (!['approval', 'auto_exit', 'full_auto'].includes(body.execution_mode)) {
       return NextResponse.json({ error: 'execution_mode must be approval | auto_exit | full_auto' }, { status: 400 });
     }
+    // Unattended execution: Hyperliquid (has its own gates) or Alpaca PAPER only.
+    if (body.execution_mode !== 'approval' && !(mandate.broker === 'hyperliquid' || (mandate.broker === 'alpaca' && mandate.mode === 'paper'))) {
+      return NextResponse.json({ error: 'Auto execution is only available for Hyperliquid and Alpaca paper mandates' }, { status: 400 });
+    }
     patch.execution_mode = body.execution_mode;
   }
   for (const k of ['max_total_leverage', 'max_new_positions_per_day', 'coin_cooldown_hours', 'min_coin_volume_usd', 'max_entry_chase_pct', 'sizing_ref_notional_usd'] as const) {

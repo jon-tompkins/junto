@@ -475,6 +475,10 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
         // Only send the agent key when the user typed a new one (blank = keep existing).
         if (settingsDraft.hl_agent_secret.trim()) payload.hl_agent_secret = settingsDraft.hl_agent_secret.trim();
       } else if (broker?.account_kind === 'byo_keys') {
+        if (mandate?.mode === 'paper') {
+          payload.execution_mode = settingsDraft.execution_mode;
+          payload.max_new_positions_per_day = Number(settingsDraft.max_new_positions_per_day) || null;
+        }
         // Alpaca BYO keys — only send when typed (blank = keep current pair).
         if (settingsDraft.alpaca_key_id.trim()) payload.alpaca_key_id = settingsDraft.alpaca_key_id.trim();
         if (settingsDraft.alpaca_secret.trim()) payload.alpaca_secret = settingsDraft.alpaca_secret.trim();
@@ -996,13 +1000,14 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
                             <SettingRow label="Daily loss limit" value={`${mandate.daily_loss_limit_pct}%${isHl ? ` → pauses new entries ${10}h` : ''}`} />
                             {isHl && <SettingRow label="Max total exposure" value={`${mandate.max_total_leverage ?? '—'}x equity`} />}
                             {isHl && <SettingRow label="New positions / day" value={String(mandate.max_new_positions_per_day ?? '∞')} />}
+                            {!isHl && mandate.mode === 'paper' && mandate.execution_mode === 'full_auto' && <SettingRow label="Auto entries / day" value={String(mandate.max_new_positions_per_day || 3)} />}
                             {isHl && <SettingRow label="Per-coin cooldown" value={`${mandate.coin_cooldown_hours ?? 0}h`} />}
                           </>
                         ) : (
                           <>
                             {num('Daily loss limit %', 'daily_loss_limit_pct')}
                             {isHl && num('Max total exposure (x equity)', 'max_total_leverage', '3', { min: 0.5, step: 0.5 })}
-                            {isHl && num('Max new positions / day', 'max_new_positions_per_day', '6', { min: 0 })}
+                            {(isHl || mandate.mode === 'paper') && num('Max new positions / day', 'max_new_positions_per_day', isHl ? '6' : '3', { min: 0 })}
                             {isHl && num('Coin cooldown (hours)', 'coin_cooldown_hours', '12', { min: 0 })}
                           </>
                         )}
@@ -1051,7 +1056,10 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
                               <SettingRow label="Agent key" value={mandate.hl_has_agent_key ? '✓ set (suggestion + execute)' : '— not set (suggestion-only) —'} />
                             </>
                           ) : (
-                            <SettingRow label="Account" value={broker?.alpaca_key_id_last4 ? `key …${broker.alpaca_key_id_last4}` : '—'} />
+                            <>
+                              {mandate.mode === 'paper' && <SettingRow label="Execution" value={modeLabel} wide />}
+                              <SettingRow label="Account" value={broker?.alpaca_key_id_last4 ? `key …${broker.alpaca_key_id_last4}` : '—'} />
+                            </>
                           )
                         ) : isHl ? (
                           <>
@@ -1069,6 +1077,15 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
                           </>
                         ) : broker?.account_kind === 'byo_keys' ? (
                           <>
+                            {mandate.mode === 'paper' && (
+                              <SettingField label="Execution mode (paper only)">
+                                <select value={d.execution_mode} onChange={e => set('execution_mode', e.target.value)} className={settingInputCls}>
+                                  <option value="approval">Approval — tap to enter &amp; exit</option>
+                                  <option value="auto_exit">Auto-exit — closes automatic, entries need approval</option>
+                                  <option value="full_auto">Full auto — entries &amp; exits automatic (max {mandate.max_new_positions_per_day || 3} new/day)</option>
+                                </select>
+                              </SettingField>
+                            )}
                             {txt(`Alpaca key ID${broker?.alpaca_key_id_last4 ? ` (current …${broker.alpaca_key_id_last4})` : ''}`, 'alpaca_key_id', 'PK… / AK…  (blank = keep)')}
                             <SettingField label="Alpaca secret (blank = keep current)">
                               <input type="password" value={d.alpaca_secret} onChange={e => set('alpaca_secret', e.target.value)} placeholder="•••••• paste to rotate" className={settingInputCls} />

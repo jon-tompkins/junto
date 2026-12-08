@@ -7,7 +7,7 @@ export const maxDuration = 300;
 
 const CHANNEL = '1526649044775211059'; // #myjunto-benji
 
-// Weekly (Sun): re-rank the Crypto / Tech / Biotech Smart Money juntos from in-sector
+// Weekly (Sun): re-rank the Crypto / Tech / Biotech / Equity Smart Money juntos from in-sector
 // track records and post the in/out changelog. ?dry=1 previews without writing.
 async function handler(req: NextRequest) {
   const secret = process.env.CRON_SECRET;

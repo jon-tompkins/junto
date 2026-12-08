@@ -46,7 +46,7 @@ async function logDecideRejection(mandateId: string, signal: import('./types').E
   await logSignal({ mandateId, signal, decision: 'skipped_guideline', decisionReason: reason.slice(0, 300) });
 }
 import { trailMandateStops, isTrailing, trailPricePct } from './trailing-stops';
-import { entriesPaused, checkDailyLoss, loadEntryContext, gateEntry, convictionFraction, autoEntries, autoExits, notifyMandate, type EntryContext } from './autopilot';
+import { entriesPaused, checkDailyLoss, loadEntryContext, gateEntry, convictionFraction, autoEntries, autoExits, autoCapable, ALPACA_AUTO_DEFAULT_DAILY_ENTRIES, tickerHeldByOtherAlpacaMandate, notifyMandate, type EntryContext } from './autopilot';
 import { approveTrade } from './approval';
 import { handleAmendmentCallback } from './amendment';
 import { reconcileMandate } from './reconcile';
@@ -510,7 +510,23 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
         entryCtx.openNotional += qty * lastPrice;
       }
 
-      if (mandate.broker === 'hyperliquid' && autoEntries(mandate)) {
+      // Alpaca paper full-auto: no HL entry context, so cap auto entries per day
+      // here; past the cap the trade falls back to a normal approval card.
+      let alpacaAutoOk = false;
+      if (mandate.broker !== 'hyperliquid' && autoCapable(mandate) && autoEntries(mandate)) {
+        const cap = Number(mandate.max_new_positions_per_day) || ALPACA_AUTO_DEFAULT_DAILY_ENTRIES;
+        const { count } = await getSupabase().from('trades').select('id', { count: 'exact', head: true })
+          .eq('mandate_id', mandate.id).in('status', ['submitted', 'open', 'closed'])
+          .gte('created_at', new Date().toISOString().slice(0, 10));
+        alpacaAutoOk = (count ?? 0) < cap;
+        if (!alpacaAutoOk) result.errors.push(`auto entry cap ${cap}/day reached — ${decision.ticker} sent for approval`);
+        else if (await tickerHeldByOtherAlpacaMandate(mandate, decision.ticker)) {
+          alpacaAutoOk = false;
+          result.errors.push(`${decision.ticker} held by another Alpaca mandate (shared account) — sent for approval`);
+        }
+      }
+
+      if ((mandate.broker === 'hyperliquid' && autoEntries(mandate)) || alpacaAutoOk) {
         // Full auto: execute now, then tell the group what happened.
         const res = await approveTrade(tradeId, 'auto');
         await notifyMandate(mandate, `🤖 <b>${mandate.name}</b> auto-${res.ok ? 'entered' : 'skipped'} ${decision.side.toUpperCase()} ${decision.ticker} (~$${(qty * lastPrice).toFixed(0)}, ${isTrailing(mandate) ? `${Number(mandate.trailing_stop_pct)}% margin trail, tightens if trader exits` : `${decision.stop_pct}% stop`})\n${res.message}\n\n${decision.entry_thesis.slice(0, 600)}`);
@@ -597,7 +613,8 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
             sourceUrls: amend.source_urls,
           });
 
-          if (amend.kind === 'close' && mandate.broker === 'hyperliquid' && autoExits(mandate) && !reviewDriven.has(amend)) {
+          if (amend.kind === 'close' && autoCapable(mandate) && autoExits(mandate) && !reviewDriven.has(amend)
+            && (mandate.broker === 'hyperliquid' || !(await tickerHeldByOtherAlpacaMandate(mandate, trade.ticker)))) {
             const res = await handleAmendmentCallback({ data: `amend_approve:${amendmentId}` });
             await notifyMandate(mandate, `🤖 <b>${mandate.name}</b> auto-closed ${trade.ticker}: ${res.message}\nWhy: ${amend.rationale.slice(0, 500)}`);
             result.amendments_proposed++;

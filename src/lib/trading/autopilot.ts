@@ -29,6 +29,27 @@ export const WALLET_STATE_MAX_AGE_MS = 60 * 60_000;
 
 export const autoExits = (m: Mandate) => m.execution_mode === 'auto_exit' || m.execution_mode === 'full_auto';
 export const autoEntries = (m: Mandate) => m.execution_mode === 'full_auto';
+/** Brokers/modes allowed to execute unattended: Hyperliquid (own gates) and Alpaca PAPER only. */
+export const autoCapable = (m: Mandate) => m.broker === 'hyperliquid' || (m.broker === 'alpaca' && m.mode === 'paper');
+/**
+ * Alpaca mandates of the same user may share one broker account (slice model).
+ * Closing is symbol-wide there (DELETE /positions + cancel every exit order), so
+ * auto entries/exits stand down to a human tap when another of the user's Alpaca
+ * mandates holds the same ticker.
+ */
+export async function tickerHeldByOtherAlpacaMandate(m: Mandate, ticker: string): Promise<boolean> {
+  const sb = getSupabase();
+  const { data: siblings } = await sb.from('trading_mandates').select('id')
+    .eq('user_id', m.user_id).eq('broker', 'alpaca').neq('id', m.id);
+  const ids = (siblings ?? []).map((r: { id: string }) => r.id);
+  if (!ids.length) return false;
+  const { count } = await sb.from('trades').select('id', { count: 'exact', head: true })
+    .in('mandate_id', ids).eq('ticker', ticker.toUpperCase()).in('status', ['pending', 'submitted', 'open']);
+  return (count ?? 0) > 0;
+}
+
+/** Alpaca paper auto-entry cap when max_new_positions_per_day isn't set. */
+export const ALPACA_AUTO_DEFAULT_DAILY_ENTRIES = 3;
 
 export async function notifyMandate(mandate: Mandate, text: string): Promise<void> {
   const chat = mandate.telegram_chat_id || (await getUserTelegramChatId(mandate.user_id));

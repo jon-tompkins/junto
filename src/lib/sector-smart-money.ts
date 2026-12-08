@@ -37,6 +37,9 @@ export interface SectorJuntoDef {
   name: string;
 }
 
+/** Virtual sector: any resolved sector except Crypto (stocks + sector ETFs). */
+export const EQUITY = 'Equity';
+
 // Owner = myjunto admin account (same as the HL roster junto).
 export const SECTOR_JUNTO_OWNER = '8a456f2a-113c-4243-8714-e35c190a1d82';
 
@@ -44,6 +47,8 @@ export const SECTOR_JUNTOS: SectorJuntoDef[] = [
   { key: 'crypto', sector: 'Crypto', juntoId: 'cfb4aefd-6b0b-4f0f-9d4c-3c1a9e6f2a01', name: 'Crypto Smart Money' },
   { key: 'tech', sector: 'Technology', juntoId: 'cfb4aefd-6b0b-4f0f-9d4c-3c1a9e6f2a02', name: 'Tech Smart Money' },
   { key: 'biotech', sector: 'Health Care', juntoId: 'cfb4aefd-6b0b-4f0f-9d4c-3c1a9e6f2a03', name: 'Biotech Smart Money' },
+  // Cross-sector stock pickers (every non-crypto sector) — feeds the Alpaca paper mandate.
+  { key: 'equity', sector: EQUITY, juntoId: 'cfb4aefd-6b0b-4f0f-9d4c-3c1a9e6f2a04', name: 'Equity Smart Money' },
 ];
 
 // Theme words / ETFs that have no ticker_technicals sector row.
@@ -131,25 +136,34 @@ export async function scoreSectors(sectors: string[]): Promise<Map<string, Secto
     return a;
   };
   const clamp = (x: number) => Math.max(-SECTOR_SM.clamp, Math.min(SECTOR_SM.clamp, x));
+  // A call counts toward its own sector and, for non-crypto names, the virtual Equity bucket.
+  const bucketsFor = (ticker: string): string[] => {
+    const sector = resolveSector(ticker, techSector);
+    if (!sector) return [];
+    const b: string[] = [];
+    if (wanted.has(sector)) b.push(sector);
+    if (sector !== 'Crypto' && wanted.has(EQUITY)) b.push(EQUITY);
+    return b;
+  };
 
   for (const o of outcomes) {
     if (o.outcome !== 'win' && o.outcome !== 'loss') continue;
-    const sector = resolveSector(o.ticker, techSector);
-    if (!sector || !wanted.has(sector)) continue;
-    const a = get(sector, o.source_id);
-    a.scored += 1;
-    if (o.is_reaction) { a.reactions += 1; continue; }
-    if (o.alpha_pct == null) continue;
-    a.calls.push({ w: 1, a: clamp(Number(o.alpha_pct)) });
-    a.closed += 1;
+    for (const sector of bucketsFor(o.ticker)) {
+      const a = get(sector, o.source_id);
+      a.scored += 1;
+      if (o.is_reaction) { a.reactions += 1; continue; }
+      if (o.alpha_pct == null) continue;
+      a.calls.push({ w: 1, a: clamp(Number(o.alpha_pct)) });
+      a.closed += 1;
+    }
   }
   for (const p of positions) {
     if (p.is_reaction !== false || p.mark_alpha_pct == null) continue;
-    const sector = resolveSector(p.ticker, techSector);
-    if (!sector || !wanted.has(sector)) continue;
-    const a = get(sector, p.source_id);
-    a.calls.push({ w: 0.5, a: clamp(Number(p.mark_alpha_pct)) });
-    a.open += 1;
+    for (const sector of bucketsFor(p.ticker)) {
+      const a = get(sector, p.source_id);
+      a.calls.push({ w: 0.5, a: clamp(Number(p.mark_alpha_pct)) });
+      a.open += 1;
+    }
   }
 
   const out = new Map<string, SectorScore[]>(sectors.map((s) => [s, []]));
@@ -269,7 +283,7 @@ export async function rotateSectorJuntos(opts: { apply: boolean }): Promise<Rota
       }
       const summary = r.roster.map((x) => '@' + x.handle).join(', ');
       await supabase.from('juntos').update({
-        description: `${def.sector === 'Health Care' ? 'Biotech/health care' : def.sector} accounts with the best in-sector track record vs benchmark (closed calls + open marks, reaction calls excluded). Re-ranked weekly. Current: ${summary}`.slice(0, 1000),
+        description: `${def.sector === 'Health Care' ? 'Biotech/health care' : def.sector === EQUITY ? 'Stock-picking' : def.sector} accounts with the best in-sector track record vs benchmark (closed calls + open marks, reaction calls excluded). Re-ranked weekly. Current: ${summary}`.slice(0, 1000),
         updated_at: new Date().toISOString(),
       }).eq('id', def.juntoId);
       result.applied = true;
