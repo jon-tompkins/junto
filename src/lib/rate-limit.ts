@@ -63,6 +63,38 @@ export function rateLimit(limit: number, windowMs: number) {
   };
 }
 
+export interface RateLimitHit {
+  allowed: boolean;
+  retryAfterSec: number;
+  limit: number;
+  remaining: number;
+}
+
+/**
+ * Count one hit against an arbitrary key in the same per-instance memory
+ * store as `rateLimit`. Not coordinated across serverless instances — a
+ * burst can still land on many isolates.
+ */
+export function consumeRateLimit(key: string, limit: number, windowMs: number): RateLimitHit {
+  cleanup();
+  const now = Date.now();
+  const entry = store.get(key);
+  if (!entry || now > entry.resetAt) {
+    store.set(key, { count: 1, resetAt: now + windowMs });
+    return { allowed: true, retryAfterSec: 0, limit, remaining: Math.max(0, limit - 1) };
+  }
+  entry.count += 1;
+  if (entry.count > limit) {
+    return {
+      allowed: false,
+      retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+      limit,
+      remaining: 0,
+    };
+  }
+  return { allowed: true, retryAfterSec: 0, limit, remaining: Math.max(0, limit - entry.count) };
+}
+
 // Pre-configured limiters
 export const apiLimiter = rateLimit(60, 60_000);        // 60 req/min for general API
 export const searchLimiter = rateLimit(30, 60_000);     // 30 req/min for search

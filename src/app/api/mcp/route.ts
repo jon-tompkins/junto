@@ -10,6 +10,20 @@ import { isPositionActive, positionActiveSince } from '@/lib/position-freshness'
 import { SCREEN_LENSES, hlSignals, juntoSignals, listLenses } from '@/lib/lenses';
 import { GET as getMacroBundle } from '@/app/api/public/v1/macro/route';
 import { collapseThemeRows } from '@/lib/positions/theme-keys';
+import { consumeRateLimit } from '@/lib/rate-limit';
+import {
+  CROWDS,
+  JSONRPC_INTERNAL,
+  JSONRPC_RATE_LIMITED,
+  MCP_REQUESTS_PER_MINUTE,
+  MCP_TOOLS,
+  clientErrorText,
+  escapeLike,
+  guardToolCall,
+  oversizedBatch,
+  safeClientLabel,
+  type McpToolName,
+} from '@/lib/mcp/guard';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -19,73 +33,14 @@ export const maxDuration = 60;
 // as a remote MCP server at https://www.myjunto.xyz/api/mcp.
 
 const PROTOCOL = '2025-06-18';
-const CROWDS = ['bullish', 'bearish', 'split', 'quiet'] as const;
 const PHASE_DOC = PHASES.map((p) => `${p}: ${PHASE_BLURB[p]}`).join(' ');
 
 const INSTRUCTIONS = `myjunto tracks ~1,600 stocks, ETFs and crypto. For each it computes a daily, price-only trend phase (${PHASE_DOC}) and records what tracked X/Twitter analysts ("voices") are saying, with each voice's scored track record. "Smart money" voices pass a long-horizon, benchmark-beating track-record test. Wire/news reporter accounts are excluded from crowd counts. Crowd lean needs ≥3 voices: bullish/bearish when net lean ≥ 1/3 either way, else split; <3 = quiet. Stances are opinions, not advice.`;
 
-const phaseEnum = { type: 'array', items: { type: 'string', enum: [...PHASES] } };
-const TOOLS = [
-  {
-    name: 'screen_tickers',
-    description:
-      'Screen every tracked name by its own trend phase, its sector ETF and industry ETF phase, crowd lean of tracked voices, sector, and smart-money interest. Returns a ranked list. Crypto names use BTC as their sector benchmark.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        phase: { ...phaseEnum, description: 'Name trend phase(s) to include.' },
-        sector_phase: { ...phaseEnum, description: "Sector ETF phase(s) (e.g. XLK's phase for a tech stock)." },
-        industry_phase: { ...phaseEnum, description: 'Industry ETF phase(s) (SMH, IGV, XBI…).' },
-        crowd: { type: 'array', items: { type: 'string', enum: [...CROWDS] }, description: 'Crowd lean of tracked voices.' },
-        sector: { type: 'array', items: { type: 'string' }, description: 'Sector names, e.g. Technology, Health Care, Crypto, Energy, Finance.' },
-        kind: { type: 'string', enum: ['name', 'etf'], description: 'Single names only, or index/sector/industry ETFs only.' },
-        smart_money_only: { type: 'boolean', description: 'Only names where a smart-money voice holds a live view.' },
-        turned_within_days: { type: 'integer', minimum: 1, maximum: 60, description: 'Only names whose phase changed within this many days.' },
-        query: { type: 'string', description: 'Substring match on ticker or industry.' },
-        sort: { type: 'string', enum: ['voices', 'net', 'r20', 'r60', 'd50', 'd200', 'offHigh', 'phase_since'], description: 'Sort key (default voices = most-discussed).' },
-        ascending: { type: 'boolean', description: 'Sort ascending (default descending).' },
-        limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Max rows (default 25).' },
-      },
-    },
-  },
-  {
-    name: 'get_ticker',
-    description:
-      'Full read on one ticker: trend phase and since when, price vs 50/200-day averages, sector and industry phase, crowd lean, and every tracked voice with a live stance (stance, note, conviction, last mentioned, track record, smart-money flag).',
-    inputSchema: { type: 'object', properties: { ticker: { type: 'string', description: 'Symbol, e.g. NVDA, BTC, XLE.' } }, required: ['ticker'] },
-  },
-  {
-    name: 'get_market',
-    description:
-      'Market from 50,000 feet: trend phase of SPY/QQQ/IWM/BTC/gold/bonds/dollar/oil, the most important phase turns of the past week, and how tracked voices lean on each macro asset (with the top macro voices and their records).',
-    inputSchema: { type: 'object', properties: {} },
-  },
-  {
-    name: 'list_lenses',
-    description:
-      'List lenses: curated or auto-ranked sets of voices (juntos, e.g. sector Smart Money), the HL Top Traders decision engine, and saved screens. Use get_lens_signals with an id to see what a lens is saying now.',
-    inputSchema: { type: 'object', properties: {} },
-  },
-  {
-    name: 'get_lens_signals',
-    description:
-      "Recent signals from one lens. Junto lenses: each voice's recent calls (ticker, stance, note, whether it's a new call, return since, the name's trend phase, the voice's record). Engine lens: HL top-trader signals with the engine's decision and forward returns. Screen lenses: the current matching names.",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        lens: { type: 'string', description: 'Lens id from list_lenses, e.g. junto:<uuid>, engine:hl-top-traders, screen:fresh-turns-up.' },
-        days: { type: 'integer', minimum: 1, maximum: 60, description: 'Look-back window in days (default 7).' },
-        limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Max signals (default 50).' },
-      },
-      required: ['lens'],
-    },
-  },
-  {
-    name: 'get_source',
-    description: "One tracked voice (X handle): profile summary, track record (hit rate, alpha vs SPY/BTC, smart-money status), and all live positions.",
-    inputSchema: { type: 'object', properties: { handle: { type: 'string', description: 'X handle, with or without @.' } }, required: ['handle'] },
-  },
-];
+// Tool list and input schemas live in src/lib/mcp/guard.ts. Every schema has
+// additionalProperties: false, and tools/call rejects unknown fields and any
+// position-like field before a handler runs.
+const TOOLS = MCP_TOOLS;
 
 function crowdOf(s: TickerRow['social']): (typeof CROWDS)[number] {
   if (!s || s.bull + s.bear < 3) return 'quiet';
@@ -167,12 +122,12 @@ async function ticker(a: any) {
       .limit(200),
     getSourceHitRates(20).catch(() => []),
   ]);
-  if (posRes.error) throw new Error(posRes.error.message);
+  if (posRes.error) dbError('ticker positions', posRes.error);
   const pos = (posRes.data ?? []) as any[];
   // source_positions has no FK to sources, so look the handles up separately.
   const ids = [...new Set(pos.map((p) => p.source_id))];
   const srcRes = ids.length ? await sb.from('sources').select('id, handle_or_url, is_reporter').in('id', ids) : { data: [] as any[], error: null };
-  if (srcRes.error) throw new Error(srcRes.error.message);
+  if (srcRes.error) dbError('ticker sources', srcRes.error);
   const srcMap = new Map(((srcRes.data ?? []) as any[]).map((x) => [x.id, x]));
   for (const p of pos) p.source = srcMap.get(p.source_id);
   const rec = new Map(hits.map((h) => [h.source_id, h]));
@@ -209,7 +164,7 @@ async function ticker(a: any) {
 async function market() {
   const res = await getMacroBundle();
   const j: any = await res.json();
-  if (j.error) throw new Error(j.error);
+  if (j.error) dbError('market', { message: typeof j.error === 'string' ? j.error : 'failed' });
   return {
     generated: j.generated,
     market: (j.market ?? []).map(({ spark, ...m }: any) => m),
@@ -224,7 +179,8 @@ async function source(a: any) {
   if (!handle) throw new Error('handle is required');
   const profile: any = await getProfileByHandle(handle);
   const sb = getSupabase();
-  const { data: src } = await sb.from('sources').select('id, handle_or_url, is_reporter').ilike('handle_or_url', handle).maybeSingle();
+  const { data: src, error: srcErr } = await sb.from('sources').select('id, handle_or_url, is_reporter').ilike('handle_or_url', escapeLike(handle)).maybeSingle();
+  if (srcErr) dbError('source lookup', srcErr);
   if (!src && !profile) return { handle, found: false };
   const id = (src as any)?.id;
   const activeSince = positionActiveSince();
@@ -238,9 +194,10 @@ async function source(a: any) {
           .or(`last_mentioned.gte.${activeSince},and(last_mentioned.is.null,since.gte.${activeSince})`)
           .order('last_mentioned', { ascending: false, nullsFirst: false })
           .limit(100)
-      : Promise.resolve({ data: [] as any[] }),
+      : Promise.resolve({ data: [] as any[], error: null }),
     getSourceHitRates(1).catch(() => []),
   ]);
+  if (posRes.error) dbError('source positions', posRes.error);
   const h: any = hits.find((x) => x.source_id === id);
   // Quiet accounts are never re-synthesized, so rows past the expiry window
   // still sit in the table. They are not live positions.
@@ -273,14 +230,19 @@ async function lensSignals(a: any) {
   throw new Error(`Unknown lens "${id}". Call list_lenses for ids.`);
 }
 
-const HANDLERS: Record<string, (a: any) => Promise<unknown>> = {
+const HANDLERS = {
   screen_tickers: screen,
   get_ticker: ticker,
   get_market: market,
   get_source: source,
   list_lenses: async () => ({ lenses: await listLenses() }),
   get_lens_signals: lensSignals,
-};
+} satisfies Record<McpToolName, (a: any) => Promise<unknown>>;
+
+function dbError(where: string, error: { message?: string } | null | undefined): never {
+  console.error(`[mcp] ${where}`, error?.message ?? 'unknown');
+  throw new Error('db');
+}
 
 // ── usage log (demand data for lenses) ─────────────────────────────────────
 type Ctx = { ua: string | null; ipHash: string | null };
@@ -292,7 +254,7 @@ function logCall(ctx: Ctx, row: { method: string; tool?: string; lens?: string |
         tool: row.tool ?? null,
         lens: row.lens ?? null,
         args: row.args ?? null,
-        client: row.client ?? null,
+        client: row.client ? row.client.replace(/[^\x20-\x7E]/g, '').slice(0, 80) || null : null,
         ua: ctx.ua?.slice(0, 200) ?? null,
         ip_hash: ctx.ipHash,
         ok: row.ok,
@@ -316,7 +278,7 @@ async function handle(msg: any, ctx: Ctx): Promise<any | null> {
   if (id === undefined || id === null) return null; // notification
   switch (method) {
     case 'initialize':
-      logCall(ctx, { method, client: [params?.clientInfo?.name, params?.clientInfo?.version].filter(Boolean).join(' ') || null, ok: true, ms: 0 });
+      logCall(ctx, { method, client: safeClientLabel([params?.clientInfo?.name, params?.clientInfo?.version]), ok: true, ms: 0 });
       return ok({
         protocolVersion: params?.protocolVersion ?? PROTOCOL,
         capabilities: { tools: { listChanged: false } },
@@ -328,18 +290,21 @@ async function handle(msg: any, ctx: Ctx): Promise<any | null> {
     case 'tools/list':
       return ok({ tools: TOOLS });
     case 'tools/call': {
-      const fn = HANDLERS[params?.name];
-      if (!fn) return err(-32602, `Unknown tool: ${params?.name}`);
       const t0 = Date.now();
-      const args = params?.arguments ?? {};
-      const lens = params?.name === 'get_lens_signals' ? String(args.lens ?? '') : null;
+      const guarded = guardToolCall(params);
+      if (!guarded.ok) {
+        logCall(ctx, { method, tool: guarded.tool, args: guarded.logArgs, ok: false, ms: Date.now() - t0 });
+        return err(guarded.code, guarded.message);
+      }
+      const fn = HANDLERS[guarded.tool as McpToolName];
       try {
-        const data = await fn(args);
-        logCall(ctx, { method, tool: params.name, lens, args, ok: true, ms: Date.now() - t0 });
+        const data = await fn(guarded.args);
+        logCall(ctx, { method, tool: guarded.tool, lens: guarded.lens, args: guarded.logArgs, ok: true, ms: Date.now() - t0 });
         return ok({ content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data });
-      } catch (e: any) {
-        logCall(ctx, { method, tool: params.name, lens, args, ok: false, ms: Date.now() - t0 });
-        return ok({ content: [{ type: 'text', text: `Error: ${e?.message ?? 'failed'}` }], isError: true });
+      } catch (e: unknown) {
+        console.error('[mcp] tool failed', guarded.tool, e instanceof Error ? e.message : e);
+        logCall(ctx, { method, tool: guarded.tool, args: { error_code: JSONRPC_INTERNAL }, ok: false, ms: Date.now() - t0 });
+        return ok({ content: [{ type: 'text', text: `Error: ${clientErrorText(e)}` }], isError: true });
       }
     }
     default:
@@ -354,14 +319,37 @@ const CORS = {
 };
 
 export async function POST(req: NextRequest) {
-  let body: any;
+  // Per-instance memory only (see consumeRateLimit). Keyed by the same ip hash
+  // we store, so the raw address is not kept in the limiter.
+  const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim();
+  const ipHash = ip ? createHash('sha256').update(`mcp:${ip}`).digest('hex').slice(0, 16) : null;
+  const limit = consumeRateLimit(`mcp:${ipHash ?? 'unknown'}`, MCP_REQUESTS_PER_MINUTE, 60_000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { jsonrpc: '2.0', id: null, error: { code: JSONRPC_RATE_LIMITED, message: 'Too many requests' } },
+      {
+        status: 429,
+        headers: {
+          ...CORS,
+          'Retry-After': String(limit.retryAfterSec),
+          'X-RateLimit-Limit': String(MCP_REQUESTS_PER_MINUTE),
+          'X-RateLimit-Remaining': '0',
+        },
+      },
+    );
+  }
+
+  let body: unknown;
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, { status: 400, headers: CORS });
   }
-  const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim();
-  const ctx: Ctx = { ua: req.headers.get('user-agent'), ipHash: ip ? createHash('sha256').update(`mcp:${ip}`).digest('hex').slice(0, 16) : null };
+  const ctx: Ctx = { ua: req.headers.get('user-agent'), ipHash };
+  const batch = oversizedBatch(body);
+  if (batch) {
+    return NextResponse.json({ jsonrpc: '2.0', id: null, error: batch }, { status: 400, headers: CORS });
+  }
   if (Array.isArray(body)) {
     const out = (await Promise.all(body.map((m) => handle(m, ctx)))).filter(Boolean);
     return out.length ? NextResponse.json(out, { headers: CORS }) : new NextResponse(null, { status: 202, headers: CORS });
