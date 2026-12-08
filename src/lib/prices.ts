@@ -27,7 +27,10 @@ export type PriceType = 'crypto' | 'equity' | 'theme';
  * A crypto asset_class majority must not switch these onto the token.
  */
 export const EQUITY_DESPITE_CRYPTO: Record<string, string> = {
-  ANT: 'Technology',
+  ANT: 'Technology', // Anthropic, not Aragon
+  // Equity-majority voices (not the token). Chevron, not Convex. Cheesecake Factory, not PancakeSwap.
+  CVX: 'Energy',
+  CAKE: 'Consumer Discretionary',
 };
 
 export function isEquityDespiteCrypto(ticker: string): boolean {

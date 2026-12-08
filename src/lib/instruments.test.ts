@@ -8,7 +8,7 @@ import {
   presentClosedCall,
   presentOpenPosition,
   summarizeHitRate,
-  tickerReadFilter,
+  tickerQueryKeys,
   tickerSpellings,
 } from './instruments';
 import { isPriceable, storedAnalystEntryPrice } from './prices';
@@ -128,8 +128,9 @@ describe('listing dates and private companies', () => {
     assert.ok(tickerSpellings('ANT').includes('ANTHROPIC'));
     assert.ok(tickerSpellings('ANT').includes('$ANTHROPIC'));
     assert.ok(tickerSpellings('$ANTHROPIC').includes('Anthropic'));
-    assert.match(tickerReadFilter('ANTHROPIC'), /ticker\.ilike\.ANT\b/);
-    assert.match(tickerReadFilter('ANT'), /ticker\.ilike\."\$ANTHROPIC"/);
+    assert.ok(tickerQueryKeys('ANTHROPIC').includes('ANT'));
+    assert.ok(tickerQueryKeys('$ANTHROPIC').includes('$ANT'));
+    assert.ok(tickerQueryKeys('ANT').includes('Anthropic'));
 
     assert.equal(storedAnalystEntryPrice('ANTHROPIC', 'equity', [], 115, POST_ANT), 115);
     assert.equal(storedAnalystEntryPrice('$ANTHROPIC', 'equity', [], 115, '2026-12-01'), 115);
@@ -141,6 +142,17 @@ describe('listing dates and private companies', () => {
     assert.equal(isScoredInstrument('Anthropic', '2026-07-27'), false);
     assert.equal(isPriceable('ANTHROPIC', 'equity'), true);
     assert.equal(isPriceable('Anthropic', 'sector'), true);
+  });
+
+  it('rejects filter punctuation instead of building a query string', () => {
+    for (const bad of ['%', '_', '"', ',', 'ANT%', 'A_T', 'ANT",id.eq.1', 'ANT,OR', "ANT'", 'ANT OR 1=1', 'ANT ANT']) {
+      assert.deepEqual(tickerQueryKeys(bad), [], bad);
+    }
+    assert.deepEqual(tickerQueryKeys(''), []);
+    const keys = tickerQueryKeys('ANT');
+    assert.ok(keys.every((key) => !/[%_",]/.test(key)));
+    assert.ok(keys.includes('ANT'));
+    assert.ok(keys.includes('$ANT'));
   });
 
   it('themes stay unpriced', () => {

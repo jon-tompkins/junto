@@ -1,4 +1,4 @@
-import { canonicalTicker, tickerSpellings } from '@/lib/instruments';
+import { tickerQueryKeys } from '@/lib/instruments';
 import { getSupabase } from './client';
 import { extractTickers } from '@/lib/utils/tickers';
 import type { NewsletterRun, NewsletterRunStatus } from '@/types';
@@ -170,12 +170,14 @@ export async function getPublicDeliveredRuns(limit = 2000): Promise<PublicArchiv
 // Public dispatches that mention a given ticker, newest first. Powers the
 // /tickers/[ticker] search/coverage page.
 export async function getPublicRunsByTicker(ticker: string, limit = 60): Promise<PublicArchiveRun[]> {
+  const keys = tickerQueryKeys(ticker);
+  if (!keys.length) return [];
   const { data, error } = await supabase()
     .from('newsletter_runs')
     .select('id, newsletter_id, subject, generated_at, tickers, newsletters_v2!inner(name, is_public)')
     .eq('status', 'delivered')
     .eq('newsletters_v2.is_public', true)
-    .overlaps('tickers', tickerSpellings(canonicalTicker(ticker)))
+    .overlaps('tickers', tickerQueryKeys(ticker))
     .order('generated_at', { ascending: false })
     .limit(limit);
   if (error) {

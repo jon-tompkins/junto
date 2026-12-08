@@ -4,7 +4,7 @@ import { isPositionActive } from '@/lib/position-freshness';
 import { getStack } from './read';
 import { PHASE_LABEL, PHASE_BLURB, PHASE_SCORE } from './phase';
 import { MEME_LABEL, NARRATIVE_LABEL, crowdVsTape } from './sentiment';
-import { canonicalTicker, isScoredInstrument, tickerReadFilter } from '@/lib/instruments';
+import { canonicalTicker, isScoredInstrument, tickerQueryKeys } from '@/lib/instruments';
 
 const pct = (x: number | null | undefined) => (x == null ? 'n/a' : `${x >= 0 ? '+' : ''}${x.toFixed(1)}%`);
 const MAX_CALLS = 40;
@@ -14,16 +14,19 @@ const MAX_CALLS = 40;
  *  and the latest social summary. Returns null when there's nothing to ground on. */
 export async function buildTickerContext(ticker: string): Promise<{ text: string; calls: number } | null> {
   const t = canonicalTicker(ticker);
+  const keys = tickerQueryKeys(t);
   const supabase = getSupabase();
   const [stack, summary, posRes] = await Promise.all([
     getStack(t).catch(() => null),
     getTickerSummary(t).catch(() => null),
-    supabase
-      .from('source_positions')
-      .select('source_id, stance, conviction, since, last_mentioned, note, target_price, entry_price, mark_return_pct, is_reaction')
-      .or(tickerReadFilter(t))
-      .order('last_mentioned', { ascending: false })
-      .limit(200),
+    keys.length
+      ? supabase
+          .from('source_positions')
+          .select('source_id, stance, conviction, since, last_mentioned, note, target_price, entry_price, mark_return_pct, is_reaction')
+          .in('ticker', keys)
+          .order('last_mentioned', { ascending: false })
+          .limit(200)
+      : Promise.resolve({ data: [] as never[] }),
   ]);
   const pos = (posRes.data ?? []) as Array<{
     source_id: string; stance: string; conviction: number | null; since: string | null; last_mentioned: string | null;
@@ -56,6 +59,8 @@ export async function buildTickerContext(ticker: string): Promise<{ text: string
     );
     const split = crowdVsTape(stack.narrative, PHASE_SCORE[stack.self.phase], PHASE_LABEL[stack.self.phase]);
     if (split) out.push(`CROWD VS TAPE: ${split.text}`);
+  } else if (stack?.insufficient) {
+    out.push(`\nTECHNICALS: insufficient history.${stack.close != null ? ` Last price ${stack.close}.` : ''}`);
   } else {
     out.push('\nTECHNICALS: no daily trend read for this ticker.');
   }

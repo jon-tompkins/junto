@@ -30,6 +30,16 @@ describe('equity symbols that collide with a crypto token', () => {
     assert.equal(yahooSymbol('Anthropic'), 'ANT');
     assert.equal(benchmarkTicker('ANT'), 'SPY');
     assert.equal(benchmarkTicker('ANTHROPIC'), 'SPY');
+
+    // Voices are equity-majority. The static crypto list must not win.
+    assert.equal(classifyTicker('CVX'), 'equity');
+    assert.equal(classifyTicker('CAKE'), 'equity');
+    assert.equal(yahooSymbol('CVX'), 'CVX');
+    assert.equal(yahooSymbol('CAKE'), 'CAKE');
+    assert.equal(resolveListedClass('CVX', 10), 'equity');
+    assert.equal(resolveListedClass('CAKE', 10), 'equity');
+    assert.equal(equitySectorFallback('CVX'), 'Energy');
+    assert.equal(equitySectorFallback('CAKE'), 'Consumer Discretionary');
   });
 
   it('still lets a crypto majority pick the coin when the symbol is not a known equity', () => {

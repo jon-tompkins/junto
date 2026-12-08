@@ -88,10 +88,12 @@ export function isTickerAlias(ticker: string): boolean {
   return Object.prototype.hasOwnProperty.call(TICKER_ALIASES, upper);
 }
 
+/** Letters, digits, and a dot. No LIKE wildcards and no filter punctuation. */
+const QUERY_TICKER = /^[A-Za-z][A-Za-z0-9.]{0,14}$/;
+
 /**
  * Stored spellings that should be read together with this symbol.
- * Cashtag forms are included. Matching is case-sensitive; use tickerReadFilter
- * when the query should also catch "Anthropic".
+ * Cashtag forms are included. These are exact keys for `.in()` / `.eq()`, not a filter string.
  */
 export function tickerSpellings(ticker: string): string[] {
   const canon = canonicalTicker(ticker);
@@ -108,14 +110,20 @@ export function tickerSpellings(ticker: string): string[] {
   return [...out];
 }
 
-/** PostgREST `or` filter: every spelling of this symbol, case-insensitive. */
-export function tickerReadFilter(ticker: string, column = 'ticker'): string {
-  return tickerSpellings(ticker)
-    .map((spelling) => {
-      const value = /[^A-Za-z0-9.]/.test(spelling) ? `"${spelling}"` : spelling;
-      return `${column}.ilike.${value}`;
-    })
-    .join(',');
+/**
+ * Exact spellings safe to pass to `.in()` / `.eq()`.
+ * Anything with `%`, `_`, `"`, `,`, or other non-symbol characters is rejected
+ * so it cannot be interpolated into a PostgREST filter.
+ */
+export function tickerQueryKeys(ticker: string): string[] {
+  const stripped = (ticker ?? '').trim().replace(/^\$+/, '');
+  if (!QUERY_TICKER.test(stripped)) return [];
+  const canon = canonicalTicker(stripped);
+  if (!QUERY_TICKER.test(canon)) return [];
+  return tickerSpellings(canon).filter((spelling) => {
+    const body = spelling.replace(/^\$+/, '');
+    return QUERY_TICKER.test(body);
+  });
 }
 
 function strippedKey(ticker: string): string {

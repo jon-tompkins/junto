@@ -37,6 +37,19 @@ function netLabel(net: number): { text: string; cls: string } {
 /** Market → sector → industry → name, each with its trend phase. Server component. */
 export async function HeadwindsCard({ ticker }: { ticker: string }) {
   const [stack, series] = await Promise.all([getStack(ticker).catch(() => null), getSeries(ticker)]);
+  if (stack?.insufficient) {
+    const px = stack.close;
+    return (
+      <section className="mb-8 rounded-lg border border-[rgb(var(--t-brass)/0.18)] bg-surface p-4">
+        <h2 className="text-[11px] uppercase tracking-wide text-brass/70 font-[var(--font-oswald)] mb-1">Tape</h2>
+        <p className="text-sm text-parchment/80">insufficient history</p>
+        {px != null && (
+          <p className="mt-1 text-sm font-mono text-parchment/90">${px.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+        )}
+        <p className="mt-2 text-xs text-parchment/50">Not enough daily bars for a trend phase yet.</p>
+      </section>
+    );
+  }
   if (!stack || !stack.self) return null;
   const { tiers, net, self, narrative, memetics } = stack;
   const nl = net == null ? null : netLabel(net);

@@ -1,5 +1,7 @@
 import { getSupabase } from '@/lib/db/client';
 import { canonicalTicker } from '@/lib/instruments';
+import { equitySectorFallback } from '@/lib/prices';
+import { technicalsMismatch } from '@/lib/technicals/class';
 import { BENCHMARK_BY_TICKER, industryEtf, sectorEtf } from '@/lib/technicals/universe';
 import { getSourceHitRates } from '@/lib/leaderboard';
 
@@ -71,26 +73,30 @@ export async function loadTickerRows() {
       const m = r.metrics ?? {};
       const rd = (v: any) => (typeof v === "number" ? Math.round(v * 100) / 100 : null);
       const bench = BENCHMARK_BY_TICKER.get(r.ticker);
-      const secEtf = r.sector === 'Crypto' ? 'BTC' : sectorEtf(r.sector); // crypto's "sector" benchmark is BTC
-      const indEtf = industryEtf(r.industry);
+      // A stored coin profile for a symbol that now resolves as equity is not served.
+      const stale = technicalsMismatch(r.ticker, r);
+      const sector = stale ? (equitySectorFallback(r.ticker) ?? null) : (r.sector ?? null);
+      const secEtf = stale ? null : (r.sector === 'Crypto' ? 'BTC' : sectorEtf(r.sector)); // crypto's "sector" benchmark is BTC
+      const indEtf = stale ? null : industryEtf(r.industry);
       const s = social.get(r.ticker);
       const n = s ? s.bull + s.bear : 0;
       return {
         ticker: r.ticker,
         kind: bench?.tier ?? r.kind ?? 'name',
         label: bench?.label ?? null,
-        sector: r.sector ?? null,
-        industry: r.industry ?? null,
-        phase: r.phase ?? null,
-        prev_phase: r.prev_phase ?? null,
-        phase_since: r.phase_since ?? null,
-        as_of: r.as_of ?? null,
-        close: rd(m.close),
-        r20: m.r20 ?? null,
-        r60: m.r60 ?? null,
-        d50: m.d50 ?? null,
-        d200: m.d200 ?? null,
-        offHigh: m.offHigh ?? null,
+        sector,
+        industry: stale ? null : (r.industry ?? null),
+        phase: stale ? null : (r.phase ?? null),
+        prev_phase: stale ? null : (r.prev_phase ?? null),
+        phase_since: stale ? null : (r.phase_since ?? null),
+        as_of: stale ? null : (r.as_of ?? null),
+        close: stale ? null : rd(m.close),
+        r20: stale ? null : (m.r20 ?? null),
+        r60: stale ? null : (m.r60 ?? null),
+        d50: stale ? null : (m.d50 ?? null),
+        d200: stale ? null : (m.d200 ?? null),
+        offHigh: stale ? null : (m.offHigh ?? null),
+        insufficient: stale,
         sector_etf: secEtf,
         sector_phase: secEtf ? phaseOf.get(secEtf) ?? null : null,
         industry_etf: indEtf,

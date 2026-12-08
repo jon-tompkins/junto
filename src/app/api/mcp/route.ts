@@ -2,7 +2,8 @@ import { NextRequest, NextResponse, after } from 'next/server';
 import { createHash } from 'crypto';
 import { getSupabase } from '@/lib/db/client';
 import { getSourceHitRates } from '@/lib/leaderboard';
-import { canonicalTicker, isScoredInstrument, presentOpenPosition, tickerReadFilter } from '@/lib/instruments';
+import { canonicalTicker, isScoredInstrument, presentOpenPosition, tickerQueryKeys } from '@/lib/instruments';
+import { equitySectorFallback, fetchCurrentPrice, isEquityDespiteCrypto } from '@/lib/prices';
 import { getProfileByHandle, getTickerSupporters } from '@/lib/db/source-analyst-profiles';
 import type { SupportEntry } from '@/lib/synthesis/supports';
 import { PHASES, PHASE_BLURB } from '@/lib/technicals/phase';
@@ -128,7 +129,8 @@ async function screen(a: any) {
 
 async function ticker(a: any) {
   const t = canonicalTicker(String(a.ticker ?? ''));
-  if (!t) throw new Error('ticker is required');
+  const keys = tickerQueryKeys(String(a.ticker ?? ''));
+  if (!t || !keys.length) throw new Error('ticker is required');
   const rows = await getTickerRows();
   const row = rows.find((r) => r.ticker === t);
   const sb = getSupabase();
@@ -136,7 +138,7 @@ async function ticker(a: any) {
   const [posRes, hits] = await Promise.all([
     sb.from('source_positions')
       .select('source_id, stance, since, last_mentioned, conviction, mentions, note, mark_return_pct')
-      .or(tickerReadFilter(t))
+      .in('ticker', keys)
       .gte('last_mentioned', liveCut)
       .order('last_mentioned', { ascending: false })
       .limit(200),
@@ -188,7 +190,28 @@ async function ticker(a: any) {
       retweeted_at: s.retweeted_at,
     })),
   };
+  const supportersOnly = voices.length === 0 && supporters.accounts.length > 0;
   const web = `https://www.myjunto.xyz/tickers/${encodeURIComponent(t)}`;
+  // Stored coin technicals are blanked in the feed. A known equity with no phase
+  // (ANT's 13 sessions, or CVX/CAKE until the equity bars are written) is not a token price.
+  if ((!row || row.insufficient) && isEquityDespiteCrypto(t)) {
+    const close = await fetchCurrentPrice(t);
+    return {
+      ticker: t,
+      sector: equitySectorFallback(t) ?? undefined,
+      phase: null,
+      close,
+      note: supportersOnly
+        ? 'insufficient history. No tracked positions. Only unscored retweet supports. These are not a stance and are not scored.'
+        : 'insufficient history',
+      live_days: LIVE_DAYS,
+      voice_list: voices.slice(0, 60),
+      wire_mentions: wire.length,
+      ...(supportersOnly ? { positions: [], supporters_only: true as const, found: true } : {}),
+      supporters,
+      web,
+    };
+  }
   if (!row && !voices.length && !supporters.accounts.length) return { ticker: t, found: false, note: 'Not in the myjunto universe and no live voices.' };
   if (!row && !voices.length) {
     return {

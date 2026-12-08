@@ -1,6 +1,7 @@
 import { getSupabase } from '@/lib/db/client';
 import { canonicalTicker, tickerSpellings } from '@/lib/instruments';
 import { isPriceable, resolveListedClass, type AssetClass } from '@/lib/prices';
+import { shortHistoryAction } from './class';
 import { fetchBars } from './bars';
 import { buildSeries } from './series';
 import { classifyPhase } from './phase';
@@ -132,6 +133,22 @@ export async function refreshTechnicals(opts: { budgetMs?: number; concurrency?:
     const got = await fetchBars(ticker, bench && ticker !== 'BTC' ? 'etf' : cls === 'crypto' ? 'crypto' : undefined);
     const res = got && classifyPhase(got.bars);
     if (!got || !res) {
+      // A listed equity with fewer than MIN_BARS sessions (ANT since 2026-11-19)
+      // cannot grow a phase yet. Drop a stored coin row so it is not served
+      // until the equity itself has enough history. The next cron no-ops.
+      const prev = existing.get(ticker);
+      if (got && shortHistoryAction({
+        ticker,
+        barCount: got.bars.c.length,
+        storedSector: prev?.sector ?? null,
+        cryptoVote: labelVotes.get(ticker) ?? 0,
+      }) === 'clear') {
+        const { error } = await supabase.from('ticker_technicals').delete().eq('ticker', ticker);
+        if (error) throw error;
+        existing.delete(ticker);
+        written++;
+        return;
+      }
       noData++;
       return;
     }
