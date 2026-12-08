@@ -351,8 +351,12 @@ export async function POST(req: NextRequest) {
   return out ? NextResponse.json(out, { headers: CORS }) : new NextResponse(null, { status: 202, headers: CORS });
 }
 
-// No server-initiated stream; GET is just a human-readable pointer.
-export async function GET() {
+// No server-initiated stream. Per the Streamable HTTP spec, a client GET asking for SSE must get 405
+// (a 200 JSON body there can stall clients that probe for a stream); browsers still get the pointer.
+export async function GET(req: NextRequest) {
+  if ((req.headers.get('accept') ?? '').includes('text/event-stream')) {
+    return new NextResponse(null, { status: 405, headers: { ...CORS, Allow: 'POST, OPTIONS' } });
+  }
   return NextResponse.json(
     { name: 'myjunto MCP', transport: 'streamable-http', endpoint: 'POST https://www.myjunto.xyz/api/mcp', tools: TOOLS.map((t) => t.name) },
     { status: 200, headers: CORS },

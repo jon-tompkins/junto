@@ -28,6 +28,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${baseUrl}/trades`, lastModified: new Date(), changeFrequency: 'daily', priority: 0.7 },
     // Sign-in-gated pages (/login, /create, /credits→/settings) stay out: they waste crawl budget.
     { url: `${baseUrl}/docs`, lastModified: new Date(), changeFrequency: 'monthly', priority: 0.7 },
+    { url: `${baseUrl}/docs/mcp`, lastModified: new Date(), changeFrequency: 'monthly', priority: 0.6 },
   ];
 
   let newsletterPages: MetadataRoute.Sitemap = [];

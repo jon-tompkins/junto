@@ -384,6 +384,13 @@ export default function DocsPage() {
             >
               Full API reference →
             </Link>
+            <p className="text-sm text-parchment/70 pt-2">
+              Using Claude, ChatGPT or Cursor? Connect the free{' '}
+              <Link href="/docs/mcp" className="text-brass hover:underline">
+                myjunto MCP server
+              </Link>{' '}
+              and ask about any ticker in plain English. No key needed.
+            </p>
           </div>
         </section>
 
