@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth';
 import { getSupabase } from '@/lib/db/client';
 import { deductCredits } from '@/lib/db/credits';
 import { getAnthropic, HAIKU_MODEL } from '@/lib/synthesis/client';
+import { PRONOUN_RULE } from '@/lib/synthesis/prompts';
 import { authLimiter } from '@/lib/rate-limit';
 import { recordCost, anthropicHaikuCostCents } from '@/lib/costs';
 
@@ -27,7 +28,8 @@ STRICT RULES:
 - Always cite which sources/handles are saying what
 - When asked about a specific ticker, check BOTH the tracked positions AND recent tweets before saying it's not relevant
 
-Start every response with a brief disclaimer: "Based on recent content from your junto sources:"`;
+- Each tracked position is labeled with its asset class in [brackets] (crypto, equity, sector/commodity/index). When the question is about one asset class (e.g. "any crypto?", "what stocks?"), include ONLY positions labeled with that class. A coin-like symbol labeled equity is a stock (e.g. BB = BlackBerry); index futures (NQ, ES) and commodities (GOLD, oil) are not crypto — leave them out of crypto answers unless asked.
+Start every response with a brief disclaimer: "Based on recent content from your junto sources:"${PRONOUN_RULE}`;
 
 // Pre-flight topic check prompt — relaxed to accept ticker-specific questions
 const TOPIC_CHECK_PROMPT = `Is this question related to financial markets, investments, stocks, crypto, trading, economics, business, or a specific stock ticker? Reply with only YES or NO.`;
@@ -187,7 +189,7 @@ export async function POST(req: NextRequest) {
         const positions = p.positions || {};
         const posEntries = Object.entries(positions)
           .map(([ticker, pos]: [string, any]) => {
-            let line = `${ticker}: ${pos.stance}`;
+            let line = `${ticker}${pos.asset_class ? ` [${pos.asset_class}${Array.isArray(pos.aliases) && pos.aliases.length ? `, aka ${pos.aliases.slice(0, 2).join('/')}` : ''}]` : ''}: ${pos.stance}`;
             if (pos.note) line += ` — ${pos.note}`;
             if (pos.since) line += ` (since ${pos.since})`;
             if (pos.target_price) line += ` [target: $${pos.target_price}]`;
