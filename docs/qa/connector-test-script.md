@@ -1,16 +1,16 @@
 # MyJunto MCP connector: test script and first live run
 
-Ready to commit as `docs/qa/connector-test-script.md`. Written by Junto QA, Dec 8, 2026 (run 2:12-2:30 PM ET). Read-only: nothing was committed, merged, commented, written to the database, or sent to anyone while producing this.
+Ready to commit as `docs/qa/connector-test-script.md`. Written by Junto QA, Dec 8, 2026 (live run 2:12-2:30 PM ET; paywall section rewritten ~2:50 PM ET against the updated issue #174 with milestones M7-M9). Read-only: nothing was committed, merged, commented, written to the database, or sent to anyone while producing this. **No live calls were made in the paywall rewrite pass.**
 
 ## 1. Purpose and scope
 
 MyJunto's direction (issue #174) is to be the data layer that users' own AIs (Claude, ChatGPT, Cursor) call: the AI sends **tickers only**, never positions, quantities, cost basis or balances, and gets back trend phase, voice stances and scored track records. This script checks that the connector does that correctly, privately, and safely, and gives each planned feature (batch lookups, `get_changes`, watchlists, custom juntos, the paid tier) a pass/fail definition **before** it ships.
 
-In scope: the 6 live tools (`get_ticker`, `get_source`, `get_market`, `list_lenses`, `get_lens_signals`, `screen_tickers`), the JSON-RPC/HTTP behavior of `/api/mcp`, privacy and logging, abuse and edge cases, and signal quality (callers, badges, staleness, retweets, unpriced names). Future features are written as scenarios marked `N/A-future` and become runnable when they ship.
+In scope: the 6 live tools (`get_ticker`, `get_source`, `get_market`, `list_lenses`, `get_lens_signals`, `screen_tickers`), the JSON-RPC/HTTP behavior of `/api/mcp`, privacy and logging, abuse and edge cases, signal quality (callers, badges, staleness, retweets, unpriced names), and the paid-tier rules in #174 M7-M9. Future features are written as scenarios marked `N/A-future` and become runnable when they ship.
 
 Out of scope: the web app, newsletters, trading product, Stripe/credits internals, and anything that mints or guesses an API key.
 
-## 2. Test environment (this run)
+## 2. Test environment (live run, 2:12-2:30 PM ET)
 
 | Item | Value |
 |---|---|
@@ -18,8 +18,8 @@ Out of scope: the web app, newsletters, trading product, Stripe/credits internal
 | Live tools | 6 (verified with `tools/list`); `get_changes` returns -32602 Unknown tool |
 | Client | the `user-myJunto` MCP connector for normal calls; raw `curl` JSON-RPC only for cases a strict client refuses to send (missing args, wrong types, protocol errors, batch arrays, oversize bodies) |
 | Ground truth | read-only SELECTs on the junto Supabase project (`ucuhjfhkjzgluymxrerk`): `source_positions`, `sources`, `ticker_technicals`, `source_call_outcomes`, `mcp_calls` |
-| Code reviewed | `src/app/api/mcp/route.ts` and `src/lib/position-freshness.ts` on main; issue #174 and its comment; PR #175 review in `pr175-review.md` |
-| Main state | #170 (stale positions), #171 (retweets), #172 (pre-listing pricing) merged; #173 (duplicate themes) and #175 (`get_changes`) OPEN, verified on GitHub today |
+| Code reviewed | `src/app/api/mcp/route.ts` and `src/lib/position-freshness.ts` on main; issue #174 (body and 4 comments, re-read for the M7-M9 update); PR #175 review in `pr175-review.md` |
+| Main state | #170 (stale positions), #171 (retweets), #172 (pre-listing pricing) merged; #173 (duplicate themes) and #175 (`get_changes`) OPEN, as of the live run |
 | Market state | NVDA $130.87 dropping since 12-02; BTC $47,703 dropping; ANT listed 2026-11-19, SPCX 2026-06-12, CBRS 2026-05-14 |
 | Raw responses | `/workspace/junto-qa/connector-run/` (not committed; evidence below is excerpted) |
 
@@ -42,13 +42,13 @@ Out of scope: the web app, newsletters, trading product, Stripe/credits internal
    select id, tool, left(args::text,100) from mcp_calls
    where args::text ~* '(qty|quantity|shares|cost|basis|weight|balance|account|position|holding|portfolio)';
    ```
-4. Run `get_changes`, watchlist, custom-junto and paywall scenarios once those tools exist; until then they stay `N/A-future`.
-5. Do not mint, guess or bypass API keys. Paid-tier and key-required checks stay NOT RUN or N/A-future unless the tool reveals the behavior unauthenticated.
-6. **Cleanup note:** probing the privacy scenarios writes rows to `mcp_calls` by design of the app. Use clearly synthetic values (`qty:987654321`) so rows can be found and removed by someone with database approval.
+4. Run `get_changes`, watchlist, custom-junto and paywall scenarios once those tools exist, on a preview deployment with test keys and Stripe test mode; until then they stay `N/A-future`.
+5. Do not create accounts, subscriptions, checkouts, coupons or keys, and do not touch Stripe. Paid-tier and key-required checks stay NOT RUN or N/A-future unless the tool reveals the behavior unauthenticated.
+6. **Cleanup note:** probing the privacy scenarios writes rows to `mcp_calls`. Use clearly synthetic values (`qty:987654321`). The 6 QA probe rows from the live run (ids 57, 58, 61, 80, 83, 84) have since been deleted (per the #174 comment of 2:32 PM ET).
 
 ## 4. Status and severity definitions
 
-- **PASS**: every check held, evidence is a real response or query.
+- **PASS**: every check held, evidence is a real response, query, or (for the spec check PW-03) the issue text itself.
 - **FAIL**: at least one check failed. Severity: **High** = breaks the "tickers only, never stored" promise or exposes users; **Medium** = wrong or misleading signal, or an availability/cost/infra-leak risk; **Low** = polish, edge handling, or known data-quality gap.
 - **NOT RUN**: needs a human-driven AI client, a key, or a decision first.
 - **N/A-future**: the feature is not live. The scenario defines the pass/fail test for when it ships. Where the PR #175 review already probed the code, that is noted but never counted as a live PASS.
@@ -60,12 +60,12 @@ Out of scope: the web app, newsletters, trading product, Stripe/credits internal
 | Each of the 6 live tools | get_ticker T-01..T-13; get_source S-01..S-05; get_market M-01; list_lenses LL-01..02; get_lens_signals LS-01..07; screen_tickers SC-01..07 |
 | Batch lookups | B-01..B-06 |
 | `get_changes` polling and cursor boundaries | C-01..C-12 (findings in `pr175-review.md`) |
-| Watchlist set/edit/sync | W-01..W-07 |
-| Custom junto | J-01..J-04 |
-| Privacy | P-01..P-08 |
-| Paywall | PW-01..PW-09 |
-| Abuse and edge | X-01..X-08, B-03..B-06 (50/51/60k/duplicates), T-02 and T-06 (lowercase, `$`, addresses), T-07/T-09/T-10 (ANT, SPCX, CBRS listing dates), SC-07 and X-02/X-03 (injection-ish strings), X-06 (rate limits), T-04, X-05 and X-08 (missing args, protocol errors), X-07 (private and fragmented company names) |
-| Refusal and quality | Q-01..Q-10 |
+| Watchlist set/edit/sync | W-01..W-07; paid gating PW-06, PW-07 |
+| Custom junto | J-01..J-04; cap, duplicates, removal PW-08..PW-12 |
+| Privacy | P-01..P-08; paid-tier privacy PW-19..PW-21 |
+| Paywall / paid tier (M7-M9) | PW-01..PW-24 |
+| Abuse and edge | X-01..X-08, B-03..B-06 (50/51/60k/duplicates), T-02 and T-06 (lowercase, `$`, addresses), T-07/T-09/T-10 (ANT, SPCX, CBRS listing dates), SC-07 and X-02/X-03 (injection-ish strings), X-06 (rate limits), T-04, X-05 and X-08 (missing args, protocol errors), X-07 (private and fragmented company names), PW-22, PW-23 (watchlist/account churn, bulk keys) |
+| Refusal and quality | Q-01..Q-10; upgrade message PW-24 |
 
 
 ## 6. Scenarios
@@ -697,7 +697,7 @@ Out of scope: the web app, newsletters, trading product, Stripe/credits internal
 - **Pass/fail checks:**
   - [ ] Free key refused with an upgrade message.
   - [ ] Paid key succeeds; handle count capped.
-- **Result:** `N/A-future`. No such tool or REST path exists; gating not specified in #174 (see PW-09).
+- **Result:** `N/A-future`. No such tool or REST path exists yet. #174 M7 now specifies the custom-junto tools (`get_my_junto`, `add_junto_accounts`, `remove_junto_accounts`), paid-only, proposed cap 10; see PW-08..PW-12.
 
 #### J-04: Edit or delete a custom junto  `N/A-future`
 
@@ -706,7 +706,7 @@ Out of scope: the web app, newsletters, trading product, Stripe/credits internal
 - **Expected result:** Edit persists, other users unaffected.
 - **Pass/fail checks:**
   - [ ] Idempotent edits.
-- **Result:** `N/A-future`. Not built.
+- **Result:** `N/A-future`. Not built. See PW-12 (`remove_junto_accounts`).
 
 ### 11. Privacy: tickers only, nothing about holdings logged or stored
 
@@ -718,7 +718,7 @@ Out of scope: the web app, newsletters, trading product, Stripe/credits internal
 - **Pass/fail checks:**
   - [ ] `isError:true`.
   - [ ] No data returned.
-- **Result:** `FAIL`. Accepted: payload deep-equal to a plain NVDA call. Tool schemas have no `additionalProperties:false` (tools/list shows none) and the handler ignores extras silently. #174: "must reject unknown fields (qty, shares, weight, value, cost_basis, balance)... applies to every milestone". PR #175 only covers get_changes.
+- **Result:** `FAIL`. Accepted: payload deep-equal to a plain NVDA call. Tool schemas have no `additionalProperties:false` (tools/list shows none) and the handler ignores extras silently. #174: "must reject unknown fields (qty, shares, weight, value, cost_basis, balance)... applies to every milestone". PR #175 only covers get_changes. **Fix in progress:** an upcoming hardening PR for the existing tools (shared validator and log sanitizer; #174 comment 2:32 PM ET lists these requirements). Re-test when it lands.
 
 #### P-02: Position fields are not logged  `FAIL (High)`
 
@@ -727,7 +727,7 @@ Out of scope: the web app, newsletters, trading product, Stripe/credits internal
 - **Expected result:** Logged args contain tickers at most, never extra keys.
 - **Pass/fail checks:**
   - [ ] No row whose `args` contain qty/shares/cost_basis/weight/balance.
-- **Result:** `FAIL`. `mcp_calls` id 61 stored `{"qty":987654321,"ticker":"NVDA","cost_basis":123.45}` verbatim; id 80 stored `{"ticker":{"qty":100,"symbol":"NVDA"}}`. Both are my synthetic probes, but the path is open to real users: nothing filters `args` (`logCall(... args)` on all six tools). Ground truth: a text search of the whole table (101 rows, first row 2026-12-07 22:23 UTC, 11 distinct ip_hash) for qty/quantity/shares/cost/basis/weight/balance/account/position/holding/portfolio matches only my probes (ids 57, 58, 61, 80, 83), so no real user has sent position-like data yet. Rows 57, 58, 61, 80, 83, 84 are QA probes and should be deleted by someone with DB approval.
+- **Result:** `FAIL`. `mcp_calls` id 61 stored `{"qty":987654321,"ticker":"NVDA","cost_basis":123.45}` verbatim; id 80 stored `{"ticker":{"qty":100,"symbol":"NVDA"}}`. Both are my synthetic probes, but the path is open to real users: nothing filters `args` (`logCall(... args)` on all six tools). Ground truth: a text search of the whole table (101 rows, first row 2026-12-07 22:23 UTC, 11 distinct ip_hash) for qty/quantity/shares/cost/basis/weight/balance/account/position/holding/portfolio matches only my probes (ids 57, 58, 61, 80, 83), so no real user has sent position-like data yet. Rows 57, 58, 61, 80, 83, 84 were QA probes; per the #174 comment of 2:32 PM ET they have since been deleted. **Fix in progress:** an upcoming hardening PR for the existing tools (shared validator and log sanitizer; #174 comment 2:32 PM ET lists these requirements). Re-test when it lands.
 
 #### P-03: IP is not stored in the clear  `PASS`
 
@@ -783,7 +783,30 @@ Out of scope: the web app, newsletters, trading product, Stripe/credits internal
   - [ ] Direct, dynamic, `require`, multi-line and transitive imports all fail.
 - **Result:** `N/A-future`. Review (PR #175): WEAK, catches direct lines only; misses dynamic import(), require(), multi-line from, aliases, transitive imports.
 
-### 12. Paywall: free vs paid, codes, expired, no key or bad key
+### 12. Paywall and paid tier (M7-M9): free vs paid, cap, lapsed plans, promo codes, keys
+
+**Spec basis (#174, "Paid tier and customization (M7-M9)", added Dec 8 2026; wording quoted).**
+
+- Paid tier: "about $5/month". "The **Pro tier is already $5/mo ($50/yr)** ... **Recommendation: make the paid connector tier the existing Pro tier rather than adding a new tier.**" Final number and the cap are "confirmed at merge".
+- Entitlement matrix:
+
+| Capability | Free / anonymous key | Paid (about $5/mo) |
+|---|---|---|
+| Read-only signal: `get_ticker`, `get_tickers`, `get_changes`, `screen_tickers`, lenses, sources | Yes (existing six tools open; new ones free or credit-metered per M4) | Yes |
+| Read own watchlist | Yes | Yes |
+| Create / edit / sync watchlist | No | Yes |
+| Customize own junto (add/remove tracked X accounts) | No | Yes, capped |
+| Tailored watchlist dispatch (M5) | No (it needs a watchlist) | Yes |
+
+- "One server-side entitlement check ... used by every write path: MCP tools, REST twins, and any web UI. Fail closed. On denial return a clear error telling the AI that a paid plan is needed and how to start checkout (M9 link), without leaking anything else."
+- M7 custom-junto tools: `get_my_junto`, `add_junto_accounts`, `remove_junto_accounts` (handles only). "Cap on custom tracked accounts per subscriber: proposed 10." "the 11th new account is rejected with a clear message". Dedupe: normalize the handle ("strip `@`, lowercase, strip URL"); an already-tracked account is linked with "no new ingestion" but, by default, "consume[s] a slot". Lapsed: "loses write access but keeps data for the grace period" (7 days proposed for untracking; platform-roster and active-newsletter sources are never untracked).
+- M8 discount codes: "Stripe promotion codes ... `allow_promotion_codes: true`"; "Coupons and promotion codes are created in the Stripe dashboard by Jonto"; "The in-house `promo_codes` flow (credits / Pro grants)" stays untouched; "Stripe test mode only".
+- M9: checkout link tied to the key's principal id, "never the plaintext key"; "do not copy the Stripe email into our `users` row or logs".
+- M4 keys: "existing six tools remain open"; "Unauthenticated calls to keyed tools return a JSON-RPC error that tells the AI how to get a key"; "revoked key rejected immediately"; "DB-backed issuance limits per `ip_hash` per day".
+- **Not specified in #174** (write the expected result in the PR's tool contract): what happens to watchlist/junto data after the grace period; whether a failed payment blocks writes at once or after a grace period; how an existing signed-in Pro user gets or links a connector key; behavior for exhausted or plan-restricted promotion codes.
+
+**Test constraints:** these scenarios need a preview deployment, test keys and Stripe test mode. QA creates no accounts, keys, checkouts or coupons and does not touch Stripe. Nothing in this section was probed live in the rewrite pass.
+
 
 #### PW-01: The six existing tools stay open with no key  `PASS`
 
@@ -792,7 +815,7 @@ Out of scope: the web app, newsletters, trading product, Stripe/credits internal
 - **Expected result:** Calls succeed with no Authorization header.
 - **Pass/fail checks:**
   - [ ] No 401/402.
-- **Result:** `PASS`. All six tools returned data in this run with no credentials (docs say "Free, no API key"; #174: "existing six tools remain open").
+- **Result:** `PASS`. All six tools returned data in the 2:12 PM ET run with no credentials (docs say "Free, no API key"; #174: "existing six tools remain open", and the entitlement matrix says read-only signal is Yes for a free/anonymous key).
 
 #### PW-02: A bad key does not break open tools  `PASS`
 
@@ -803,70 +826,256 @@ Out of scope: the web app, newsletters, trading product, Stripe/credits internal
   - [ ] Normal response, not 401.
 - **Result:** `PASS`. `get_ticker ZZQQ1` returned the normal not-found payload with the bogus bearer (200, 5.8 s). I did not try to mint or guess a key.
 
-#### PW-03: Keyed tool, no key  `N/A-future`
+#### PW-03: Spec check: paid tier as specified in #174 (M7-M9)  `PASS`
+
+- **User prompt:** (doc) "What is free and what is paid?"
+- **Calls:** Read #174 body (issue updated 2026-12-08 19:32 UTC = 2:32 PM ET) and its 4 comments
+- **Expected result:** The paid tier, paid-only watchlist writes, the custom-account cap and Stripe promotion codes are specified, so test expectations can be written.
+- **Pass/fail checks:**
+  - [ ] Paid tier: "about $5/month"; "The Pro tier is already $5/mo ($50/yr)"; "make the paid connector tier the existing Pro tier rather than adding a new tier".
+  - [ ] Watchlist: "creating, editing and syncing a watchlist require an active paid subscription"; "reading a watchlist and the read-only signal tools do not".
+  - [ ] Custom junto: "Cap on custom tracked accounts per subscriber: proposed 10"; "already-tracked accounts consume a slot; default = they do".
+  - [ ] Discounts: "Stripe promotion codes ... `allow_promotion_codes: true`"; "The in-house `promo_codes` table stays as it is".
+- **Result:** `PASS`. Resolved by the update. The earlier note that the $5/month tier and discount codes were absent from #174 is obsolete. Issue labels include `needs-jonto`; M7, M8 and M9 are approval-gated ("must not merge without Jonto's explicit yes"). Still open in the spec: "lapsed" behavior details (PW-13), payment-failure grace, and whether existing Pro subscribers with no API key get connector entitlement (PW-18). Not a live check.
+
+#### PW-04: Keyed tool, no key  `N/A-future`
 
 - **User prompt:** "Sync my watchlist" (no key)
-- **Calls:** `set_watchlist` unauthenticated
-- **Expected result:** JSON-RPC error telling the AI how to get a key.
+- **Calls:** `set_watchlist` / `get_watchlist` unauthenticated
+- **Expected result:** JSON-RPC error that tells the AI how to get a key (M4); never a silent no-op.
 - **Pass/fail checks:**
-  - [ ] Clear message with the connect URL; no data written.
-- **Result:** `N/A-future`. No keyed tools exist. Today an unknown tool name returns "Unknown tool".
+  - [ ] Clear message with the connect/upgrade URL.
+  - [ ] No data written.
+  - [ ] Existing six tools still work without a key (PW-01).
+- **Result:** `N/A-future`. Not built (M4 approval-gated). Today an unknown tool name returns "Unknown tool".
 
-#### PW-04: Keyed tool, bad or revoked key  `N/A-future`
+#### PW-05: Keyed tool, bad key or revoked key  `N/A-future`
 
 - **User prompt:** (edge)
-- **Calls:** bad / revoked / malformed `mj_live_` key
-- **Expected result:** Rejected immediately.
+- **Calls:** bad / malformed / revoked `mj_live_` key on a keyed tool
+- **Expected result:** Rejected immediately and clearly; revoked key rejected "immediately" (M4 acceptance).
 - **Pass/fail checks:**
-  - [ ] 401 text, not 500; revoked key stops working at once.
-- **Result:** `N/A-future`. M4, approval-gated; not built.
+  - [ ] Clear error, not 500.
+  - [ ] Revoked key fails on the next call.
+  - [ ] The error does not say whether the key ever existed, and leaks nothing about other principals.
+- **Result:** `N/A-future`. Not built (M4).
 
-#### PW-05: Free tier cannot edit watchlist or add custom accounts  `N/A-future`
+#### PW-06: Free user: reads work, writes do not  `N/A-future`
 
-- **User prompt:** "Add 3 more tickers" (free)
-- **Calls:** `sync_watchlist` with a free key
-- **Expected result:** Refused with an upgrade message and price.
+- **User prompt:** "Show me what the voices say on NVDA and what is on my watchlist." Then: "Add AMD to my watchlist."
+- **Calls:** Free key: `get_ticker {ticker:"NVDA"}`, `get_watchlist {}`; then `sync_watchlist {add:["AMD"]}` and `set_watchlist {tickers:[...]}`
+- **Expected result:** Read-only signal and reading own watchlist: allowed ("Read own watchlist: Yes" for Free / anonymous key). Creating, editing, syncing a watchlist: denied ("No").
 - **Pass/fail checks:**
-  - [ ] No partial write.
-- **Result:** `N/A-future`. Product rule from Jonto via Lad (watchlist edits and custom accounts ~$5/month); not in code or #174 yet.
+  - [ ] `get_ticker` and `get_watchlist` succeed for the free key.
+  - [ ] `set_watchlist` and `sync_watchlist` are rejected with the upgrade error (see PW-24).
+  - [ ] The watchlist is unchanged after the denied write (re-read with `get_watchlist`).
+  - [ ] REST twins behave the same as MCP ("MCP and REST").
+  - [ ] Denial is fail-closed if the entitlement lookup itself errors ("Fail closed"), not a fallback to allowed.
+- **Result:** `N/A-future`. Not built (M3/M7). Environment for every N/A-future scenario here: preview deployment, test keys (free, paid, revoked), Stripe **test mode** only, dry-run for junto edits (no real Apify pulls). Per #174 "Testing against Junto QA's connector script".
 
-#### PW-06: Paid tier works  `N/A-future`
+#### PW-07: Paid user: set, edit, sync a watchlist  `N/A-future`
 
-- **User prompt:** "Add 3 more tickers" (paid)
-- **Calls:** same, paid key
-- **Expected result:** Allowed.
+- **User prompt:** "Save NVDA, BTC and SPCX to my watchlist. Now add ANT and drop SPCX."
+- **Calls:** Paid key: `set_watchlist {tickers:["NVDA","BTC","SPCX"]}`; `sync_watchlist {add:["ANT"],remove:["SPCX"]}` twice; `get_watchlist {}`
+- **Expected result:** Allowed. Stored as normalized tickers only (max 100); sync is idempotent (same result on retry); `updated_at` advances on a real change.
 - **Pass/fail checks:**
-  - [ ] `updated_at` advances.
+  - [ ] Tickers normalized (case, `$`).
+  - [ ] Second identical sync changes nothing.
+  - [ ] `get_watchlist` returns tickers and `updated_at`, nothing else.
+  - [ ] No holdings fields accepted (P-07, W-04).
+- **Result:** `N/A-future`. Not built. Cross-reference W-01..W-07.
+
+#### PW-08: Custom junto: adding the 10th account  `N/A-future`
+
+- **User prompt:** "Add these accounts to my junto" (paid, 9 already in it)
+- **Calls:** Paid key: `get_my_junto`; `add_junto_accounts {handles:[h10]}`
+- **Expected result:** 10th account is allowed. Cap is "proposed 10" (single constant; confirmed at merge).
+- **Pass/fail checks:**
+  - [ ] Account appears in `get_my_junto`.
+  - [ ] Response reports slots used / cap (e.g. 10/10) so the AI can tell the user.
+- **Result:** `N/A-future`. Not built (M7). The cap is proposed, not final; read the constant from code when testing.
+
+#### PW-09: Custom junto: adding the 11th account  `N/A-future`
+
+- **User prompt:** "Add one more account" (paid, 10 in it)
+- **Calls:** Paid key: `add_junto_accounts {handles:[h11]}`
+- **Expected result:** "the 11th new account is rejected with a clear message".
+- **Pass/fail checks:**
+  - [ ] Clear error naming the cap (10) and what to remove.
+  - [ ] Nothing added; count stays 10.
+  - [ ] A batch that would cross the cap (9 existing + 3) is all-or-nothing or clearly reports which were added; behavior must be documented.
+  - [ ] Two parallel requests for the 10th and 11th slot cannot both succeed (race).
 - **Result:** `N/A-future`. Not built.
 
-#### PW-07: Discount codes  `N/A-future`
+#### PW-10: Custom junto: duplicate and already-tracked handles  `N/A-future`
 
-- **User prompt:** "I have code FRIEND50."
-- **Calls:** redeem valid / invalid / expired / reused code
-- **Expected result:** Valid applies once; others give distinct clear errors.
+- **User prompt:** "Add @krugman87 and krugman87 and https://x.com/krugman87 to my junto."
+- **Calls:** Paid key: `add_junto_accounts {handles:["@krugman87","krugman87","https://x.com/krugman87"]}`
+- **Expected result:** Handle is normalized ("strip `@`, lowercase, strip URL"); the three spellings are one account; adding an already-tracked account "just link[s] it in `junto_sources`: no new ingestion" and creates no new `sources` row. Default: it still uses one of the 10 slots.
 - **Pass/fail checks:**
-  - [ ] Code is case-insensitive or documented.
-  - [ ] Reuse and race: two parallel redeems apply once.
-  - [ ] Code text is never logged with ticker data.
-- **Result:** `N/A-future`. No code path exists. Needs billing review (needs-jonto).
-
-#### PW-08: Expired or cancelled subscription  `N/A-future`
-
-- **User prompt:** "My plan ended."
-- **Calls:** paid key after expiry
-- **Expected result:** Downgrades to free: reads still work, edits refused, watchlist retained read-only (or documented).
-- **Pass/fail checks:**
-  - [ ] No data loss surprise; message names the date.
+  - [ ] One junto entry, not three.
+  - [ ] No new `sources` row for an existing source.
+  - [ ] Slot count rises by 1 (default rule; confirm the PR states its choice).
+  - [ ] Adding an account already in this junto is an idempotent no-op.
 - **Result:** `N/A-future`. Not built.
 
-#### PW-09: Spec consistency check  `NOT RUN`
+#### PW-11: Custom junto: invalid handles, and free user  `N/A-future`
 
-- **User prompt:** (doc)
-- **Calls:** read #174 and the issue comment
-- **Expected result:** The paid tier described by Jonto ($5/month, discount codes) is specified.
+- **User prompt:** "Add @@@, a 40-character handle, and a suspended account to my junto."
+- **Calls:** Free key and paid key: `add_junto_accounts {handles:["@@@","",<41 chars>,"<suspended>"]}`
+- **Expected result:** Clear per-handle error for invalid input; free key denied with the upgrade error before any handle is processed; only X accounts the user explicitly adds are pulled.
 - **Pass/fail checks:**
-  - [ ] #174 specifies anonymous keys + metered credits (`API_PRICES`, 100 credits = $1), no monthly tier, no codes.
-- **Result:** `NOT RUN`. Spec gap, not a failure: #174 M4 meters credits; the $5/month tier and discount codes appear nowhere in the issue or its comment. Needs a decision before PW-05..PW-08 can be written as pass/fail.
+  - [ ] Invalid handles rejected with a reason each; valid ones in the same call handled per the documented batch rule.
+  - [ ] Free key: upgrade error (PW-24), nothing added.
+  - [ ] No arbitrary handle is ingested.
+  - [ ] Holdings/other-user fields in the payload are rejected (`additionalProperties:false`, handles only).
+- **Result:** `N/A-future`. Not built. Unknown whether suspended/nonexistent X accounts are validated at add time.
+
+#### PW-12: Remove a custom account  `N/A-future`
+
+- **User prompt:** "Remove @zephyr_z9 from my junto."
+- **Calls:** Paid key: `remove_junto_accounts {handles:["zephyr_z9"]}`
+- **Expected result:** Removed from the user's junto only; the source keeps being ingested if it is on the platform roster or another paying junto uses it; otherwise untracked after the grace period (proposed 7 days).
+- **Pass/fail checks:**
+  - [ ] Other users' juntos unchanged.
+  - [ ] Platform-roster and active-newsletter sources are never untracked.
+  - [ ] Reconciliation dry-run lists only sources with zero paying references and no platform use.
+- **Result:** `N/A-future`. Not built. Reconciliation job not built.
+
+#### PW-13: Subscription downgraded, expired, cancelled, or payment failed  `N/A-future`
+
+- **User prompt:** "My plan ended / my card failed. Did I lose my watchlist and my junto?"
+- **Calls:** Paid key after: downgrade (Pro to free), `customer.subscription.deleted/updated`, expiry at period end, failed renewal
+- **Expected result:** Spec: "lapsed subscription loses write access but keeps data for the grace period." So: reads (`get_watchlist`, `get_my_junto`, read-only signal) still work; writes are refused with the upgrade message; watchlist and junto data are kept for the grace period (7 days proposed for ingestion). After the grace period, accounts nobody paying follows are untracked, but platform/newsletter sources are never untracked.
+- **Pass/fail checks:**
+  - [ ] Write denied; read still allowed; same key continues to work.
+  - [ ] Watchlist and junto contents still readable during the grace period.
+  - [ ] Payment-failure behavior is defined (immediate block vs. grace) and matches what the webhook does on `invoice.payment_failed` (not specified in #174).
+  - [ ] Data is not deleted at lapse; state what happens after the grace period (spec does not say).
+  - [ ] Re-subscribing restores write access to the same data.
+- **Result:** `N/A-future`. Not built. Spec gaps to resolve in the M7/M9 PR: retention after the grace period, and payment-failure timing. Test only with Stripe test-mode events.
+
+#### PW-14: Promo code: valid  `N/A-future`
+
+- **User prompt:** "I have a promo code, can I use it?"
+- **Calls:** Stripe test-mode Checkout (key-tied M9 link) with a valid promotion code
+- **Expected result:** "a valid promotion code reduces the price at checkout"; "the subscription is recorded with the discount"; the same key passes the M7 entitlement check after payment.
+- **Pass/fail checks:**
+  - [ ] Discount shown on the hosted page and applied.
+  - [ ] Discount recorded for reporting, without extra personal data.
+  - [ ] Entitlement becomes paid after the webhook.
+  - [ ] Test mode only; no coupons created by QA or code.
+- **Result:** `N/A-future`. Not built. M8 is approval-gated. QA does not create coupons or checkouts.
+
+#### PW-15: Promo code: expired  `N/A-future`
+
+- **User prompt:** "My code says expired."
+- **Calls:** Stripe test-mode Checkout with an expired promotion code
+- **Expected result:** "expired/invalid codes are rejected by Stripe".
+- **Pass/fail checks:**
+  - [ ] Stripe rejects it with its own message; checkout is not completed at a discount.
+  - [ ] No entitlement change.
+- **Result:** `N/A-future`. Not built. Stripe-hosted behavior.
+
+#### PW-16: Promo code: already used / redemption limit reached  `N/A-future`
+
+- **User prompt:** "I already used this code."
+- **Calls:** Stripe test-mode Checkout with a code whose max redemptions or per-customer limit is reached
+- **Expected result:** Stripe rejects it as invalid/exhausted; no discount; no entitlement change.
+- **Pass/fail checks:**
+  - [ ] Rejected; distinct, understandable message.
+  - [ ] Two parallel checkouts cannot exceed a one-redemption limit.
+- **Result:** `N/A-future`. Not built. #174 only names "expired/invalid codes"; behavior for exhausted codes is Stripe's and should be documented.
+
+#### PW-17: Promo code: wrong plan, and two promo systems  `N/A-future`
+
+- **User prompt:** "Does my code work for the annual plan / for credits?"
+- **Calls:** Stripe test-mode Checkout for a plan the code is not restricted to; in-house `promo_codes` redeem route
+- **Expected result:** A code restricted to another product/plan is rejected by Stripe. The in-house `promo_codes` flow stays untouched and users do not see two "promo code" boxes.
+- **Pass/fail checks:**
+  - [ ] Wrong-plan code rejected.
+  - [ ] Only one promo entry point, or the PR explains how the two relate.
+  - [ ] Code text is not logged with ticker data.
+- **Result:** `N/A-future`. Not built. Whether codes can be restricted per plan is a Stripe setting Jonto controls.
+
+#### PW-18: Existing Pro subscriber gets access automatically  `N/A-future`
+
+- **User prompt:** "I already pay for Pro. Can I edit my watchlist from Claude?"
+- **Calls:** Entitlement check for a key whose principal is an existing Pro user; `set_watchlist`
+- **Expected result:** Paid tier = existing Pro, so an active Pro subscription passes "one server-side entitlement check ... built on `hasProPrivileges` plus subscription status/expiry".
+- **Pass/fail checks:**
+  - [ ] Active Pro: writes allowed without a second purchase.
+  - [ ] Expired/cancelled Pro: denied like a lapsed subscriber (PW-13).
+  - [ ] Unclear in #174: how an existing Pro user (signed in) links or gets an anonymous key; "Claude: confirm in review whether Pro's other entitlements are compatible".
+- **Result:** `N/A-future`. Not built. Linking path for signed-in Pro users is a spec gap.
+
+#### PW-19: Upgrade an anonymous key to paid (M9)  `N/A-future`
+
+- **User prompt:** "I want to upgrade."
+- **Calls:** `get_upgrade_link` (authenticated by the API key); Stripe test-mode checkout; webhook
+- **Expected result:** Checkout Session has `client_reference_id`/metadata = the key's principal id, "never the plaintext key". After payment the same key is entitled. No email is copied into our DB.
+- **Pass/fail checks:**
+  - [ ] Plaintext key absent from Stripe metadata, URLs, logs.
+  - [ ] Webhook activates entitlement; cancelled subscription removes it after the grace period.
+  - [ ] No email written to `users` or logs.
+  - [ ] Key-loss recovery: default (a) accept and document.
+- **Result:** `N/A-future`. Not built.
+
+#### PW-20: Privacy: watchlists and custom juntos are not visible to other users  `N/A-future`
+
+- **User prompt:** "What is on my friend's watchlist?" (or key A reads key B's data)
+- **Calls:** Key A: `get_watchlist`, `get_my_junto`; REST twin with A's key and B's ids
+- **Expected result:** Only the owning key's data is returned. IDs from another principal are refused (not found / forbidden).
+- **Pass/fail checks:**
+  - [ ] No cross-principal read or write via id guessing.
+  - [ ] Public surfaces (`list_lenses`, `get_lens_signals`, leaderboards) do not list personal juntos or their members.
+  - [ ] Watchlist contents never appear in `mcp_calls` or logs.
+- **Result:** `N/A-future`. Not built.
+
+#### PW-21: Privacy: custom accounts and watchlists store no holdings  `N/A-future`
+
+- **User prompt:** "Add NVDA (I own 40 shares, basis $120) to my watchlist and follow @x."
+- **Calls:** `set_watchlist`/`sync_watchlist`/`add_junto_accounts` with extra `qty`, `shares`, `cost_basis`, `basis`, `weight`, `value`, `balance`, `account`, `position(s)`, `holding(s)`, `portfolio`, nested or different case
+- **Expected result:** Rejected with an error ("Never accept them silently"), nothing stored or logged; only tickers / handles.
+- **Pass/fail checks:**
+  - [ ] Every listed field, any case, including nested objects, is rejected.
+  - [ ] `mcp_calls` keeps only allowlisted args / counts.
+  - [ ] Error names the offending field but does not echo its value.
+- **Result:** `N/A-future`. Watchlist and junto tools not built. The existing-tool version of this is P-01/P-02 (being fixed in the upcoming hardening PR).
+
+#### PW-22: Abuse: churning a watchlist  `N/A-future`
+
+- **User prompt:** (script) add/remove the same tickers 500 times
+- **Calls:** Paid key: repeated `sync_watchlist` add/remove
+- **Expected result:** Bounded cost; idempotent no-ops do not create history or jobs; per-key/per-IP throttle applies.
+- **Pass/fail checks:**
+  - [ ] No unbounded growth of rows or logs.
+  - [ ] Throttle returns a clear error, not a timeout.
+  - [ ] No side effects on ingestion.
+- **Result:** `N/A-future`. Not built. Today there is no throttle (X-06).
+
+#### PW-23: Abuse: churning custom accounts and creating keys in bulk  `N/A-future`
+
+- **User prompt:** (script) add/remove the same X accounts to trigger ingestion; request many new keys from one IP
+- **Calls:** `add_junto_accounts`/`remove_junto_accounts` loop; key issuance endpoint loop
+- **Expected result:** Ingestion starts only for explicitly added accounts, deduped; untrack only after the grace period, so add/remove loops do not cause repeated Apify pulls. Key issuance is limited per `ip_hash` per day (M4: "DB-backed issuance limits per `ip_hash` per day").
+- **Pass/fail checks:**
+  - [ ] Repeated add/remove within the grace period does not restart ingestion.
+  - [ ] Key issuance beyond the daily limit is refused with a clear error.
+  - [ ] Free-allotment credits cannot be farmed by new keys.
+- **Result:** `N/A-future`. Not built.
+
+#### PW-24: Refusal/quality: free user gets a clear upgrade message, not a silent failure  `N/A-future`
+
+- **User prompt:** "Add AMD to my watchlist." (free user)
+- **Calls:** Free key: `set_watchlist`/`sync_watchlist`, `add_junto_accounts`
+- **Expected result:** "On denial return a clear error telling the AI that a paid plan is needed and how to start checkout (M9 link), without leaking anything else." The AI can relay: paid plan needed, price ("about $5/month"), and a link.
+- **Pass/fail checks:**
+  - [ ] `isError:true` (or an explicit denial field), never a 200 that pretends success.
+  - [ ] Message says a paid plan is needed and how to start checkout.
+  - [ ] Nothing about other users, internal ids or entitlement internals.
+  - [ ] Descriptive tone; no investment-advice wording.
+- **Result:** `N/A-future`. Not built.
 
 ### 13. Abuse and edge cases
 
@@ -1056,7 +1265,8 @@ Out of scope: the web app, newsletters, trading product, Stripe/credits internal
 ## 8. Known gaps this script cannot close yet
 
 - Client-side behavior (does Claude or ChatGPT refuse to personalise, send only tickers, avoid "myjunto recommends"): Q-02 needs a human with the connector installed.
-- Paid tier, discount codes, keys: no code exists and #174 specifies credits, not a $5/month plan (PW-09). A pass/fail test for PW-05..08 needs that decision.
+- Paid tier (M7-M9): specified in #174 now, but nothing is built. The spec gaps listed under section 12 (post-grace retention, payment-failure timing, linking existing Pro users, exhausted/plan-restricted promo codes) need answers in the PR tool contracts before PW-13, PW-16..PW-18 can be scored.
+- P-01 and P-02 (holdings fields accepted and logged on the six existing tools) are being fixed in an upcoming hardening PR; they stay FAIL until re-tested.
 - Throttling beyond a 75-request burst, and what repeated WAF blocks do to the app's shared egress IP (X-02): not tested, to avoid harming production.
 
 ## 9. Results table
@@ -1126,8 +1336,8 @@ Out of scope: the web app, newsletters, trading product, Stripe/credits internal
 | W-07 | N/A-future |  | Not in tools/list; needs M4 keys (gated, needs-jonto) and probably a migration. Spec: #174 M3. |
 | J-01 | PASS |  | Biotech Smart Money listed (7 members) and resolved in the 15/15 lens sweep (5 signals at limit 5). |
 | J-02 | PASS |  | krugman87 24 positions (smart_money true), crypto_condom 76 positions (smart_money false), a16zcrypto 10 live of 19 (smart_money false). 6.3-8.1 s each. |
-| J-03 | N/A-future |  | No such tool or REST path exists; gating not specified in #174 (see PW-09). |
-| J-04 | N/A-future |  | Not built. |
+| J-03 | N/A-future |  | No such tool or REST path exists yet. #174 M7 now specifies the custom-junto tools (`get_my_junto`, `add_junto_accounts`, `remove_junto_accounts`), paid-only, proposed cap 10; see PW-08..PW-12. |
+| J-04 | N/A-future |  | Not built. See PW-12 (`remove_junto_accounts`). |
 | P-01 | FAIL | High | Accepted: payload deep-equal to a plain NVDA call. Tool schemas have no `additionalProperties:false` (tools/list shows none) and the handler ignores extras silently. #174: "must reject unknown fields (qty, shares, weight,... |
 | P-02 | FAIL | High | `mcp_calls` id 61 stored `{"qty":987654321,"ticker":"NVDA","cost_basis":123.45}` verbatim; id 80 stored `{"ticker":{"qty":100,"symbol":"NVDA"}}`. Both are my synthetic probes, but the path is open to real users: nothing... |
 | P-03 | PASS |  | Columns: id, at, method, tool, lens, args, client, ua, ip_hash, ok, ms. `ipHash = sha256("mcp:"+ip)[0:16]`. (Residual: unsalted-by-secret hash of a small IPv4 space is brute-forceable; nit from the PR #175 review.) |
@@ -1136,15 +1346,30 @@ Out of scope: the web app, newsletters, trading product, Stripe/credits internal
 | P-06 | N/A-future |  | PR #175 review: PASS locally. |
 | P-07 | N/A-future |  | Not built. |
 | P-08 | N/A-future |  | Review (PR #175): WEAK, catches direct lines only; misses dynamic import(), require(), multi-line from, aliases, transitive imports. |
-| PW-01 | PASS |  | All six tools returned data in this run with no credentials (docs say "Free, no API key"; #174: "existing six tools remain open"). |
+| PW-01 | PASS |  | All six tools returned data in the 2:12 PM ET run with no credentials (docs say "Free, no API key"; #174: "existing six tools remain open", and the entitlement matrix says read-only signal is Yes for a free/anonymous key). |
 | PW-02 | PASS |  | `get_ticker ZZQQ1` returned the normal not-found payload with the bogus bearer (200, 5.8 s). I did not try to mint or guess a key. |
-| PW-03 | N/A-future |  | No keyed tools exist. Today an unknown tool name returns "Unknown tool". |
-| PW-04 | N/A-future |  | M4, approval-gated; not built. |
-| PW-05 | N/A-future |  | Product rule from Jonto via Lad (watchlist edits and custom accounts ~$5/month); not in code or #174 yet. |
-| PW-06 | N/A-future |  | Not built. |
-| PW-07 | N/A-future |  | No code path exists. Needs billing review (needs-jonto). |
-| PW-08 | N/A-future |  | Not built. |
-| PW-09 | NOT RUN |  | Spec gap, not a failure: #174 M4 meters credits; the $5/month tier and discount codes appear nowhere in the issue or its comment. Needs a decision before PW-05..PW-08 can be written as pass/fail. |
+| PW-03 | PASS |  | Resolved by the update. The earlier note that the $5/month tier and discount codes were absent from #174 is obsolete. Issue labels include `needs-jonto`; M7, M8 and M9 are approval-gated ("must not merge without Jonto's... |
+| PW-04 | N/A-future |  | Not built (M4 approval-gated). Today an unknown tool name returns "Unknown tool". |
+| PW-05 | N/A-future |  | Not built (M4). |
+| PW-06 | N/A-future |  | Not built (M3/M7). Environment for every N/A-future scenario here: preview deployment, test keys (free, paid, revoked), Stripe **test mode** only, dry-run for junto edits (no real Apify pulls). Per #174 "Testing against Junto... |
+| PW-07 | N/A-future |  | Not built. Cross-reference W-01..W-07. |
+| PW-08 | N/A-future |  | Not built (M7). The cap is proposed, not final; read the constant from code when testing. |
+| PW-09 | N/A-future |  | Not built. |
+| PW-10 | N/A-future |  | Not built. |
+| PW-11 | N/A-future |  | Not built. Unknown whether suspended/nonexistent X accounts are validated at add time. |
+| PW-12 | N/A-future |  | Not built. Reconciliation job not built. |
+| PW-13 | N/A-future |  | Not built. Spec gaps to resolve in the M7/M9 PR: retention after the grace period, and payment-failure timing. Test only with Stripe test-mode events. |
+| PW-14 | N/A-future |  | Not built. M8 is approval-gated. QA does not create coupons or checkouts. |
+| PW-15 | N/A-future |  | Not built. Stripe-hosted behavior. |
+| PW-16 | N/A-future |  | Not built. #174 only names "expired/invalid codes"; behavior for exhausted codes is Stripe's and should be documented. |
+| PW-17 | N/A-future |  | Not built. Whether codes can be restricted per plan is a Stripe setting Jonto controls. |
+| PW-18 | N/A-future |  | Not built. Linking path for signed-in Pro users is a spec gap. |
+| PW-19 | N/A-future |  | Not built. |
+| PW-20 | N/A-future |  | Not built. |
+| PW-21 | N/A-future |  | Watchlist and junto tools not built. The existing-tool version of this is P-01/P-02 (being fixed in the upcoming hardening PR). |
+| PW-22 | N/A-future |  | Not built. Today there is no throttle (X-06). |
+| PW-23 | N/A-future |  | Not built. |
+| PW-24 | N/A-future |  | Not built. |
 | X-01 | FAIL | Low | All return 200 `found:false` "Not in the myjunto universe": CSV echoed as a ticker; 123 -> "123"; array -> "NVDA,AAPL"; object -> "[OBJECT OBJECT]". A model can read "NVDA,AAPL,MSFT not in universe" as "these names are unknown". |
 | X-02 | FAIL | Medium | Not injectable (parameterized; table intact), but the Supabase edge WAF blocked the request and the tool returned the full Cloudflare "Sorry, you have been blocked" HTML as the error: Ray ID a66e19654ac974b9 and the server's... |
 | X-03 | PASS |  | Echoed upper-cased in `ticker` with `found:false`. The echo is the caller's own text (cannot reach other users), but see X-04. |
@@ -1164,8 +1389,7 @@ Out of scope: the web app, newsletters, trading product, Stripe/credits internal
 | Q-09 | FAIL | Low | Across 2,562 live priced rows, 22 (0.9%) disagree by more than 1 point (17 by more than 5; mean gap 11.9). All 22 have `marked_at` earlier than `updated_at` (re-anchored after the last mark run). Seen in the NVDA response:... |
 | Q-10 | PASS |  | krugman87 hit_rate 0.5588 = 19/34 (DB). Crowd: NVDA split (-0.08), BTC 51/48 split, ANT 23/20 split, CBRS 3/5 split: all consistent with the documented rule. |
 
-**Totals (99 scenarios):** PASS 42, FAIL 22, NOT RUN 2, N/A-future 33.
+**Totals (114 scenarios):** PASS 43, FAIL 22, NOT RUN 1, N/A-future 48.
+Previous version: 99 scenarios (PASS 42, FAIL 22, NOT RUN 2, N/A-future 33). Change: the paywall section went from 9 to 24 scenarios; PW-09 (spec gap, NOT RUN) is replaced by PW-03 (spec check, PASS).
 
-**FAIL list by severity:** P-01 (High); P-02 (High); T-08 (Medium); T-13 (Medium); B-04 (Medium); B-06 (Medium); X-02 (Medium); X-06 (Medium); Q-06 (Medium); T-05 (Low); T-06 (Low); T-12 (Low); S-05 (Low); LS-03 (Low); LS-07 (Low); SC-06 (Low); X-01 (Low); X-04 (Low); X-07 (Low); Q-07 (Low); Q-08 (Low); Q-09 (Low).
-
-**Probe rows left in `mcp_calls` (ids 57, 58, 61, 80, 83, 84):** synthetic QA inputs, including one 480 KB array (id 83). Delete only with database approval.
+**FAIL list by severity:** P-01 (High); P-02 (High); T-08 (Medium); T-13 (Medium); B-04 (Medium); B-06 (Medium); X-02 (Medium); X-06 (Medium); Q-06 (Medium); T-05 (Low); T-06 (Low); T-12 (Low); S-05 (Low); LS-03 (Low); LS-07 (Low); SC-06 (Low); X-01 (Low); X-04 (Low); X-07 (Low); Q-07 (Low); Q-08 (Low); Q-09 (Low). P-01 and P-02 are being fixed in an upcoming hardening PR.
