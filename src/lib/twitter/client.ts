@@ -2,6 +2,7 @@ import {
   fetchTweetsFromProfile as fetchViaApify,
   fetchTweetsForMultipleProfiles as fetchBatchViaApify,
 } from './apify-client';
+import { mapActorTweet } from './tweet-flags';
 
 export async function fetchTweetsForMultipleProfiles(
   handles: string[],
@@ -109,23 +110,19 @@ export async function fetchTweetsForProfile(
     
     console.log(`Fetched ${data.tweets.length} tweets for @${cleanHandle}`);
     
-    // Transform to our format
     return data.tweets.map((tweet, index) => {
-      const isRetweet = tweet.text?.startsWith('RT @') || false;
-      const isReply = !!tweet.inReplyToStatusId;
-      const isQuote = !!tweet.quotedTweet;
-      
+      const mapped = mapActorTweet(tweet);
       return {
         twitter_id: tweet.id,
-        content: tweet.text || '',
+        content: mapped.content || tweet.text || '',
         posted_at: parseDate(tweet.createdAt),
         likes: tweet.likeCount || 0,
         retweets: tweet.retweetCount || 0,
         replies: tweet.replyCount || 0,
-        is_retweet: isRetweet,
-        is_reply: isReply,
-        is_quote_tweet: isQuote,
-        quoted_tweet_content: tweet.quotedTweet?.text || null,
+        is_retweet: mapped.is_retweet,
+        is_reply: mapped.is_reply,
+        is_quote_tweet: mapped.is_quote_tweet,
+        quoted_tweet_content: mapped.quoted_tweet_content,
         thread_id: tweet.conversationId || null,
         thread_position: tweet.conversationId ? index : null,
         raw_data: tweet as unknown as Record<string, unknown>,

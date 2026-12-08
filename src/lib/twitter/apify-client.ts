@@ -17,10 +17,15 @@ export interface ApifyTweet {
     followers?: number;
   };
   conversationId?: string;
+  /** Actor field. Older payloads used inReplyToStatusId; see mapActorTweet. */
+  isReply?: boolean | string;
+  isRetweet?: boolean | string;
+  isQuote?: boolean | string;
+  inReplyToId?: string;
   inReplyToStatusId?: string;
-  quotedTweet?: {
-    text: string;
-  };
+  quoted_tweet?: { text?: string; author?: { userName?: string } };
+  retweeted_tweet?: { text?: string; author?: { userName?: string } };
+  quotedTweet?: { text: string };
 }
 
 export interface FetchedTweet {
@@ -41,6 +46,7 @@ export interface FetchedTweet {
 
 import { recordCost, apifyCostCents } from '../costs';
 import { sendAlert } from '../alerts';
+import { mapActorTweet } from './tweet-flags';
 
 const APIFY_ACTOR_ID = 'kaitoeasyapi~twitter-x-data-tweet-scraper-pay-per-result-cheapest';
 const APIFY_BASE_URL = 'https://api.apify.com/v2';
@@ -158,28 +164,7 @@ export async function fetchTweetsFromProfile(
     metadata: { handle: cleanHandle, actor: APIFY_ACTOR_ID },
   });
 
-  // Transform to our format
-  return tweets.map((tweet: any, index: number) => {
-    const isRetweet = tweet.text?.startsWith('RT @') || false;
-    const isReply = !!tweet.inReplyToStatusId;
-    const isQuote = !!tweet.quotedTweet;
-    
-    return {
-      twitter_id: tweet.id?.toString() || '',
-      content: tweet.text || '',
-      posted_at: parseDate(tweet.createdAt),
-      likes: tweet.likeCount || 0,
-      retweets: tweet.retweetCount || 0,
-      replies: tweet.replyCount || 0,
-      is_retweet: isRetweet,
-      is_reply: isReply,
-      is_quote_tweet: isQuote,
-      quoted_tweet_content: tweet.quotedTweet?.text || null,
-      thread_id: tweet.conversationId?.toString() || null,
-      thread_position: tweet.conversationId ? index : null,
-      raw_data: tweet as Record<string, unknown>,
-    };
-  });
+  return tweets.map((tweet: unknown, index: number) => toFetchedTweet(tweet, index));
 }
 
 /**
@@ -355,25 +340,7 @@ export async function collectBatchResults(
     if (!byHandle[author]) continue; // Skip tweets from authors we didn't ask for
 
     const index = byHandle[author].length;
-    const isRetweet = tweet.text?.startsWith('RT @') || false;
-    const isReply = !!tweet.inReplyToStatusId;
-    const isQuote = !!tweet.quotedTweet;
-
-    byHandle[author].push({
-      twitter_id: tweet.id?.toString() || '',
-      content: tweet.text || '',
-      posted_at: parseDate(tweet.createdAt),
-      likes: tweet.likeCount || 0,
-      retweets: tweet.retweetCount || 0,
-      replies: tweet.replyCount || 0,
-      is_retweet: isRetweet,
-      is_reply: isReply,
-      is_quote_tweet: isQuote,
-      quoted_tweet_content: tweet.quotedTweet?.text || null,
-      thread_id: tweet.conversationId?.toString() || null,
-      thread_position: tweet.conversationId ? index : null,
-      raw_data: tweet as Record<string, unknown>,
-    });
+    byHandle[author].push(toFetchedTweet(tweet, index));
   }
 
   // Return keyed by original handle casing (so callers can round-trip)
@@ -454,21 +421,40 @@ export async function searchTweets(
     metadata: { query, actor: APIFY_ACTOR_ID },
   });
 
-  return tweets.map((tweet: any, index: number) => ({
-    twitter_id: tweet.id?.toString() || '',
-    content: tweet.text || '',
-    posted_at: parseDate(tweet.createdAt),
-    likes: tweet.likeCount || 0,
-    retweets: tweet.retweetCount || 0,
-    replies: tweet.replyCount || 0,
-    is_retweet: tweet.text?.startsWith('RT @') || false,
-    is_reply: !!tweet.inReplyToStatusId,
-    is_quote_tweet: !!tweet.quotedTweet,
-    quoted_tweet_content: tweet.quotedTweet?.text || null,
-    thread_id: tweet.conversationId?.toString() || null,
-    thread_position: tweet.conversationId ? index : null,
-    raw_data: tweet as Record<string, unknown>,
-  }));
+  return tweets.map((tweet: unknown, index: number) => toFetchedTweet(tweet, index));
+}
+
+function countField(value: unknown): number {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : 0;
+  return Number.isFinite(n) ? n : 0;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;
+  return null;
+}
+
+/** Map one actor item onto a FetchedTweet. Reply/quote/retweet flags follow the fields the actor emits. */
+export function toFetchedTweet(tweet: unknown, index = 0): FetchedTweet {
+  const raw = asRecord(tweet) ?? {};
+  const mapped = mapActorTweet(raw);
+  const conversationId = raw.conversationId;
+  const threadId = conversationId == null || conversationId === '' ? null : String(conversationId);
+  return {
+    twitter_id: raw.id == null ? '' : String(raw.id),
+    content: mapped.content,
+    posted_at: parseDate(typeof raw.createdAt === 'string' ? raw.createdAt : undefined),
+    likes: countField(raw.likeCount),
+    retweets: countField(raw.retweetCount),
+    replies: countField(raw.replyCount),
+    is_retweet: mapped.is_retweet,
+    is_reply: mapped.is_reply,
+    is_quote_tweet: mapped.is_quote_tweet,
+    quoted_tweet_content: mapped.quoted_tweet_content,
+    thread_id: threadId,
+    thread_position: threadId ? index : null,
+    raw_data: raw,
+  };
 }
 
 function parseDate(dateStr?: string): string {
