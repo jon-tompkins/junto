@@ -25,6 +25,13 @@ const MIN_TRADES = 3;
 const BY_DESIGN = `
 
 IMPORTANT: native trailing stops are this mandate's intentional, designed exit mechanism (and tighten automatically when the copied trader exits). Never treat a trailing stop, or the absence of a fixed stop, as a process violation or mistake. Ignore any earlier lesson claiming otherwise. Internal bookkeeping notes starting with '[rebalance' are system data, not opposing positions or user input.`;
+// Jon, Dec 8: HL signal conviction is scored by code (consensus.ts) from roster
+// consensus + aligned capital + margin-%-of-account. Lessons may adjust for wallet
+// track records but must not re-derive conviction or impose blanket per-kind caps.
+const CONVICTION_BY_DESIGN = `
+
+IMPORTANT: signal conviction is pre-scored by code from three factors the owner chose — roster consensus (aligned vs opposing traders), aligned capital, and margin committed as % of each trader's account. Lessons may adjust for individual wallet track records, but must not tell the engine to ignore those factors, re-derive conviction from other inputs, or impose blanket caps by signal type (e.g. "all catch-ups at conviction 2"). Signals logged before Dec 8 2026 used an older scoring (catch-ups flat at 4, events by %-of-book/leverage), so judge their results with that in mind.`;
+
 export async function regenerateLearnings(mandate: Mandate): Promise<string> {
   const closed = await getClosedTrades(mandate.id, 40);
 
@@ -113,7 +120,7 @@ Write the trading thoughts document. Factor in live open positions when distilli
   const res = await anthropic.messages.create({
     model: LEARNINGS_MODEL,
     max_tokens: 6000, // headroom so reasoning can't truncate the doc
-    system: system + (isTrailing(mandate) ? BY_DESIGN : '') + NO_INVENTED_RULES,
+    system: system + (isTrailing(mandate) ? BY_DESIGN : '') + (mandate.broker === 'hyperliquid' ? CONVICTION_BY_DESIGN : '') + NO_INVENTED_RULES,
     messages: [{ role: 'user', content: user + (scorecard ? `${scorecard}\n\nUse the shadow-ledger evidence to sanity-check lessons drawn from the (few) trades actually taken; it covers signals we rejected too.` : '') }],
   });
 

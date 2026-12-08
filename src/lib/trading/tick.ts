@@ -25,7 +25,26 @@ import { monitorMandate } from './monitor';
 import { protectMandate } from './protection';
 import { rebalanceMandate } from './rebalance';
 import { enforceStaleExits } from './stale-exit';
-import { loadCatchUpSignals } from './catch-up';
+import { loadCatchUpSignals, CATCH_UP_TAG } from './catch-up';
+
+// A catch-up signal already has its candidate row (catch-up.ts) — stamp the
+// decide outcome onto it instead of adding a second row (the shadow ledger
+// scores one row per signal). Anything else gets its own skipped row.
+async function logDecideRejection(mandateId: string, signal: import('./types').ExtractedSignal, reason: string) {
+  if ((signal.rationale || '').startsWith(CATCH_UP_TAG)) {
+    const sb = getSupabase();
+    const { data } = await sb.from('trading_signals').select('id')
+      .eq('mandate_id', mandateId).eq('ticker', signal.ticker).eq('direction', signal.direction)
+      .like('decision_reason', 'catch-up candidate%')
+      .gte('tick_at', new Date(Date.now() - 30 * 60_000).toISOString())
+      .order('tick_at', { ascending: false }).limit(1);
+    if (data?.[0]) {
+      await sb.from('trading_signals').update({ decision_reason: reason.slice(0, 300) }).eq('id', data[0].id);
+      return;
+    }
+  }
+  await logSignal({ mandateId, signal, decision: 'skipped_guideline', decisionReason: reason.slice(0, 300) });
+}
 import { trailMandateStops, isTrailing, trailPricePct } from './trailing-stops';
 import { entriesPaused, checkDailyLoss, loadEntryContext, gateEntry, convictionFraction, autoEntries, autoExits, notifyMandate, type EntryContext } from './autopilot';
 import { approveTrade } from './approval';
@@ -316,8 +335,10 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
       // mandate's or an untracked orphan position silently blocks every signal
       // for that ticker (root cause of the July-3 trade-suggestion collapse).
       // ownPositions/ownTickers are the mandate's own slice of a shared account.
-      decisions = await decideTrades({ mandate, signals, positions: ownPositions, accountEquity, isBookFull, ownHeldTickers: ownTickers });
+      const rejected: Array<{ signal: import('./types').ExtractedSignal; reason: string }> = [];
+      decisions = await decideTrades({ mandate, signals, positions: ownPositions, accountEquity, isBookFull, ownHeldTickers: ownTickers, onReject: (signal, reason) => rejected.push({ signal, reason }) });
       result.decisions = decisions.length;
+      for (const r of rejected) await logDecideRejection(mandate.id, r.signal, r.reason).catch(() => {});
     } catch (err: any) {
       result.errors.push(`decide: ${err.message}`);
       await persist();

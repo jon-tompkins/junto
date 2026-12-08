@@ -17,6 +17,9 @@ export interface DecisionContext {
   // Diagnostic only: receives the raw decision-LLM text before parsing. Used by
   // tick-debug to surface WHY decide returned an empty list. No behaviour change.
   onRaw?: (text: string) => void;
+  // Receives every candidate the step passed on, with a one-line reason, so a
+  // skipped signal is never silent (Dec 8: ETH catch-up rejected 7x, no trace).
+  onReject?: (signal: ExtractedSignal, reason: string) => void;
   // The tickers THIS mandate already holds (its own open/submitted trades).
   // On a shared broker account, `positions` is the whole account's book — using
   // it for the no-double-entry filter blocks a mandate from trading names that
@@ -42,7 +45,14 @@ export async function decideTrades(ctx: DecisionContext): Promise<TradeDecision[
     if (mandate.allowed_tickers && !mandate.allowed_tickers.includes(s.ticker)) return false;
     if (mandate.blocked_tickers && mandate.blocked_tickers.includes(s.ticker)) return false;
     if (heldSymbols.has(s.ticker)) return false;
-    return s.conviction >= 3;
+    // HL convictions are scored from roster consensus/capital/%-of-book
+    // (consensus.ts) — 2 is a real, minimum-size signal there; 1 is noise.
+    const floor = mandate.broker === 'hyperliquid' ? 2 : 3;
+    if (s.conviction < floor) {
+      if (mandate.broker === 'hyperliquid') ctx.onReject?.(s, `conviction ${s.conviction} below floor ${floor}`);
+      return false;
+    }
+    return true;
   });
 
   if (candidates.length === 0) return [];
@@ -89,7 +99,7 @@ For every position you open, you write an entry thesis that captures:
 ${mandate.broker === 'hyperliquid'
   ? `Position size is set by code from your conviction score: 5 = full max position, 4 = 85%, 3 = 70%, 1-2 = 50%, then scaled down when the copied traders hold little of the coin. Use the full 1-5 range honestly — reserve 5 for several top traders aligned with large size, 1-2 for thin or hedge-like positioning. Still return a positive notional_usd (it is overridden).`
   : 'Use conservative position sizing. max_position_pct caps each notional as a % of equity.'}
-Reject low-quality signals — it is fine to return an empty list.
+Reject low-quality signals — it is fine to return an empty list. For EVERY candidate you do not open, add an entry to "rejected" with a one-line reason.
 
 ${isBookFull ? 'PORTFOLIO STATUS: The book is currently near or at max risk capacity (most capital is already deployed in open positions). You may still propose trades, but the user will be warned that free capital is limited.' : ''}
 
@@ -98,7 +108,8 @@ When returning decisions, include a basic sector label if possible (e.g. "AI/Tec
 Output strict JSON only:
 { "decisions": [
   { "ticker": "AAPL", "side": "long", "notional_usd": 5000, "entry_thesis": "...", "invalidation": "...", "stop_pct": 7, "target_pct": 20, "expected_hold_days": 30, "source_urls": ["..."], "conviction": 4 }
-] }`;
+],
+  "rejected": [ { "ticker": "XYZ", "reason": "one line: why not" } ] }`;
 
   const user = `${styleBlock}Mandate guidelines:
 ${mandate.guidelines}${learningsBlock}${scorecardBlock}
@@ -148,8 +159,17 @@ Return JSON.`;
     .map((b: any) => b.text)
     .join('');
 
+  const rejectRest = (accepted: Set<string>, reasons: Map<string, string>, fallback: string) => {
+    if (!ctx.onReject) return;
+    for (const s of candidates) {
+      const k = s.ticker.toUpperCase();
+      if (accepted.has(k)) continue;
+      try { ctx.onReject(s, reasons.get(k) || fallback); } catch { /* logging only */ }
+    }
+  };
+
   const jsonMatch = text.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) return [];
+  if (!jsonMatch) { rejectRest(new Set(), new Map(), 'decide: no JSON from model'); return []; }
 
   // Per-ticker source URLs from the candidate signals — used to backfill a
   // decision's attribution when the model drops source_urls. Signals carry
@@ -224,8 +244,15 @@ Return JSON.`;
       }
       attributed.push(d);
     }
+    const reasons = new Map<string, string>();
+    for (const r of Array.isArray(parsed.rejected) ? parsed.rejected : []) {
+      if (r && typeof r.ticker === 'string') reasons.set(r.ticker.toUpperCase(), `decide: ${String(r.reason || 'no reason given')}`.slice(0, 300));
+    }
+    for (const d of mapped) if (!attributed.includes(d)) reasons.set(d.ticker.toUpperCase(), 'decide: accepted but no source to attribute (attribution gate)');
+    rejectRest(new Set(attributed.map((d) => d.ticker.toUpperCase())), reasons, 'decide: not selected (no reason given)');
     return attributed;
   } catch {
+    rejectRest(new Set(), new Map(), 'decide: unparseable model output');
     return [];
   }
 }

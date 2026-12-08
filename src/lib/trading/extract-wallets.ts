@@ -7,6 +7,7 @@
 import { getSupabase } from '@/lib/db/client';
 import { getProcessedTweetIds } from './db';
 import type { Mandate, ExtractedSignal } from './types';
+import { loadRosterBook, scoreConsensus, type RosterBook } from './consensus';
 
 const HYPURRSCAN = 'https://hypurrscan.io/address/';
 const LOOKBACK_HOURS = 24;
@@ -20,15 +21,6 @@ export async function isWalletJunto(juntoId: string | null): Promise<boolean> {
     .eq('sources.type', 'hyperliquid_wallet')
     .limit(1);
   return !!(data && data.length);
-}
-
-// Conviction from how much the move is of the WHALE's book + their leverage —
-// a big, high-leverage entry is a louder signal. Floor of 3 so genuine whale
-// moves clear the decide gate (they're real money, worth surfacing).
-function eventConviction(pctOfAccount: number, leverage: number): 1 | 2 | 3 | 4 | 5 {
-  if (pctOfAccount >= 15 || leverage >= 20) return 5;
-  if (pctOfAccount >= 8 || leverage >= 10) return 4;
-  return 3;
 }
 
 export async function loadWalletSignals(
@@ -73,6 +65,9 @@ export async function loadWalletSignals(
     if (!lastClose.has(k) || e.detected_at > lastClose.get(k)!) lastClose.set(k, e.detected_at);
   }
 
+  // Conviction = roster consensus + capital + %-of-book (consensus.ts), scored
+  // against the live roster book; loaded lazily (exits don't need it).
+  let book: RosterBook | null = null;
   const signals: ExtractedSignal[] = [];
   for (const e of fresh) {
     if (e.kind !== 'closed' && e.kind !== 'decreased') {
@@ -95,11 +90,21 @@ export async function loadWalletSignals(
     const lev = Number(e.leverage) || 0;
     const who = e.label || `${String(e.address).slice(0, 8)}…`;
     const usd = Math.round(Number(e.position_value) || 0).toLocaleString();
+    let conviction: ExtractedSignal['conviction'] = 4;
+    let scoreNote = '';
+    if (direction !== 'exit') {
+      book ??= await loadRosterBook(mandate.junto_id!).catch(() => new Map() as RosterBook);
+      const sc = scoreConsensus(book, String(e.coin), direction as 'long' | 'short', {
+        address: String(e.address).toLowerCase(), value: Math.abs(Number(e.position_value) || 0), pct: pct / Math.max(1, lev),
+      });
+      conviction = sc.conviction;
+      scoreNote = ` · ${sc.summary}`;
+    }
     signals.push({
       ticker: String(e.coin).toUpperCase(),
       direction,
-      conviction: direction === 'exit' ? 4 : eventConviction(pct, lev),
-      rationale: `${who} ${e.kind} ${e.side || ''} ${e.coin} — $${usd} (${pct.toFixed(0)}% of book, ${lev}x)`.replace(/\s+/g, ' ').trim(),
+      conviction,
+      rationale: (`${who} ${e.kind} ${e.side || ''} ${e.coin} — $${usd} (${pct.toFixed(0)}% of book, ${lev}x)`.replace(/\s+/g, ' ').trim()) + scoreNote,
       source_urls: [`${HYPURRSCAN}${e.address}`],
     });
   }
