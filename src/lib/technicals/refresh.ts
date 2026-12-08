@@ -150,12 +150,17 @@ export async function refreshTechnicals(opts: { budgetMs?: number; concurrency?:
         cryptoVote: labelVotes.get(ticker) ?? 0,
         votesOk,
       }) === 'clear') {
+        const { data: full, error: readErr } = await supabase
+          .from('ticker_technicals')
+          .select('*')
+          .eq('ticker', ticker)
+          .maybeSingle();
         console.log('[technicals] deleting stale technicals row', JSON.stringify({
           ticker,
-          sector: prev?.sector ?? null,
-          phase: prev?.phase ?? null,
           barCount: got.bars.c.length,
           resolved: cls,
+          read_error: readErr?.message ?? null,
+          row: full,
         }));
         const { error } = await supabase.from('ticker_technicals').delete().eq('ticker', ticker);
         if (error) throw error;

@@ -48,17 +48,23 @@ export const CROWDS = ['bullish', 'bearish', 'split', 'quiet'] as const;
 const SORT_KEYS = ['voices', 'net', 'r20', 'r60', 'd50', 'd200', 'offHigh', 'phase_since'] as const;
 const KINDS = ['name', 'etf'] as const;
 
-/** One ticker/theme grammar for the connector and for DB lookups. Case is folded only for the test. */
-export const TICKER_RE = /^[A-Z0-9][A-Z0-9 .&/+_-]{0,31}$/;
+/**
+ * One ticker/theme grammar for the connector and for DB lookups.
+ * Same `:()` that query and sector labels allow, long enough for a 0x address
+ * and a chain-prefixed contract. Case is folded only for the test.
+ * `%`, `"`, and `,` are not in the class. A bare `_` fails the first character.
+ */
+export const TICKER_MAX = 64;
+export const TICKER_RE = /^[A-Z0-9][A-Z0-9 .&/+_():-]{0,63}$/;
 
 /**
  * True for a symbol or theme this grammar accepts, in any case.
  * `%`, `"`, and `,` are rejected so they cannot change a filter.
- * `_` is allowed (it is in TICKER_RE) and must be passed through escapeLike.
+ * `_` inside a name (data_centers) is allowed and must be passed through escapeLike.
  */
 export function isAllowedTicker(raw: string): boolean {
   const stripped = String(raw ?? '').trim().replace(/^\$+/, '');
-  if (!stripped || stripped.length > 32 || /[%",]/.test(stripped)) return false;
+  if (!stripped || stripped === '_' || stripped.length > TICKER_MAX || /[%",]/.test(stripped)) return false;
   return TICKER_RE.test(stripped.toUpperCase());
 }
 const HANDLE_RE = /^[a-z0-9_]{1,32}$/;
@@ -280,8 +286,8 @@ function parseTicker(value: unknown): ParseResult {
   const stripped = trimmed.replace(/^\$+/, '');
   if (!stripped) return fail('ticker is required');
   const upper = stripped.toUpperCase();
-  if (value.length > 40 || upper.length > 32 || !TICKER_RE.test(upper)) {
-    return fail('ticker must be a symbol or theme up to 32 characters');
+  if (value.length > TICKER_MAX + 4 || upper.length > TICKER_MAX || !TICKER_RE.test(upper)) {
+    return fail(`ticker must be a symbol or theme up to ${TICKER_MAX} characters`);
   }
   return { ok: true, value: upper };
 }

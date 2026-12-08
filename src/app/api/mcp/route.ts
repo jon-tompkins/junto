@@ -211,7 +211,8 @@ async function ticker(a: { ticker?: string }) {
       live_days: LIVE_DAYS,
       voice_list: voices.slice(0, 60),
       wire_mentions: wire.length,
-      ...(supportersOnly ? { positions: [], supporters_only: true as const, found: true } : {}),
+      supporters_only: supportersOnly,
+      ...(supportersOnly ? { positions: [], found: true } : {}),
       supporters,
       web,
     };

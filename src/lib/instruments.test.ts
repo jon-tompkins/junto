@@ -156,7 +156,17 @@ describe('listing dates and private companies', () => {
     }
     assert.deepEqual(tickerMatchPatterns('034020'), ['034020']);
     assert.deepEqual(tickerMatchPatterns('GPT-6'), ['GPT-6']);
-    assert.match(tickerIlikeFilter('data_centers') ?? '', /data\\_centers/);
+    const addr = '0x' + 'ab'.repeat(20);
+    assert.ok(tickerMatchPatterns(addr)?.includes(addr));
+    assert.ok(tickerMatchPatterns('Healthcare AI app (chronic condition monitoring)'));
+    assert.ok(tickerMatchPatterns('ethereum:0x163f8c2467924be0ae7b5347228cabf260318753'));
+  });
+
+  it('escapes an underscore so the generated filter treats it as a literal', () => {
+    const filter = tickerIlikeFilter('data_centers') ?? '';
+    assert.match(filter, /ticker\.ilike\."data\\_centers"/);
+    assert.equal(filter.includes('data_centers'), false);
+    assert.equal(tickerMatchPatterns('_'), null);
   });
 
   it('rejects filter punctuation instead of building a query string', () => {

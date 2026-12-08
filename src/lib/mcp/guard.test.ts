@@ -222,13 +222,15 @@ describe('unknown fields and types', () => {
     }
     const badTicker = call('get_ticker', { ticker: 'NVDA; drop table' });
     assert.equal(badTicker.ok, false);
-    if (!badTicker.ok) assert.match(badTicker.message, /32 characters/);
+    if (!badTicker.ok) assert.match(badTicker.message, /64 characters/);
     const badHandle = call('get_source', { handle: 'some%user' });
     assert.equal(badHandle.ok, false);
     const spaced = call('get_source', { handle: 'some user' });
     assert.equal(spaced.ok, false);
-    const longSymbol = call('get_ticker', { ticker: 'A'.repeat(33) });
+    const longSymbol = call('get_ticker', { ticker: 'A'.repeat(65) });
     assert.equal(longSymbol.ok, false);
+    const contract = call('get_ticker', { ticker: '0x' + 'ab'.repeat(20) });
+    assert.equal(contract.ok, true);
   });
 
   test('arguments must be an object, and unknown tools are not echoed when unsafe', () => {
