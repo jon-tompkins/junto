@@ -9,6 +9,7 @@
 
 import { LISTING_DATES, canonicalTicker, isUnpricedCall } from '../instruments';
 import { comparisonKey, displayTicker, prefersThemeRow, type ThemeFields } from '../positions/theme-keys';
+import { isReservedProfileKey } from '../synthesis/supports';
 import { textMentionsAsset } from '../synthesis/tweet-stance';
 import { isPureRetweet } from '../twitter/tweet-flags';
 
@@ -247,6 +248,16 @@ function rowKey(sourceId: string, ticker: string): string {
   return `${sourceId}\0${ticker}`;
 }
 
+/**
+ * Profile JSON bookkeeping, not a position. `_supports` / `_supports_at` are
+ * the retweet bucket from supports.ts. Any other key starting with `_` is
+ * reserved the same way so a blob rewrite cannot drop it or score it.
+ */
+function isMetaProfileKey(key: string): boolean {
+  const trimmed = key.trim();
+  return trimmed.startsWith('_') || isReservedProfileKey(trimmed);
+}
+
 function blankBackup(): BackupLists {
   return { positions: [], profiles: [], outcomes: [], written: [] };
 }
@@ -399,7 +410,7 @@ function alreadyUnscored(row: ClosedCall): boolean {
 function fromRaw(row: RawPosition, inTable: boolean, profileValue: Record<string, unknown> | null): Norm | null {
   const ticker = row.ticker?.trim();
   const stance = text(row.stance);
-  if (!row.source_id || !ticker || !stance) return null;
+  if (!row.source_id || !ticker || !stance || isMetaProfileKey(ticker)) return null;
   return {
     source_id: row.source_id,
     ticker,
@@ -472,6 +483,7 @@ function unify(tableRows: RawPosition[], profiles: ProfilePositions[]): Norm[] {
     const positions = profile.positions;
     if (!positions || typeof positions !== 'object') continue;
     for (const [ticker, value] of Object.entries(positions)) {
+      if (isMetaProfileKey(ticker)) continue;
       if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
       const obj = value as Record<string, unknown>;
       const existing = byKey.get(rowKey(profile.source_id, ticker.trim()));
@@ -692,7 +704,15 @@ export function planStaleCleanup(input: CleanupInput): CleanupPlan {
     const positions: Record<string, unknown> = {};
     for (const [ticker, value] of Object.entries(profile.positions ?? {})) {
       const trimmed = ticker.trim();
-      if (!trimmed || !value || typeof value !== 'object' || Array.isArray(value)) continue;
+      if (!trimmed) continue;
+      // Keep `_supports`, `_supports_at`, and any other `_` key verbatim.
+      // `_supports` is an array and `_supports_at` is a timestamp, so the
+      // position-object check below would otherwise drop them on rewrite.
+      if (isMetaProfileKey(trimmed)) {
+        positions[trimmed] = structuredClone(value);
+        continue;
+      }
+      if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
       positions[trimmed] = structuredClone(value);
     }
     profiles.set(profile.source_id, { positions, steps: new Set() });

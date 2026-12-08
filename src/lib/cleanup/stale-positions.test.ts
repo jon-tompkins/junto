@@ -186,6 +186,71 @@ test('crypto_condom gold / GLD retweet is removed and a later original retargets
   assert.equal(patched.since, '2026-11-02');
 });
 
+test('a profile rewrite keeps _supports and every other _ key unchanged', () => {
+  const supports = [{
+    subject: 'gold',
+    original_stance: 'bearish' as const,
+    original_author: 'BobLoukas',
+    tweet_id: BOB,
+    retweeted_at: '2026-11-20T12:57:00.000Z',
+  }];
+  const supportsAt = '2026-12-08T19:00:00.000Z';
+  const extra = { note: 'not a position' };
+  const input: CleanupInput = {
+    tableRows: [
+      row({
+        ticker: 'gold',
+        stance: 'bearish',
+        since: '2026-11-20',
+        aliases: ['gold'],
+        entry_price: 180,
+        entry_tweet_id: BOB,
+        asset_class: 'sector',
+      }),
+      row({ ticker: 'Samsung', stance: 'bullish', last_mentioned: '2026-12-02', since: '2026-10-01', asset_class: 'sector' }),
+      row({ ticker: 'SAMSUNG', stance: 'neutral', last_mentioned: '2026-11-20', since: '2026-11-15', asset_class: 'sector' }),
+      row({ ticker: 'ANT', since: '2026-11-18', entry_price: 85, asset_class: 'equity' }),
+    ],
+    profiles: [{
+      source_id: CRYPTO,
+      positions: {
+        gold: { stance: 'bearish', since: '2026-11-20', aliases: ['gold'], entry_price: 180 },
+        Samsung: { stance: 'bullish', last_mentioned: '2026-12-02', since: '2026-10-01', asset_class: 'sector' },
+        SAMSUNG: { stance: 'neutral', last_mentioned: '2026-11-20', since: '2026-11-15', asset_class: 'sector' },
+        ANT: { stance: 'bullish', since: '2026-11-18', entry_price: 85, asset_class: 'equity' },
+        _supports: supports,
+        _supports_at: supportsAt,
+        _extra: extra,
+      },
+    }],
+    tweets: [BOB_TWEET],
+    outcomes: [],
+  };
+  const plan = planStaleCleanup(input);
+  assert.equal(plan.summary.retweets_removed, 1);
+  assert.equal(plan.summary.prelisting_open_unpriced, 1);
+  assert.equal(plan.summary.theme_groups, 1);
+  const tickers = [
+    ...plan.retweetDrops,
+    ...plan.retweetReanchors,
+    ...plan.prelistingOpens,
+    ...plan.deletePositions,
+    ...plan.upsertPositions,
+    ...plan.themeMerges.flatMap((item) => [{ ticker: item.canonical }, ...item.dropped.map((ticker) => ({ ticker }))]),
+  ];
+  assert.equal(tickers.some((item) => item.ticker.startsWith('_')), false);
+  const written = plan.profileWrites[0]?.positions;
+  assert.ok(written);
+  assert.deepEqual(written._supports, supports);
+  assert.equal(written._supports_at, supportsAt);
+  assert.deepEqual(written._extra, extra);
+  assert.equal(written.gold, undefined);
+  const report = formatCleanupReport(plan);
+  assert.doesNotMatch(report, /_supports/);
+  assert.doesNotMatch(report, /_extra/);
+  assert.deepEqual(input.profiles[0]?.positions?._supports, supports);
+});
+
 test('a retweet nested only in raw_data is still the only evidence', () => {
   const decision = classifyRetweet({
     source_id: CRYPTO,
