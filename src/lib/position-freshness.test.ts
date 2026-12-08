@@ -82,7 +82,7 @@ test('a source whose only eligible open calls are >30d stale is not SMART_MONEY'
   const open = (last: string) =>
     toOpenSmartCall(
       { since: '2026-06-01', last_mentioned: last, is_reaction: false, mark_alpha_pct: 8 },
-      NOW,
+      { now: NOW },
     );
 
   const stale = Array.from({ length: 12 }, () => open(daysAgo(31)));
@@ -105,7 +105,7 @@ test('a source whose only eligible open calls are >30d stale is not SMART_MONEY'
   assert.equal(
     toOpenSmartCall(
       { since: '2026-05-28', last_mentioned: daysAgo(70), is_reaction: false, mark_alpha_pct: 5 },
-      NOW,
+      { now: NOW },
     ),
     null,
   );
