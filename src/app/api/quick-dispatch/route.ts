@@ -11,6 +11,7 @@ import { QUICK_DISPATCH_SYSTEM_PROMPT, parseNewsletterResponse } from '@/lib/syn
 import { recordCost, anthropicHaikuCostCents } from '@/lib/costs';
 import type { Source } from '@/types';
 import type { PositionEntry } from '@/lib/db/source-analyst-profiles';
+import { activePositions } from '@/lib/position-freshness';
 
 const QUICK_DISPATCH_CREDIT_COST = 5;
 const QUICK_DISPATCH_TYPE = 'quick_dispatch';
@@ -107,7 +108,7 @@ function computeConsensusPositions(
     const handle = sourcesById[profile.source_id]?.handle_or_url;
     if (!handle) continue;
 
-    for (const [ticker, entry] of Object.entries(profile.positions)) {
+    for (const [ticker, entry] of Object.entries(activePositions(profile.positions))) {
       if (entry.stance !== 'bullish' && entry.stance !== 'bearish') continue;
       const key = ticker.toUpperCase();
       if (!grouped[key]) grouped[key] = { bullish: [], bearish: [] };
@@ -148,7 +149,7 @@ function buildUserPrompt(
       sections.push(`Profile: ${profile.summary}`);
     }
     if (profile?.positions && Object.keys(profile.positions).length > 0) {
-      const positionLines = Object.entries(profile.positions)
+      const positionLines = Object.entries(activePositions(profile.positions))
         .map(([ticker, entry]) => `${ticker}: ${entry.stance}${entry.note ? ` (${entry.note})` : ''}`)
         .join('; ');
       sections.push(`Tracked positions: ${positionLines}`);
@@ -316,7 +317,7 @@ export async function POST(req: NextRequest) {
     const profilesByHandle: Record<string, { summary: string | null; positions: Record<string, PositionEntry> | null }> = {};
     for (const p of profiles) {
       const handle = sourcesById[p.source_id]?.handle_or_url;
-      if (handle) profilesByHandle[handle] = { summary: p.summary, positions: p.positions };
+      if (handle) profilesByHandle[handle] = { summary: p.summary, positions: p.positions ? activePositions(p.positions) : null };
     }
 
     const sourcesUsed: SourceUsage[] = sources.map((s) => ({

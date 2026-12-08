@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabase } from '@/lib/db/client';
 import { getSourceHitRatesForTicker } from '@/lib/db/source-analyst-profiles';
+import { isPositionActive } from '@/lib/position-freshness';
 
 export async function GET(
   _req: NextRequest,
@@ -38,6 +39,7 @@ export async function GET(
     if (!matchKey) continue;
 
     const pos = positions[matchKey];
+    if (!isPositionActive(pos)) continue;
     const stance = pos.stance as keyof typeof breakdown;
     if (stance in breakdown) breakdown[stance]++;
 

@@ -1,4 +1,5 @@
 import { getSupabase } from './client';
+import { activePositions, isPositionActive } from '@/lib/position-freshness';
 
 export interface PositionEntry {
   stance: 'bullish' | 'bearish' | 'neutral' | 'cautious';
@@ -339,11 +340,12 @@ export async function getPositionsForTicker(ticker: string): Promise<Array<{
   const supabase = getSupabase();
   const { data, error } = await supabase
     .from('source_positions')
-    .select('source_id, ticker, stance, conviction, mentions, last_mentioned')
+    .select('source_id, ticker, stance, conviction, mentions, since, last_mentioned')
     .ilike('ticker', ticker)
     .order('conviction', { ascending: false, nullsFirst: false });
   if (error) throw error;
-  return (data ?? []) as Array<{ source_id: string; ticker: string; stance: string; conviction: number | null; mentions: number; last_mentioned: string | null }>;
+  return ((data ?? []) as Array<{ source_id: string; ticker: string; stance: string; conviction: number | null; mentions: number; since: string | null; last_mentioned: string | null }>)
+    .filter((r) => isPositionActive(r));
 }
 
 export interface TickerStance {
@@ -380,6 +382,9 @@ export async function getTickerStances(ticker: string): Promise<TickerStance[]> 
   const byId = new Map((sources ?? []).map((s) => [s.id, s]));
   return rows.flatMap((r) => {
     const src = byId.get(r.source_id);
+    // Past the expiry window this is history, not a live stance — even if the
+    // source has not been re-synthesized (quiet accounts never drop rows).
+    if (!isPositionActive(r)) return [];
     // Wire/news accounts report, they don't make calls: keep them off the stance board.
     if (src?.is_reporter) return [];
     // Non-Twitter sources store a URL here — no /sources/[handle] page to link.
@@ -447,7 +452,10 @@ export async function getAllProfilesWithSources(): Promise<SourceProfileWithSour
     .order('last_updated', { ascending: false });
 
   if (error) throw error;
-  return (data || []) as SourceProfileWithSource[];
+  return ((data || []) as SourceProfileWithSource[]).map((row) => ({
+    ...row,
+    positions: activePositions(row.positions),
+  }));
 }
 
 export async function getProfileByHandle(handle: string): Promise<SourceProfileWithSource | null> {
@@ -474,5 +482,6 @@ export async function getProfileByHandle(handle: string): Promise<SourceProfileW
 
   if (error?.code === 'PGRST116') return null;
   if (error) throw error;
-  return data as SourceProfileWithSource;
+  const row = data as SourceProfileWithSource;
+  return { ...row, positions: activePositions(row.positions) };
 }

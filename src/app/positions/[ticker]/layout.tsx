@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
 import { getSupabase } from '@/lib/db/client';
+import { isPositionActive } from '@/lib/position-freshness';
 
 async function getTickerStats(ticker: string) {
   const supabase = getSupabase();
@@ -8,9 +9,9 @@ async function getTickerStats(ticker: string) {
   const breakdown = { bullish: 0, bearish: 0, cautious: 0, neutral: 0 };
   let total = 0;
   for (const p of data || []) {
-    const positions = (p.positions as Record<string, { stance: string }>) || {};
+    const positions = (p.positions as Record<string, { stance: string; last_mentioned?: string | null; since?: string | null }>) || {};
     const key = Object.keys(positions).find((k) => k.toUpperCase() === ticker);
-    if (!key) continue;
+    if (!key || !isPositionActive(positions[key])) continue;
     total += 1;
     const s = positions[key].stance as keyof typeof breakdown;
     if (s in breakdown) breakdown[s] += 1;

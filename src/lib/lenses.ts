@@ -1,6 +1,7 @@
 import { getSupabase } from '@/lib/db/client';
 import { getSourceHitRates } from '@/lib/leaderboard';
 import { getTickerRows } from '@/lib/public-feed/tickers';
+import { isPositionActive } from '@/lib/position-freshness';
 import { SECTOR_JUNTO_OWNER } from '@/lib/sector-smart-money';
 
 // A lens = anything that selects signal: a junto (set of voices), the HL Top Traders decision engine,
@@ -106,7 +107,7 @@ export async function juntoSignals(juntoId: string, days: number, limit: number)
     lens: `junto:${juntoId}`,
     name: (j as any).name,
     window_days: days,
-    signals: ((posRes.data ?? []) as any[]).map((p) => {
+    signals: ((posRes.data ?? []) as any[]).filter((p) => isPositionActive(p)).map((p) => {
       const h = rec.get(p.source_id);
       const t = tick.get(p.ticker);
       return {

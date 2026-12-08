@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabase } from '@/lib/db/client';
+import { positionActiveSince } from '@/lib/position-freshness';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +25,7 @@ export async function GET(req: NextRequest) {
       .from('source_positions')
       .select('ticker')
       .ilike('ticker', `${q.toUpperCase()}%`)
+      .gte('last_mentioned', positionActiveSince())
       .limit(40),
   ]);
 

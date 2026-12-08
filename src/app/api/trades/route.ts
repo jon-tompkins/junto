@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSupabase } from '@/lib/db/client';
 import { classifyTicker } from '@/lib/prices';
+import { isPositionActive } from '@/lib/position-freshness';
 
 export const revalidate = 0;
 
@@ -68,6 +69,7 @@ export async function GET() {
       if (!src) continue;
       const positions = (prof.positions || {}) as Record<string, any>;
       for (const [ticker, pos] of Object.entries(positions)) {
+        if (!isPositionActive(pos)) continue;
         const since = pos.last_mentioned || pos.since || null;
         const days = dayCount(since);
         const stale = days != null && days >= 30;

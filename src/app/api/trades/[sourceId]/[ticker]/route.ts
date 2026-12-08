@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSupabase } from '@/lib/db/client';
 import { classifyTicker } from '@/lib/prices';
 import { getSourceHitRatesForTicker } from '@/lib/db/source-analyst-profiles';
+import { isPositionActive } from '@/lib/position-freshness';
 
 export const revalidate = 0;
 
@@ -53,7 +54,9 @@ export async function GET(
 
     const positions = (profRes.data?.positions || {}) as Record<string, any>;
     const matchKey = Object.keys(positions).find((k) => k.toUpperCase() === ticker);
-    const pos = matchKey ? positions[matchKey] : null;
+    // Expired opens are not a live trade. Closed outcomes below are unchanged.
+    const raw = matchKey ? positions[matchKey] : null;
+    const pos = raw && isPositionActive(raw) ? raw : null;
 
     // Closed outcome for this exact source+ticker (realized receipt), if any.
     const { data: outcomes } = await supabase

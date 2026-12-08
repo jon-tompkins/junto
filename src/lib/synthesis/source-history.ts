@@ -1,5 +1,6 @@
 import { getSupabase } from '@/lib/db/client';
 import { AMBIGUOUS_TICKERS } from '@/lib/prices';
+import { isPositionActive } from '@/lib/position-freshness';
 
 /**
  * History-aware dispatches (Oct 2026). The dispatch writer used to see only the last
@@ -121,7 +122,11 @@ export async function buildSourceHistory(
   const outcomes = (outData || []) as Outcome[];
   const tickerWeights = tickerWeightsFrom(texts, positions, watchlist);
   if (tickerWeights.size === 0) return null;
-  const current = new Map(positions.map((p) => [`${p.source_id}|${p.ticker}`, p]));
+  // Standing views and "current stance" are live calls only. Expired rows stay
+  // in `positions` so today's tweets still match their aliases, but they are
+  // not described as a view the account holds now. Closed outcomes are separate.
+  const livePositions = positions.filter((p) => isPositionActive(p));
+  const current = new Map(livePositions.map((p) => [`${p.source_id}|${p.ticker}`, p]));
 
   const dates = new Set<string>();
   const returns = new Set<string>();
@@ -135,7 +140,7 @@ export async function buildSourceHistory(
 
   // ── standing views on today's names ──
   const standing: string[] = [];
-  const relevant = positions
+  const relevant = livePositions
     .filter((p) => tickerWeights.has(p.ticker) && (p.stance === 'bullish' || p.stance === 'bearish') && p.since && handleById[p.source_id])
     .sort((a, b) => (tickerWeights.get(b.ticker)! - tickerWeights.get(a.ticker)!) || a.ticker.localeCompare(b.ticker) || (a.since! < b.since! ? -1 : 1))
     .slice(0, MAX_STANDING_LINES);
@@ -194,7 +199,7 @@ export async function buildSourceHistory(
   // ── holding conviction through a drawdown, on today's names ──
   const holding: string[] = [];
   const holds: SourceHistory['holds'] = [];
-  const held = positions
+  const held = livePositions
     .filter((p) => tickerWeights.has(p.ticker) && (p.stance === 'bullish' || p.stance === 'bearish') && p.since && handleById[p.source_id])
     .filter((p) => p.mark_return_pct != null && Number(p.mark_return_pct) <= DRAWDOWN_PCT)
     .filter((p) => (p.conviction ?? 0) >= DRAWDOWN_MIN_CONVICTION)

@@ -64,7 +64,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ han
 
     const { data: openMarks } = await getSupabase()
       .from('source_positions')
-      .select('since, is_reaction, mark_alpha_pct')
+      .select('since, last_mentioned, is_reaction, mark_alpha_pct')
       .eq('source_id', profile.source_id)
       .not('mark_alpha_pct', 'is', null);
     const smart = smartStats([

@@ -1,4 +1,5 @@
 import { getSupabase } from '@/lib/db/client';
+import { isOpenCallFresh, isPositionActive, SMART_MONEY_OPEN_FRESH_DAYS } from '@/lib/position-freshness';
 
 /**
  * Leaderboard data layer, built on the normalized `source_positions` table
@@ -23,7 +24,7 @@ export interface SourceHitRateRow {
   handle: string;
   display_name: string | null;
   avatar_url: string | null;
-  /** Distinct tracked positions (rows in source_positions) — the sample-size gate. */
+  /** Distinct positions still inside the expiry window — the sample-size gate. Expired rows are not a current book. */
   total_positions: number;
   /** Mean conviction (1–5) across the source's current tracked positions. */
   avg_conviction: number | null;
@@ -63,7 +64,8 @@ export interface SourceHitRateRow {
  *
  * Closed calls count fully; OPEN positions (marked daily by /api/cron/mark-positions)
  * count at openWeight — realized results matter more, but a book of open winners is
- * still evidence. No hit-rate gate: cutting losers small and letting winners run
+ * still evidence, and only while last restated within maxOpenAgeDays. A silent book
+ * does not keep the badge. No hit-rate gate: cutting losers small and letting winners run
  * (low hit rate, big payoff) is exactly what we want to find, so the core test is
  * profit factor (Σ winning alpha ÷ Σ losing alpha), with a guard so one moonshot
  * can't carry it. Calibrated Oct 2026 (57 sources eligible; ~4 pass).
@@ -77,6 +79,9 @@ export const SMART_MONEY = {
   minProfitFactorExTop: 1.1, // still profitable without the single best call
   minPositiveMonthShare: 2 / 3, // weighted alpha positive in ≥ ⅔ of months…
   minMonths: 2,           // …across at least 2 (open positions count in the current month)
+  // Open calls only count while last restated within this many days. See
+  // position-freshness.ts — shorter than the 60-day position expiry on purpose.
+  maxOpenAgeDays: SMART_MONEY_OPEN_FRESH_DAYS,
 } as const;
 
 export interface SmartMoneyStats {
@@ -118,15 +123,22 @@ export function toSmartCall(o: {
   return { weight: 1, alpha: Number(o.alpha_pct), month: o.exit_date.slice(0, 7) };
 }
 
-/** An open position's (marked-to-market) contribution, or null if it doesn't qualify. */
+/**
+ * An open position's (marked-to-market) contribution, or null if it doesn't qualify.
+ * Stale opens are excluded: last_mentioned (else since) must be within
+ * SMART_MONEY.maxOpenAgeDays. A quiet account's ancient book does not keep the badge.
+ * `now` is injectable for tests; production callers omit it.
+ */
 export function toOpenSmartCall(p: {
   since: string | null;
+  last_mentioned?: string | null;
   is_reaction: boolean | null;
   mark_alpha_pct: number | string | null;
-}): SmartCall | null {
+}, now = Date.now()): SmartCall | null {
   if (p.mark_alpha_pct == null || p.is_reaction !== false || !p.since) return null;
-  if (heldDays(p.since, Date.now()) < SMART_MONEY.minHoldDays) return null;
-  return { weight: SMART_MONEY.openWeight, alpha: Number(p.mark_alpha_pct), month: new Date().toISOString().slice(0, 7) };
+  if (!isOpenCallFresh({ last_mentioned: p.last_mentioned, since: p.since }, now)) return null;
+  if (heldDays(p.since, now) < SMART_MONEY.minHoldDays) return null;
+  return { weight: SMART_MONEY.openWeight, alpha: Number(p.mark_alpha_pct), month: new Date(now).toISOString().slice(0, 7) };
 }
 
 export function smartStats(calls: SmartCall[]): SmartMoneyStats | null {
@@ -231,10 +243,11 @@ export async function getSourceHitRates(minPositions = 20): Promise<SourceHitRat
     ticker: string;
     conviction: number | null;
     since: string | null;
+    last_mentioned: string | null;
     is_reaction: boolean | null;
     mark_alpha_pct: number | null;
   }>(() =>
-    supabase.from('source_positions').select('source_id, ticker, conviction, since, is_reaction, mark_alpha_pct'),
+    supabase.from('source_positions').select('source_id, ticker, conviction, since, last_mentioned, is_reaction, mark_alpha_pct'),
   );
   const openSmart = new Map<string, SmartCall[]>();
   for (const p of positions) {
@@ -244,6 +257,9 @@ export async function getSourceHitRates(minPositions = 20): Promise<SourceHitRat
 
   const posAgg = new Map<string, PositionAgg>();
   for (const p of positions) {
+    // Sample size and conviction describe the live book. Expired rows stay in
+    // the table until the source is re-synthesized; they are not current positions.
+    if (!isPositionActive(p)) continue;
     const a =
       posAgg.get(p.source_id) ||
       { total: 0, convSum: 0, convCount: 0, convByTicker: new Map<string, number>() };
@@ -428,12 +444,12 @@ export async function getPositionsForSource(sourceId: string): Promise<Array<{
     .order('conviction', { ascending: false, nullsFirst: false })
     .order('mentions', { ascending: false });
   if (error) throw error;
-  return (data ?? []) as Array<{
+  return ((data ?? []) as Array<{
     ticker: string;
     stance: string;
     conviction: number | null;
     mentions: number;
     since: string | null;
     last_mentioned: string | null;
-  }>;
+  }>).filter((p) => isPositionActive(p));
 }

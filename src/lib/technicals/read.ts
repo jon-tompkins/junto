@@ -1,4 +1,5 @@
 import { getSupabase } from '@/lib/db/client';
+import { isPositionActive } from '@/lib/position-freshness';
 import { classifyTicker } from '@/lib/prices';
 import { stackScore, type Phase, type PhaseMetrics } from './phase';
 import { BENCHMARK_BY_TICKER, BENCHMARKS } from './universe';
@@ -52,7 +53,7 @@ export async function getSentiment(ticker: string): Promise<{ narrative: Narrati
       const { data: rep } = await supabase.from('sources').select('id').in('id', ids).eq('is_reporter', true);
       reporters = new Set((rep ?? []).map((r: { id: string }) => r.id));
     }
-    const real = rows.filter((p) => !reporters.has(p.source_id));
+    const real = rows.filter((p) => isPositionActive(p) && !reporters.has(p.source_id));
     const narrative = readNarrative(real);
     return { narrative, memetics: readMemetics(real, narrative) };
   } catch {

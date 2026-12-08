@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { getSupabase } from '@/lib/db/client';
 import { getJuntoWithSources, updateJunto, deleteJunto } from '@/lib/db/juntos';
+import { activePositions } from '@/lib/position-freshness';
 
 async function resolveUserId(session: any): Promise<string | null> {
   const supabase = getSupabase();
@@ -37,7 +38,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         .select('source_id, summary, positions, last_updated')
         .in('source_id', sourceIds);
       if (profiles) {
-        profilesBySourceId = Object.fromEntries(profiles.map((p: any) => [p.source_id, p]));
+        profilesBySourceId = Object.fromEntries(profiles.map((p: any) => [p.source_id, { ...p, positions: activePositions(p.positions) }]));
       }
     }
 
