@@ -300,6 +300,21 @@ export async function upsertSourceProfile(
   }
 }
 
+/**
+ * Write the positions JSON only. Does not set last_updated and does not insert
+ * a row. Used for retweet supports so the 24h re-synth clock stays put.
+ */
+export async function updateProfileSupports(
+  sourceId: string,
+  positions: Record<string, unknown>,
+): Promise<void> {
+  const { error } = await getSupabase()
+    .from('source_analyst_profiles')
+    .update({ positions })
+    .eq('source_id', sourceId);
+  if (error) throw error;
+}
+
 // Mirror a source's positions map into the normalized source_positions table:
 // upsert every current position as a row, delete rows for tickers no longer held.
 async function syncSourcePositions(
@@ -442,7 +457,7 @@ export interface TickerSupporter {
   handle: string;
   display_name: string | null;
   /** Original tweet's direction, when it was unambiguous. Not this account's position. */
-  stance: 'bullish' | 'bearish' | null;
+  original_stance: 'bullish' | 'bearish' | null;
   original_author: string;
   retweeted_at: string;
 }
@@ -450,6 +465,9 @@ export interface TickerSupporter {
 /**
  * Accounts that recently retweeted a post about this subject.
  * Unscored: not a stance count, not a hit-rate input.
+ *
+ * TODO: this scans every profile JSON. Fine at the current corpus; replace
+ * with a targeted lookup if supports are queried often.
  */
 export async function getTickerSupporters(subject: string): Promise<TickerSupporter[]> {
   const supabase = getSupabase();
@@ -471,7 +489,7 @@ export async function getTickerSupporters(subject: string): Promise<TickerSuppor
     out.push({
       handle,
       display_name: src?.display_name ?? null,
-      stance: latest.stance ?? null,
+      original_stance: latest.original_stance ?? null,
       original_author: latest.original_author,
       retweeted_at: latest.retweeted_at,
     });

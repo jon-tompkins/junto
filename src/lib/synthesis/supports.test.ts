@@ -6,21 +6,24 @@ import { isPositionActive } from '../position-freshness';
 import { collapseThemePositions, comparisonKey, selectPosition } from '../positions/theme-keys';
 import { earliestRawMention, formatExtractionTweetBlock, latestRawMention } from './tweet-stance';
 import {
-  SUPPORT_MAX_PER_SOURCE,
+  SUPPORT_MAX_PER_SUBJECT,
   attachSupports,
   clearStance,
   extractRetweetSupports,
   formatBoostedBy,
   mergeSupports,
+  planSupportsOnlyWrite,
   positionRecords,
   profileAfterRetweets,
   pruneSupports,
+  splitProfileBlob,
   type SupportEntry,
 } from './supports';
 
 const NOW = Date.parse('2026-12-08T15:00:00.000Z');
 
-const BOB_TEXT = 'Just closed all my gold shorts. Likely has more downside into DEC...';
+const BOB_TEXT = 'Just closed all my gold shorts. Likely has more downside into DEC, but that\'s the meat of the move done.';
+const BOB_QUOTE = 'Gold update. A green weekly candle likely just a normal counter-trend bounce within a weekly cycle decline.';
 
 function retweet(over: {
   twitter_id: string;
@@ -49,9 +52,14 @@ test('a retweet produces a support entry and no position', () => {
       text: `RT @BobLoukas: ${BOB_TEXT}`,
       isRetweet: true,
       retweeted_tweet: {
-        id: 'orig-gold',
+        id: '2123762527037247851',
         text: BOB_TEXT,
         author: { userName: 'BobLoukas' },
+        quoted_tweet: {
+          id: '2119104603526467610',
+          text: BOB_QUOTE,
+          author: { userName: 'BobLoukas' },
+        },
       },
     },
   });
@@ -73,9 +81,10 @@ test('a retweet produces a support entry and no position', () => {
   const support = result.supports[0];
   assert.equal(support.subject, 'gold');
   assert.equal(support.original_author, 'BobLoukas');
-  assert.equal(support.tweet_id, 'orig-gold');
+  assert.equal(support.tweet_id, '2123762527037247851');
   assert.equal(support.retweeted_at, '2026-11-20T12:57:00.000Z');
-  assert.equal(support.stance, 'bearish');
+  assert.equal(support.original_stance, 'bearish');
+  assert.equal('stance' in support, false);
   assert.equal('entry_price' in support, false);
   assert.equal('entry_at' in support, false);
   assert.equal('entry_tweet_id' in support, false);
@@ -107,11 +116,11 @@ test('closing shorts alone is a subject with no stance', () => {
     }),
   ], 'crypto_condom');
   assert.equal(support.subject, 'gold');
-  assert.equal(support.stance, undefined);
+  assert.equal(support.original_stance, undefined);
   assert.equal(support.tweet_id, 'rt-1');
 });
 
-test('a retweet of a quote uses the quoted tweet as the subject', () => {
+test('a retweet of a quote keeps the retweeted text and the quoted text', () => {
   const tweet = retweet({
     twitter_id: 'rt-quote',
     content: 'RT @mid: my take is $TSLA',
@@ -130,9 +139,9 @@ test('a retweet of a quote uses the quoted tweet as the subject', () => {
     },
   });
   const supports = extractRetweetSupports([tweet], 'crypto_condom');
-  assert.deepEqual(supports.map((s) => s.subject), ['NVDA']);
-  assert.equal(supports[0].stance, 'bullish');
-  assert.equal(supports[0].original_author, 'nvda_bull');
+  assert.deepEqual(supports.map((s) => s.subject).sort(), ['NVDA', 'TSLA']);
+  assert.equal(supports.every((s) => s.original_stance === 'bullish'), true);
+  assert.equal(supports[0].original_author, 'mid');
   assert.equal(supports[0].tweet_id, 'mid-quote');
 });
 
@@ -153,8 +162,8 @@ test('a retweet of a quote with no nested status still uses the quoted subject',
   ], 'crypto_condom');
   assert.equal(supports.length, 1);
   assert.equal(supports[0].subject, 'gold');
-  assert.equal(supports[0].original_author, 'quotedauthor');
-  assert.equal(supports[0].stance, 'bearish');
+  assert.equal(supports[0].original_author, 'BobLoukas');
+  assert.equal(supports[0].original_stance, 'bearish');
 });
 
 test('self-retweets and own posts are ignored', () => {
@@ -179,6 +188,22 @@ test('self-retweets and own posts are ignored', () => {
     raw_data: { text: 'Still long $NVDA', isRetweet: false },
   };
   assert.deepEqual(extractRetweetSupports([self, own], 'crypto_condom'), []);
+  const quotedUs = retweet({
+    twitter_id: 'quoted-us',
+    content: 'RT @mid: agree, $ETH',
+    posted_at: '2026-12-02T00:00:00.000Z',
+    raw_data: {
+      isRetweet: true,
+      retweeted_tweet: {
+        text: 'agree, $ETH',
+        author: { userName: 'mid' },
+        quoted_tweet: { text: 'Still long $ETH', author: { userName: 'crypto_condom' } },
+      },
+    },
+  });
+  const counted = extractRetweetSupports([quotedUs], 'crypto_condom');
+  assert.deepEqual(counted.map((s) => s.subject), ['ETH']);
+  assert.equal(counted[0].original_author, 'mid');
   assert.equal(clearStance('Still long $NVDA?'), undefined);
   assert.equal(clearStance('long $NVDA short $AMD'), undefined);
 });
@@ -218,7 +243,7 @@ test('theme spelling follows the stored key and canonicalTicker', () => {
   assert.equal(byTweet.get('rt-theme'), 'data centers');
   assert.equal(byTweet.get('rt-spcx'), 'SPCX');
   assert.equal(byTweet.get('rt-oai'), 'OpenAI');
-  assert.equal(supports.find((s) => s.tweet_id === 'rt-spcx')?.stance, 'bullish');
+  assert.equal(supports.find((s) => s.tweet_id === 'rt-spcx')?.original_stance, 'bullish');
 });
 
 test('supports age out after 30 days and cap at 50', () => {
@@ -230,16 +255,24 @@ test('supports age out after 30 days and cap at 50', () => {
   ], NOW);
   assert.deepEqual(aged.map((s) => s.tweet_id), ['young']);
 
-  const many: SupportEntry[] = Array.from({ length: SUPPORT_MAX_PER_SOURCE + 1 }, (_, i) => ({
-    subject: 'NVDA',
-    original_author: 'a',
-    tweet_id: String(i),
-    retweeted_at: new Date(NOW - i * 3_600_000).toISOString(),
-  }));
+  const many: SupportEntry[] = [
+    ...Array.from({ length: SUPPORT_MAX_PER_SUBJECT + 5 }, (_, i) => ({
+      subject: 'NVDA',
+      original_author: 'a',
+      tweet_id: `nvda-${i}`,
+      retweeted_at: new Date(NOW - i * 3_600_000).toISOString(),
+    })),
+    ...Array.from({ length: 3 }, (_, i) => ({
+      subject: 'AMD',
+      original_author: 'a',
+      tweet_id: `amd-${i}`,
+      retweeted_at: new Date(NOW - (SUPPORT_MAX_PER_SUBJECT + 6 + i) * 3_600_000).toISOString(),
+    })),
+  ];
   const capped = pruneSupports(many, NOW);
-  assert.equal(capped.length, SUPPORT_MAX_PER_SOURCE);
-  assert.equal(capped[0].tweet_id, '0');
-  assert.equal(capped.some((s) => s.tweet_id === String(SUPPORT_MAX_PER_SOURCE)), false);
+  assert.equal(capped.filter((s) => s.subject === 'NVDA').length, SUPPORT_MAX_PER_SUBJECT);
+  assert.equal(capped.filter((s) => s.subject === 'AMD').length, 3);
+  assert.equal(capped[0].tweet_id, 'nvda-0');
 
   const once = mergeSupports([], extractRetweetSupports([
     retweet({
@@ -256,7 +289,7 @@ test('supports age out after 30 days and cap at 50', () => {
 test('scoring functions ignore supports', () => {
   const support = {
     subject: 'NVDA',
-    stance: 'bullish' as const,
+    original_stance: 'bullish' as const,
     original_author: 'a',
     tweet_id: 's1',
     retweeted_at: '2026-12-01T00:00:00.000Z',
@@ -285,17 +318,102 @@ test('scoring functions ignore supports', () => {
 
   const positions = {
     NVDA: { stance: 'bullish', since: '2026-10-01', last_mentioned: '2026-12-01', entry_price: 100 },
-    support: { stance: 'bullish', since: '2026-12-01', last_mentioned: '2026-12-01', asset_class: 'sector' },
+    SUPPORTS: { stance: 'bullish', since: '2026-12-01', last_mentioned: '2026-12-01', asset_class: 'sector' },
   };
-  const blob = attachSupports(positions, [{ ...support, subject: 'gold', stance: 'bearish' }], NOW);
-  assert.deepEqual(Object.keys(positionRecords(blob)).sort(), ['NVDA', 'support']);
+  const blob = attachSupports(positions, [{ ...support, subject: 'gold', original_stance: 'bearish' }], NOW);
+  assert.equal(blob.supports, undefined);
+  assert.ok(Array.isArray(blob._supports));
+  assert.equal(typeof blob._supports_at, 'string');
+  assert.deepEqual(Object.keys(positionRecords(blob)).sort(), ['NVDA', 'SUPPORTS']);
   const collapsed = collapseThemePositions(blob as never);
-  assert.equal(Array.isArray(collapsed.supports), false);
-  assert.equal(collapsed.support?.stance, 'bullish');
+  assert.equal(collapsed._supports, undefined);
+  assert.equal(selectPosition(blob as never, 'SUPPORTS')?.position.stance, 'bullish');
   assert.equal(selectPosition(blob as never, 'gold'), null);
   assert.equal(liveCount(blob, 'gold'), 0);
   assert.equal(liveCount(blob, 'NVDA'), 1);
-  assert.equal(liveCount(blob, 'support'), 1);
+  assert.equal(liveCount(blob, 'SUPPORTS'), 1);
+});
+
+test('bare all-caps words are not subjects', () => {
+  const supports = extractRetweetSupports([
+    retweet({
+      twitter_id: 'nsa',
+      content: 'RT @a: NSA is watching gold and BTC',
+      posted_at: '2026-12-05T00:00:00.000Z',
+      raw_data: {
+        isRetweet: true,
+        retweeted_tweet: { text: 'NSA is watching gold and BTC', author: { userName: 'a' } },
+      },
+    }),
+    retweet({
+      twitter_id: 'cashtag',
+      content: 'RT @a: $NSA',
+      posted_at: '2026-12-05T01:00:00.000Z',
+      raw_data: {
+        isRetweet: true,
+        retweeted_tweet: { text: '$NSA', author: { userName: 'a' } },
+      },
+    }),
+  ], 'reader');
+  const byTweet = new Map<string, string[]>();
+  for (const entry of supports) {
+    const list = byTweet.get(entry.tweet_id) ?? [];
+    list.push(entry.subject);
+    byTweet.set(entry.tweet_id, list);
+  }
+  assert.deepEqual(byTweet.get('nsa')?.sort(), ['BTC', 'gold']);
+  assert.deepEqual(byTweet.get('cashtag'), ['NSA']);
+});
+
+test('a retweet-only window leaves last_updated unchanged and does not create a profile', () => {
+  const tweet = retweet({
+    twitter_id: 'only-rt',
+    content: 'RT @a: $NVDA',
+    posted_at: '2026-12-06T00:00:00.000Z',
+    raw_data: { isRetweet: true, retweeted_tweet: { text: '$NVDA', author: { userName: 'a' } } },
+  });
+  const lastUpdated = '2026-11-01T00:00:00.000Z';
+  const positions = { BTC: { stance: 'bullish', since: '2026-12-01', last_mentioned: '2026-12-01' } };
+  const plan = planSupportsOnlyWrite({
+    hasProfile: true,
+    lastUpdated,
+    positions,
+    existingSupports: [],
+    tweets: [tweet],
+    handle: 'reader',
+    now: NOW,
+  });
+  assert.ok(plan);
+  assert.equal(plan.lastUpdated, lastUpdated);
+  assert.deepEqual(Object.keys(plan.patch), ['positions']);
+  assert.equal('last_updated' in plan.patch, false);
+  const written = plan.patch.positions;
+  assert.ok(Array.isArray(written._supports));
+  assert.equal(typeof written._supports_at, 'string');
+  assert.equal((written.BTC as { stance: string }).stance, 'bullish');
+
+  const missing = planSupportsOnlyWrite({
+    hasProfile: false,
+    positions: {},
+    existingSupports: [],
+    tweets: [tweet],
+    handle: 'reader',
+    now: NOW,
+  });
+  assert.equal(missing, null);
+});
+
+test('a legacy supports array is read and rewritten under _supports', () => {
+  const young = new Date(NOW - 2 * 86_400_000).toISOString();
+  const split = splitProfileBlob({
+    NVDA: { stance: 'bullish', since: '2026-12-01' },
+    supports: [{ subject: 'gold', original_author: 'a', tweet_id: 'old', retweeted_at: young, stance: 'bearish' }],
+  });
+  assert.equal(split.positions.supports, undefined);
+  assert.equal(split.supports[0]?.original_stance, 'bearish');
+  const blob = attachSupports(split.positions, split.supports, NOW);
+  assert.equal(blob.supports, undefined);
+  assert.equal((blob._supports as SupportEntry[])[0]?.original_stance, 'bearish');
 });
 
 test('shouted filler words are not subjects', () => {

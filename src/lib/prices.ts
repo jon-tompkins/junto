@@ -11,6 +11,11 @@ const CRYPTO_TICKERS = new Set([
   'LUNC','LUNA','UST','DAI','USDC','USDT','FRAX','TUSD','BUSD',
 ]);
 
+/** A symbol we already treat as a coin. Bare words like NSA are not in this set. */
+export function isKnownCryptoTicker(ticker: string): boolean {
+  return CRYPTO_TICKERS.has(canonicalTicker(ticker));
+}
+
 const EXCHANGE_SUFFIX_RE = /^[A-Z0-9]+\.(AX|WA|HK|TO|L|PA|DE|MI|BR|SW|SG|KL|NZ|OL|ST|CO|HE|IS|LS|AS|MC|VX|BK|JK|TW|KS|NS|BO|SN|MX|SA|BA|CR|LN|VI|PR|AT|BU|RO|WA|IR)$/;
 
 export type PriceType = 'crypto' | 'equity' | 'theme';

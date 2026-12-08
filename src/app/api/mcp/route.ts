@@ -183,13 +183,28 @@ async function ticker(a: any) {
     note: 'Retweets of posts about this subject. Not positions, not scored, and excluded from crowd lean, hit rate, and smart money.',
     accounts: supporterRows.map((s) => ({
       handle: s.handle,
-      stance: s.stance,
+      ...(s.original_stance ? { original_stance: s.original_stance } : {}),
       original_author: s.original_author,
       retweeted_at: s.retweeted_at,
     })),
   };
+  const web = `https://www.myjunto.xyz/tickers/${encodeURIComponent(t)}`;
   if (!row && !voices.length && !supporters.accounts.length) return { ticker: t, found: false, note: 'Not in the myjunto universe and no live voices.' };
-  return { ...(row ? compact(row) : { ticker: t, phase: null }), live_days: LIVE_DAYS, voice_list: voices.slice(0, 60), wire_mentions: wire.length, supporters, web: `https://www.myjunto.xyz/tickers/${encodeURIComponent(t)}` };
+  if (!row && !voices.length) {
+    return {
+      ticker: t,
+      found: true,
+      phase: null,
+      positions: [],
+      voice_list: [],
+      supporters_only: true,
+      note: 'No tracked positions. Only unscored retweet supports. These are not a stance and are not scored.',
+      live_days: LIVE_DAYS,
+      supporters,
+      web,
+    };
+  }
+  return { ...(row ? compact(row) : { ticker: t, phase: null }), live_days: LIVE_DAYS, voice_list: voices.slice(0, 60), wire_mentions: wire.length, supporters, web };
 }
 
 async function market() {
@@ -251,7 +266,7 @@ async function source(a: any) {
       note: 'Retweets this account boosted. Not positions and not scored.',
       entries: ((profile?.supports ?? []) as SupportEntry[]).map((entry) => ({
         subject: entry.subject,
-        ...(entry.stance ? { stance: entry.stance } : {}),
+        ...(entry.original_stance ? { original_stance: entry.original_stance } : {}),
         original_author: entry.original_author,
         tweet_id: entry.tweet_id,
         retweeted_at: entry.retweeted_at,

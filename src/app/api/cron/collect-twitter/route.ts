@@ -192,7 +192,8 @@ async function cronGet(req: NextRequest) {
         const tweets = selectProfileSynthesisTweets(windowRows);
         const mapped = mapProfileTweets(windowRows);
         // Position sampling drops pure retweets. A window of only retweets
-        // still records unscored supports, and does not call the model.
+        // still records unscored supports, and does not call the model or
+        // move last_updated. A source with no profile is not given one here.
         if (tweets.length === 0) {
           await recordRetweetSupports(sourceId, handle, mapped);
           continue;

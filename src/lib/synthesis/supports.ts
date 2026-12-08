@@ -4,20 +4,29 @@
 // last_mentioned, entry_at, or entry_price, and it is not synced to
 // source_positions. It is a weak signal that this account amplified someone
 // else's tweet. Those signals live in the existing profile JSON
-// (source_analyst_profiles.positions) under the reserved key `supports`, as
-// an array — not a new column.
+// (source_analyst_profiles.positions) under `_supports`, plus `_supports_at`.
+// The leading underscore is not a ticker, so a position named SUPPORTS does
+// not share the key. Reads still accept a legacy `supports` array. Not a
+// new column.
 //
-// The key is reserved. A theme literally named "supports" cannot be stored
-// beside the array. Callers that read positions must skip arrays so the
-// bucket cannot collapse into the theme "support" (same comparison key).
+// Callers that read positions must skip arrays. `_supports` and a theme
+// named "support" share a comparison key, so the array must not enter a
+// theme group.
 
 import { isAlwaysPrivateKey, canonicalTicker, isTickerShaped, privateCompanySubject } from '../instruments';
-import { AMBIGUOUS_TICKERS } from '../prices';
+import { AMBIGUOUS_TICKERS, isKnownCryptoTicker } from '../prices';
 import { comparisonKey, isPreservedKey, normalizeThemeKey } from '../positions/theme-keys';
 import { isPureRetweet, retweetFromRaw } from '../twitter/tweet-flags';
 import type { StanceTweet } from './tweet-stance';
 
-export const SUPPORTS_KEY = 'supports';
+/** Profile JSON key for the supports array. Not a ticker symbol. */
+export const SUPPORTS_KEY = '_supports';
+
+/** When the supports array was last written. Kept inside the JSON so the write does not touch last_updated. */
+export const SUPPORTS_AT_KEY = '_supports_at';
+
+/** First-draft key. Reads accept it; writes replace it with SUPPORTS_KEY. */
+const LEGACY_SUPPORTS_KEY = 'supports';
 
 /** Drop supports older than this. Age is measured from retweeted_at. */
 export const SUPPORT_MAX_AGE_DAYS = 30;
@@ -25,12 +34,21 @@ export const SUPPORT_MAX_AGE_DAYS = 30;
 /** Hard cap so one account's retweets cannot grow the profile blob without bound. */
 export const SUPPORT_MAX_PER_SOURCE = 50;
 
+/** One subject cannot fill the whole cap. Newest retweets of other subjects still fit. */
+export const SUPPORT_MAX_PER_SUBJECT = 10;
+
+const RESERVED_KEYS = new Set([SUPPORTS_KEY, SUPPORTS_AT_KEY, LEGACY_SUPPORTS_KEY]);
+
+export function isReservedProfileKey(key: string): boolean {
+  return RESERVED_KEYS.has(key);
+}
+
 export interface SupportEntry {
   /** Ticker or theme the original tweet is about. Spelling follows an existing key when one matches. */
   subject: string;
-  /** Set only when the original tweet's direction is unambiguous. */
-  stance?: 'bullish' | 'bearish';
-  /** Author of the text the subject was read from. No leading @. */
+  /** Set only when the original tweet's direction is unambiguous. Not this account's stance. */
+  original_stance?: 'bullish' | 'bearish';
+  /** Author of the retweeted status. No leading @. */
   original_author: string;
   /**
    * Original status id when the payload has one, otherwise this account's
@@ -67,19 +85,8 @@ const THEME_SUBJECTS: { phrase: string; subject: string }[] = [
   { phrase: 'ai', subject: 'AI' },
 ];
 
-// All-caps tokens that are not tickers. Months show up in price commentary
-// ("downside into DEC") and must not become subjects.
-const BARE_SKIP = new Set([
-  'AI', 'ALL', 'ALSO', 'AM', 'AND', 'APR', 'ARE', 'ATH', 'ATL', 'AUG', 'BIG',
-  'BUT', 'BUY', 'CAN', 'CEO', 'CFO', 'COO', 'CPI', 'CTO', 'DAY', 'DD', 'DEC',
-  'DOWN', 'DXY', 'EOD', 'EOY', 'EPS', 'ETF', 'EUR', 'FED', 'FEB', 'FOMC', 'FOR',
-  'FROM', 'FYI', 'GBP', 'GDP', 'HAS', 'HAVE', 'HIGH', 'HOW', 'IMO', 'INTO', 'IPO',
-  'ITS', 'JAN', 'JPY', 'JUL', 'JUN', 'JUST', 'LAST', 'LONG', 'LOW', 'MAR', 'MAY',
-  'MORE', 'NEW', 'NEXT', 'NOT', 'NOV', 'NOW', 'OCT', 'OFF', 'ONLY', 'OTC', 'OUR',
-  'OUT', 'PCE', 'PM', 'PR', 'PT', 'QOQ', 'RT', 'SEC', 'SELL', 'SEP', 'SHORT',
-  'STILL', 'TA', 'THAT', 'THE', 'THIS', 'TOP', 'TV', 'UK', 'UP', 'US', 'USA',
-  'USD', 'WAS', 'WE', 'WHY', 'WITH', 'YTD', 'YOY', 'YOUR',
-]);
+// Coins that are also ordinary words. A bare "ONE" is not a subject.
+const CRYPTO_BARE_SKIP = new Set(['ONE', 'OP', 'W', 'ALL']);
 
 const RT_PREFIX = /^RT @([A-Za-z0-9_]{1,15}):\s*([\s\S]*)$/;
 
@@ -106,7 +113,7 @@ function hasPhrase(padded: string, phrase: string): boolean {
 function preferredKnown(raw: string, known: readonly string[]): string | null {
   const cmp = comparisonKey(raw);
   if (!cmp) return null;
-  const hits = known.filter((key) => key && key !== SUPPORTS_KEY && comparisonKey(key) === cmp);
+  const hits = known.filter((key) => key && !RESERVED_KEYS.has(key) && comparisonKey(key) === cmp);
   if (!hits.length) return null;
   const sym = canonicalTicker(raw);
   if (isTickerShaped(sym) && !AMBIGUOUS_TICKERS.has(sym)) {
@@ -139,10 +146,11 @@ export function supportSubjectSpelling(raw: string, known: readonly string[] = [
 }
 
 /**
- * Tickers and themes in one tweet. Cashtags go through canonicalTicker.
+ * Tickers and themes in one tweet. A subject has to be a $cashtag, a known
+ * coin, a lexicon theme (gold, semiconductors, …), or a theme/ticker key
+ * this source already stores. Bare ALL-CAPS words such as NSA are not subjects.
  * Theme phrases use the same comparison key as position themes, so
- * "data centers" and "data_centers" are one subject. Known keys keep the
- * spelling already stored for this source.
+ * "data centers" and "data_centers" are one subject.
  */
 export function subjectsInText(text: string, knownKeys: readonly string[] = []): string[] {
   const found: string[] = [];
@@ -167,7 +175,7 @@ export function subjectsInText(text: string, knownKeys: readonly string[] = []):
   }
 
   for (const key of knownKeys) {
-    if (!key || key === SUPPORTS_KEY) continue;
+    if (!key || RESERVED_KEYS.has(key)) continue;
     if (isPreservedKey(key)) {
       if (body.includes(key)) add(key);
       continue;
@@ -178,17 +186,18 @@ export function subjectsInText(text: string, knownKeys: readonly string[] = []):
     if (hasPhrase(padded, key)) add(key);
   }
 
-  for (const match of body.matchAll(/\b([A-Z]{2,5}(?:\.[A-Z]{1,3})?)\b/g)) {
-    if (BARE_SKIP.has(match[1])) continue;
+  // Known coins written in caps ("BTC"), not arbitrary caps ("NSA", "DEC").
+  for (const match of body.matchAll(/\b([A-Z]{2,10}(?:\.[A-Z]{1,3})?)\b/g)) {
+    if (CRYPTO_BARE_SKIP.has(match[1]) || !isKnownCryptoTicker(match[1])) continue;
     add(match[1]);
   }
 
-  // Known tickers already on this source, written in any case ("nvda").
+  // Tickers this source already tracks, written in any case ("nvda").
   // Short symbols stay cashtag-or-caps only — "on" must not match ON.
   for (const key of knownKeys) {
-    if (!key || !isTickerShaped(key) || isPreservedKey(key)) continue;
+    if (!key || RESERVED_KEYS.has(key) || !isTickerShaped(key) || isPreservedKey(key)) continue;
     const sym = canonicalTicker(key);
-    if (sym.length < 3 || BARE_SKIP.has(sym) || AMBIGUOUS_TICKERS.has(sym)) continue;
+    if (sym.length < 3 || CRYPTO_BARE_SKIP.has(sym) || AMBIGUOUS_TICKERS.has(sym)) continue;
     if (new RegExp(`\\b${escapeRe(sym)}\\b`, 'i').test(body)) add(key);
   }
 
@@ -229,15 +238,16 @@ function endorsedTweet(
   const rt = retweetFromRaw(tweet.raw_data);
   const prefix = RT_PREFIX.exec((tweet.content || '').trim());
   const intermediate = rt?.author || prefix?.[1] || null;
-  // A self-retweet is this account amplifying itself. Ignore it even when
-  // the self-post quotes someone else.
+  // A self-retweet is this account amplifying its own status. Skip it.
+  // Retweeting someone who quoted this account still counts: the other
+  // person's commentary and the quoted text are both part of the subject.
   if (isSelf(intermediate, handle)) return null;
+  const commentary = (rt?.text || prefix?.[2] || '').trim();
   const quoteText = rt?.quote.text?.trim() || '';
-  const useQuote = quoteText.length > 0;
-  const author = ((useQuote ? rt?.quote.author : null) || intermediate || '').replace(/^@/, '').trim();
-  const text = (useQuote ? quoteText : (rt?.text || prefix?.[2] || '')).trim();
-  if (!author || !text || isSelf(author, handle)) return null;
-  return { text: text.slice(0, 2000), author: author.slice(0, 30), originalId: rt?.id ?? null };
+  const text = [commentary, quoteText].filter(Boolean).join('\n').slice(0, 4000);
+  const author = (intermediate || '').replace(/^@/, '').trim();
+  if (!author || !text) return null;
+  return { text, author: author.slice(0, 30), originalId: rt?.id ?? null };
 }
 
 /** One support per subject for each pure retweet. Own posts, replies, and self-retweets contribute nothing. */
@@ -262,7 +272,7 @@ export function extractRetweetSupports(
         tweet_id: tweetId,
         retweeted_at: new Date(when).toISOString(),
       };
-      if (stance) entry.stance = stance;
+      if (stance) entry.original_stance = stance;
       incoming.push(entry);
     }
   }
@@ -279,7 +289,9 @@ export function parseSupport(value: unknown): SupportEntry | null {
   if (!subject || subject.length > 80 || !original_author || original_author.length > 30) return null;
   if (!tweet_id || tweet_id.length > 40 || !retweeted_at || Number.isNaN(Date.parse(retweeted_at))) return null;
   const entry: SupportEntry = { subject, original_author, tweet_id, retweeted_at };
-  if (typeof row.stance === 'string' && STANCES.has(row.stance)) entry.stance = row.stance as 'bullish' | 'bearish';
+  // `stance` is the first-draft field name. New writes use original_stance.
+  const rawStance = row.original_stance ?? row.stance;
+  if (typeof rawStance === 'string' && STANCES.has(rawStance)) entry.original_stance = rawStance as 'bullish' | 'bearish';
   return entry;
 }
 
@@ -289,20 +301,35 @@ function supportAgeDays(iso: string, now: number): number | null {
   return (now - t) / 86_400_000;
 }
 
-/** Keep the last SUPPORT_MAX_AGE_DAYS, newest first, capped at SUPPORT_MAX_PER_SOURCE. */
+/**
+ * Keep the last SUPPORT_MAX_AGE_DAYS. Newest first. At most
+ * SUPPORT_MAX_PER_SUBJECT entries share a comparison key, then the list
+ * stops at SUPPORT_MAX_PER_SOURCE. Skipping a full subject lets an older
+ * retweet of a different subject stay.
+ */
 export function pruneSupports(entries: readonly SupportEntry[], now = Date.now()): SupportEntry[] {
-  const kept = entries.filter((entry) => {
+  const fresh = entries.filter((entry) => {
     const age = supportAgeDays(entry.retweeted_at, now);
     return age != null && age >= 0 && age < SUPPORT_MAX_AGE_DAYS;
   });
-  kept.sort((a, b) => {
+  fresh.sort((a, b) => {
     const byTime = b.retweeted_at.localeCompare(a.retweeted_at);
     if (byTime !== 0) return byTime;
     const byTweet = a.tweet_id.localeCompare(b.tweet_id);
     if (byTweet !== 0) return byTweet;
     return a.subject.localeCompare(b.subject);
   });
-  return kept.slice(0, SUPPORT_MAX_PER_SOURCE);
+  const counts = new Map<string, number>();
+  const kept: SupportEntry[] = [];
+  for (const entry of fresh) {
+    const cmp = comparisonKey(entry.subject) || entry.subject;
+    const n = counts.get(cmp) ?? 0;
+    if (n >= SUPPORT_MAX_PER_SUBJECT) continue;
+    counts.set(cmp, n + 1);
+    kept.push(entry);
+    if (kept.length >= SUPPORT_MAX_PER_SOURCE) break;
+  }
+  return kept;
 }
 
 function dedupeKey(entry: SupportEntry): string {
@@ -330,7 +357,7 @@ export function mergeSupports(
 export function sameSupports(a: readonly SupportEntry[], b: readonly SupportEntry[]): boolean {
   if (a.length !== b.length) return false;
   const key = (entry: SupportEntry) =>
-    `${entry.tweet_id}\0${entry.subject}\0${entry.stance ?? ''}\0${entry.original_author}\0${entry.retweeted_at}`;
+    `${entry.tweet_id}\0${entry.subject}\0${entry.original_stance ?? ''}\0${entry.original_author}\0${entry.retweeted_at}`;
   const left = a.map(key).sort();
   const right = b.map(key).sort();
   return left.every((value, i) => value === right[i]);
@@ -343,29 +370,36 @@ export function splitProfileBlob(blob: unknown): {
   const positions: Record<string, unknown> = {};
   if (!blob || typeof blob !== 'object' || Array.isArray(blob)) return { positions, supports: [] };
   let supports: SupportEntry[] = [];
+  let legacy: SupportEntry[] = [];
   for (const [key, value] of Object.entries(blob as Record<string, unknown>)) {
-    if (key === SUPPORTS_KEY && Array.isArray(value)) {
-      supports = value.map(parseSupport).filter((entry): entry is SupportEntry => entry != null);
+    if ((key === SUPPORTS_KEY || key === LEGACY_SUPPORTS_KEY) && Array.isArray(value)) {
+      const parsed = value.map(parseSupport).filter((entry): entry is SupportEntry => entry != null);
+      if (key === SUPPORTS_KEY) supports = parsed;
+      else legacy = parsed;
       continue;
     }
+    if (key === SUPPORTS_AT_KEY) continue;
     if (value && typeof value === 'object' && !Array.isArray(value)) positions[key] = value;
   }
-  return { positions, supports: pruneSupports(supports) };
+  return { positions, supports: pruneSupports(supports.length ? supports : legacy) };
 }
 
-/** Write the array back under SUPPORTS_KEY. Position keys are copied without that key. */
+/** Write the array under SUPPORTS_KEY and a timestamp under SUPPORTS_AT_KEY. Drops the legacy key. */
 export function attachSupports<T>(
   positions: Record<string, T>,
   supports: readonly SupportEntry[],
   now = Date.now(),
-): Record<string, T | SupportEntry[]> {
-  const blob: Record<string, T | SupportEntry[]> = {};
+): Record<string, T | SupportEntry[] | string> {
+  const blob: Record<string, T | SupportEntry[] | string> = {};
   for (const [key, value] of Object.entries(positions)) {
-    if (key === SUPPORTS_KEY) continue;
+    if (RESERVED_KEYS.has(key)) continue;
     blob[key] = value;
   }
   const pruned = pruneSupports(supports.map(parseSupport).filter((entry): entry is SupportEntry => entry != null), now);
-  if (pruned.length) blob[SUPPORTS_KEY] = pruned;
+  if (pruned.length) {
+    blob[SUPPORTS_KEY] = pruned;
+    blob[SUPPORTS_AT_KEY] = new Date(now).toISOString();
+  }
   return blob;
 }
 
@@ -377,7 +411,7 @@ export function positionRecords<T>(blob: Record<string, T> | null | undefined): 
   const out: Record<string, T> = {};
   if (!blob) return out;
   for (const [key, value] of Object.entries(blob)) {
-    if (key === SUPPORTS_KEY && Array.isArray(value)) continue;
+    if (RESERVED_KEYS.has(key)) continue;
     if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
     out[key] = value;
   }
@@ -405,11 +439,48 @@ export function profileAfterRetweets<T>(args: {
   handle: string;
   now?: number;
 }): { positions: Record<string, T>; supports: SupportEntry[] } {
-  const known = Object.keys(args.positions).filter((key) => key !== SUPPORTS_KEY);
+  const known = Object.keys(args.positions).filter((key) => !RESERVED_KEYS.has(key));
   const incoming = extractRetweetSupports(args.tweets, args.handle, known);
   return {
     positions: args.positions,
     supports: mergeSupports(args.existingSupports ?? [], incoming, args.now),
+  };
+}
+
+export interface SupportsOnlyPlan {
+  /** The profile clock, unchanged. A supports-only write must not set last_updated. */
+  lastUpdated: string;
+  /** The only column the write sets. */
+  patch: { positions: Record<string, unknown> };
+}
+
+/**
+ * What a retweet-only pass may write. Null when there is no profile yet
+ * (creating one would hide the source from the missing-profile sweep) or
+ * when the supports array would not change. The patch never includes
+ * last_updated.
+ */
+export function planSupportsOnlyWrite(args: {
+  hasProfile: boolean;
+  lastUpdated?: string | null;
+  positions: Record<string, unknown>;
+  existingSupports: readonly SupportEntry[];
+  tweets: readonly StanceTweet[];
+  handle: string;
+  now?: number;
+}): SupportsOnlyPlan | null {
+  if (!args.hasProfile) return null;
+  const now = args.now ?? Date.now();
+  const known = Object.keys(args.positions).filter((key) => !RESERVED_KEYS.has(key));
+  const next = mergeSupports(
+    args.existingSupports,
+    extractRetweetSupports(args.tweets, args.handle, known),
+    now,
+  );
+  if (sameSupports(args.existingSupports, next)) return null;
+  return {
+    lastUpdated: args.lastUpdated ?? '',
+    patch: { positions: attachSupports(args.positions, next, now) },
   };
 }
 

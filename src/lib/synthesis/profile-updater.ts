@@ -1,5 +1,5 @@
 import { getAnthropic, HAIKU_MODEL } from './client';
-import { getSourceProfile, upsertSourceProfile, recordCallOutcomes, type PositionEntry, type CallOutcome, type SourceAnalystProfile } from '../db/source-analyst-profiles';
+import { getSourceProfile, updateProfileSupports, upsertSourceProfile, recordCallOutcomes, type PositionEntry, type CallOutcome, type SourceAnalystProfile } from '../db/source-analyst-profiles';
 import { fetchCurrentPrice, fetchPriceAtOrAfter, fetchEntryContext, fetchBenchmarkReturn, reactionFields, isPriceable, type PriceOpts } from '../prices';
 import { guardExtractedPosition, isAlwaysPrivateKey, isUnpricedCall } from '../instruments';
 import { recordCost, anthropicHaikuCostCents } from '../costs';
@@ -17,10 +17,10 @@ import {
 } from './tweet-stance';
 import { resolveEmittedPositions, themeKeysForPrompt } from '../positions/theme-keys';
 import {
-  SUPPORTS_KEY,
   extractRetweetSupports,
+  isReservedProfileKey,
   mergeSupports,
-  sameSupports,
+  planSupportsOnlyWrite,
   type SupportEntry,
 } from './supports';
 interface ProfileUpdateResult {
@@ -192,14 +192,18 @@ export async function updateSourceProfile(
     // positions must not be synced: that would delete source_positions rows.
     if (Object.keys(carried).length) {
       await upsertSourceProfile(sourceId, existing?.summary ?? null, carried, supports);
-    } else if (!sameSupports(existing?.supports ?? [], supports) && (existing || supports.length)) {
-      await upsertSourceProfile(
-        sourceId,
-        existing?.summary ?? null,
-        existing?.positions ?? {},
-        supports,
-        { syncPositions: false },
-      );
+    } else if (existing) {
+      // Supports only. Do not bump last_updated, and do not insert a profile
+      // for a source that does not have one yet.
+      const plan = planSupportsOnlyWrite({
+        hasProfile: true,
+        lastUpdated: existing.last_updated,
+        positions: existing.positions as Record<string, unknown>,
+        existingSupports: existing.supports ?? [],
+        tweets: rawScanTweets,
+        handle,
+      });
+      if (plan) await updateProfileSupports(sourceId, plan.patch.positions);
     }
     return { summary: existing?.summary ?? null, positions: carried, changed: false };
   }
@@ -219,7 +223,7 @@ export async function updateSourceProfile(
   // Process Claude's returned positions — these override the carry-over.
   // `supports` is reserved for the retweet bucket and is not a position.
   await Promise.all(
-    [...resolved.entries()].filter(([ticker]) => ticker !== SUPPORTS_KEY).map(async ([ticker, pos]) => {
+    [...resolved.entries()].filter(([ticker]) => !isReservedProfileKey(ticker)).map(async ([ticker, pos]) => {
       const prev = existing?.positions?.[ticker];
       const stanceFlipped = prev && prev.stance !== pos.stance;
 
@@ -421,9 +425,10 @@ export async function updateSourceProfile(
 }
 
 /**
- * Record retweet supports without a model call and without touching
- * source_positions. Used when a window contains only retweets, which the
- * position sampler drops.
+ * Record retweet supports without a model call, without touching
+ * source_positions, and without moving last_updated. A source with no
+ * profile is left alone so the missing-profile sweep can still seed it
+ * from its own posts.
  */
 export async function recordRetweetSupports(
   sourceId: string,
@@ -431,14 +436,14 @@ export async function recordRetweetSupports(
   tweets: StanceTweet[],
 ): Promise<void> {
   const existing = await getSourceProfile(sourceId);
-  const supports = nextSupports(existing, tweets, handle);
-  if (sameSupports(existing?.supports ?? [], supports)) return;
-  if (!existing && supports.length === 0) return;
-  await upsertSourceProfile(
-    sourceId,
-    existing?.summary ?? null,
-    existing?.positions ?? {},
-    supports,
-    { syncPositions: false },
-  );
+  const plan = planSupportsOnlyWrite({
+    hasProfile: !!existing,
+    lastUpdated: existing?.last_updated,
+    positions: (existing?.positions ?? {}) as Record<string, unknown>,
+    existingSupports: existing?.supports ?? [],
+    tweets,
+    handle,
+  });
+  if (!plan) return;
+  await updateProfileSupports(sourceId, plan.patch.positions);
 }
