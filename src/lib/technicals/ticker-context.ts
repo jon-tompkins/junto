@@ -4,6 +4,7 @@ import { isPositionActive } from '@/lib/position-freshness';
 import { getStack } from './read';
 import { PHASE_LABEL, PHASE_BLURB, PHASE_SCORE } from './phase';
 import { MEME_LABEL, NARRATIVE_LABEL, crowdVsTape } from './sentiment';
+import { isScoredInstrument } from '@/lib/instruments';
 
 const pct = (x: number | null | undefined) => (x == null ? 'n/a' : `${x >= 0 ? '+' : ''}${x.toFixed(1)}%`);
 const MAX_CALLS = 40;
@@ -67,7 +68,7 @@ export async function buildTickerContext(ticker: string): Promise<{ text: string
         `@${h}: ${c.stance}${c.conviction ? ` ${c.conviction}/5` : ''}`,
         c.since ? `since ${c.since}` : '',
         c.last_mentioned ? `last restated ${c.last_mentioned}` : '',
-        c.mark_return_pct != null ? `return since call ${pct(c.mark_return_pct)}` : '',
+        isScoredInstrument(t, c.since) && c.mark_return_pct != null ? `return since call ${pct(c.mark_return_pct)}` : '',
         c.target_price ? `target $${c.target_price}` : '',
         c.is_reaction ? 'flagged: called after the move (chased)' : '',
       ].filter(Boolean);

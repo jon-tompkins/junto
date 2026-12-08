@@ -3,6 +3,7 @@ import {
   classifyTicker, yahooSymbol, fetchDailyBars, entryBarIndex, preMoveFromBars,
   reactionFields, benchmarkTicker, isPriceable, isPriceableInstrument, type AssetClass, type DailyBars,
 } from '@/lib/prices';
+import { isUnpricedCall } from '@/lib/instruments';
 
 /**
  * Mark every OPEN directional analyst position to market so smart-money scoring
@@ -47,7 +48,7 @@ export async function markOpenPositions(opts: { concurrency?: number } = {}) {
     const entry = Number(p.entry_price);
     if (!b || b.c.length === 0 || !entry) continue;
     // Theme colliding with a real ticker ("AI" → C3.ai): never mark it.
-    if (!isPriceable(p.ticker, p.asset_class) || !isPriceableInstrument(p.asset_class, b.instrumentType)) continue;
+    if (!isPriceable(p.ticker, p.asset_class) || isUnpricedCall(p.ticker, p.since) || !isPriceableInstrument(p.asset_class, b.instrumentType)) continue;
     const sign = p.stance === 'bullish' ? 1 : -1;
     const idx = entryBarIndex(b, classifyTicker(p.ticker), p.since!);
     const mark = b.c[b.c.length - 1];

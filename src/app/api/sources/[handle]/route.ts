@@ -5,6 +5,7 @@ import { getSubscribedNewslettersByUserId } from '@/lib/db/subscriptions';
 import { getEntityForSource, getCombinedHitRate } from '@/lib/db/creator-entities';
 import { getSupabase } from '@/lib/db/client';
 import { scoreSourceSmartMoney } from '@/lib/leaderboard';
+import { isScoredInstrument, presentClosedCall, presentOpenPosition } from '@/lib/instruments';
 
 // A source's realized track record: every call they've closed (win/loss/flat),
 // most-recently-closed first. Powers the "closed call history" view.
@@ -66,17 +67,18 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ han
     const [{ data: openMarks }, { data: sourceRow }] = await Promise.all([
       supabase
         .from('source_positions')
-        .select('since, last_mentioned, is_reaction, mark_alpha_pct')
+        .select('ticker, since, last_mentioned, is_reaction, mark_alpha_pct')
         .eq('source_id', profile.source_id)
         .not('mark_alpha_pct', 'is', null),
       supabase.from('sources').select('is_reporter').eq('id', profile.source_id).maybeSingle(),
     ]);
     // scoreSourceSmartMoney walks the rows itself. Do not `.map(toOpenSmartCall)`:
-    // map would pass the array index as the clock argument.
+    // map would pass the array index as the clock argument. toSmartCall /
+    // toOpenSmartCall drop pre-listing and still-private calls.
     const verdict = scoreSourceSmartMoney(closedCalls, openMarks ?? [], {
       reporter: !!sourceRow?.is_reporter,
     });
-    const priced = closedCalls.filter((c) => c.is_reaction != null);
+    const priced = closedCalls.filter((c) => isScoredInstrument(c.ticker, c.entry_date) && c.is_reaction != null);
     const trackRecord = {
       smart: verdict.smart,
       is_smart_money: verdict.is_smart_money,
@@ -84,7 +86,17 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ han
       reaction_rate: priced.length ? priced.filter((c) => c.is_reaction).length / priced.length : null,
     };
 
-    return NextResponse.json({ profile, dispatches, juntos, subscribedDispatches, hitRate, creator, closedCalls, trackRecord });
+    const visibleProfile = profile.positions
+      ? {
+          ...profile,
+          positions: Object.fromEntries(
+            Object.entries(profile.positions).map(([ticker, pos]) => [ticker, presentOpenPosition(ticker, pos)]),
+          ),
+        }
+      : profile;
+    const visibleClosed = closedCalls.map((c) => presentClosedCall(c));
+
+    return NextResponse.json({ profile: visibleProfile, dispatches, juntos, subscribedDispatches, hitRate, creator, closedCalls: visibleClosed, trackRecord });
   } catch (err) {
     console.error('[api/sources/[handle]]', err);
     return NextResponse.json({ error: 'Failed to fetch profile' }, { status: 500 });

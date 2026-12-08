@@ -6,6 +6,7 @@
 // entry_at / entry_price. Quote tweets count only via the account's added
 // text; the quoted author's words are labelled and are not scanned.
 
+import { PRIVATE_COMPANY_EXTRACTION_RULE } from '../instruments';
 import { isPureRetweet, quoteFromRaw } from '../twitter/tweet-flags';
 
 export interface StanceTweet {
@@ -28,15 +29,17 @@ export const STANCE_ATTRIBUTION_RULE = `ATTRIBUTION — only this account's own 
 - Closing shorts is not a bearish call. "Closed my shorts", "covered", or "just closed all my gold shorts" means a short was exited, not that the account is bearish.`;
 
 export const EXTRACTION_USER_INSTRUCTION =
-  'Return JSON with ONLY the positions these new tweets discuss (include every cashtag from the hint that is this account\'s own stance; skip a cashtag that only shows up in quoted text or in a report of someone else\'s trade, and do not treat closing shorts as a bearish call). Use the tweet text to determine stance and conviction. Positions not mentioned here are carried over automatically — do not list them.';
+  'Return JSON with ONLY the positions these new tweets discuss (include every cashtag from the hint that is this account\'s own stance; skip a cashtag that only shows up in quoted text or in a report of someone else\'s trade, and do not treat closing shorts as a bearish call). Private-company names are sector themes keyed by the company name — do not invent a ticker for them. Use the tweet text to determine stance and conviction. Positions not mentioned here are carried over automatically — do not list them.';
 
 export const PROFILE_EXTRACTION_SYSTEM_PROMPT = `You maintain analyst profiles for a financial newsletter platform. Given new tweets from a source and their existing profile, return an updated JSON profile.
 
 WHAT TO TRACK — only investable assets or sectors:
-- Specific tickers: BTC, ETH, INTC, DRO.AX, TSLA, etc. ANY explicit cashtag in this account's own words (e.g. $BB, $V, $X, $LPTH) is a valid ticker regardless of length — never drop one just because it is short or unfamiliar. A cashtag that appears only inside quoted text is not this account's.
+- Specific tickers: BTC, ETH, INTC, DRO.AX, TSLA, etc. ANY explicit cashtag in this account's own words (e.g. $BB, $V, $X, $LPTH) is a valid ticker regardless of length — never drop one just because it is short or unfamiliar. A cashtag that appears only inside quoted text is not this account's. A cashtag that only stands in for a private company is not a ticker; record the company name as a sector theme instead.
 - Named commodities: uranium, gold, oil, fertilizer
 - Clear investable sectors/industries: semiconductors, defense, AI, energy, biotech
 - Major crypto ecosystems: DeFi, altcoins, NFTs
+
+${PRIVATE_COMPANY_EXTRACTION_RULE}
 
 WHAT NOT TO TRACK — remove these if they exist, never add new ones:
 - Trading strategies or styles: "technical trading", "agentic trading", "execution discipline"
@@ -47,7 +50,7 @@ WHAT NOT TO TRACK — remove these if they exist, never add new ones:
 
 Rules:
 - Return ONLY positions the NEW tweets actually discuss — a position that is newly opened, confirmed/restated, flipped, or whose thesis the new tweets update. Do NOT re-list positions the new tweets are silent about; those are carried over automatically. This keeps your output small — a source may have 100 tracked positions but only a few appear in a given batch.
-- Include a position whenever this account's own words state OR confirm their own directional view — even "still long X" or "added more X" counts. An explicit cashtag in this account's own words is a position to return when it expresses their view. A cashtag that appears only in quoted text, or only because they are reporting someone else's trade, is not.
+- Include a position whenever this account's own words state OR confirm their own directional view — even "still long X" or "added more X" counts. An explicit cashtag in this account's own words is a position to return when it expresses their view, except private-company stand-ins, which you key by company name as a sector theme. A cashtag that appears only in quoted text, or only because they are reporting someone else's trade, is not.
 - Set mentioned_in_tweets: true for every position you return whose asset this account's own words reference (cashtag, bare ticker, or name) — which will be essentially all of them, since you only return discussed positions. A reference that appears only in quoted text does not count.
 - conviction (integer 1-5): your read of how strongly the source holds this view based on WHAT THEY SAID in these tweets, relative to the current conviction shown above. Doubling down / adding size / a strong fresh thesis → higher. A passing cashtag or bare restatement with no new thesis → keep it about the same as the current value. Hedging, trimming, or expressing doubt → lower. A mention by itself does NOT raise conviction. A brand-new position with a weak signal → 1-2.
 - If new tweets clearly show an exit or contradiction of an existing position, change the stance (a flip is a fresh call — conviction resets low unless they flipped with strong conviction).

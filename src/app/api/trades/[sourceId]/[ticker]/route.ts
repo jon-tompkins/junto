@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabase } from '@/lib/db/client';
 import { classifyTicker } from '@/lib/prices';
+import { isAlwaysPrivateKey, presentClosedCall, presentOpenPosition } from '@/lib/instruments';
 import { getSourceHitRatesForTicker } from '@/lib/db/source-analyst-profiles';
 import { isPositionActive } from '@/lib/position-freshness';
 
@@ -56,7 +57,7 @@ export async function GET(
     const matchKey = Object.keys(positions).find((k) => k.toUpperCase() === ticker);
     // Expired opens are not a live trade. Closed outcomes below are unchanged.
     const raw = matchKey ? positions[matchKey] : null;
-    const pos = raw && isPositionActive(raw) ? raw : null;
+    const pos = matchKey && raw && isPositionActive(raw) ? presentOpenPosition(matchKey, raw) : null;
 
     // Closed outcome for this exact source+ticker (realized receipt), if any.
     const { data: outcomes } = await supabase
@@ -66,7 +67,7 @@ export async function GET(
       .ilike('ticker', ticker)
       .order('exit_date', { ascending: false, nullsFirst: false })
       .limit(10);
-    const closed = outcomes || [];
+    const closed = (outcomes || []).map((o) => presentClosedCall({ ticker, ...o }));
 
     if (!pos && closed.length === 0) {
       return NextResponse.json({ error: 'Trade not found' }, { status: 404 });
@@ -88,7 +89,7 @@ export async function GET(
       conviction: typeof pos?.conviction === 'number' ? pos.conviction : null,
       conviction_mentions: typeof pos?.conviction_mentions === 'number' ? pos.conviction_mentions : null,
       mentions: typeof pos?.mentions === 'number' ? pos.mentions : null,
-      asset_class: pos?.asset_class || classifyTicker(ticker),
+      asset_class: pos?.asset_class || (isAlwaysPrivateKey(ticker) ? 'sector' : classifyTicker(ticker)),
       entry_price: typeof pos?.entry_price === 'number' ? pos.entry_price : null,
       entry_at: typeof pos?.entry_at === 'string' ? pos.entry_at : null,
       // Additive: the opening-call anchor (price + when + which post). Kept as a
