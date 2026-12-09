@@ -52,7 +52,7 @@ export default function TradeHome() {
             <Link
               key={c.title}
               href={c.href}
-              className="group rounded border border-[rgb(var(--t-brass)/0.22)] bg-surface p-5 transition hover:border-brass"
+              className="group rounded border border-[rgb(var(--t-brass)/0.22)] bg-surface p-4 sm:p-5 transition hover:border-brass"
             >
               <div className="flex items-center gap-2">
                 <h2 className="text-lg font-semibold font-[var(--font-oswald)]">{c.title}</h2>
@@ -61,7 +61,7 @@ export default function TradeHome() {
                 )}
               </div>
               <p className="text-sm text-parchment/60 mt-2">{c.blurb}</p>
-              <span className="inline-block mt-3 text-sm text-brass opacity-0 group-hover:opacity-100 transition">Open →</span>
+              <span className="inline-block mt-2 sm:mt-3 text-sm text-brass sm:opacity-0 sm:group-hover:opacity-100 transition">Open →</span>
             </Link>
           ))}
         </div>
