@@ -70,7 +70,7 @@ interface Signal {
   conviction: number | null;
   decision: string;
   decision_reason: string | null;
-  created_at: string;
+  tick_at: string;
 }
 
 interface TickRun {
@@ -1322,7 +1322,7 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
               <tbody>
                 {signals.map(s => (
                   <tr key={s.id} className="border-b border-brass/18 last:border-0">
-                    <td className="py-2 pr-4 text-xs text-parchment/60 whitespace-nowrap">{new Date(s.created_at).toLocaleString()}</td>
+                    <td className="py-2 pr-4 text-xs text-parchment/60 whitespace-nowrap">{new Date(s.tick_at).toLocaleString()}</td>
                     <td className="py-2 pr-4 font-mono text-parchment">{s.ticker}</td>
                     <td className="py-2 pr-4 text-parchment/60">{s.direction || '—'}</td>
                     <td className="py-2 pr-4 text-parchment/60">{s.conviction ?? '—'}</td>
