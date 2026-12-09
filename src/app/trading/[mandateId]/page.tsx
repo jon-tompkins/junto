@@ -1320,7 +1320,7 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
                     {s.conviction != null && <span className="text-xs text-parchment/45">conv {s.conviction}</span>}
                     <span className="ml-auto text-[11px] text-parchment/45 whitespace-nowrap">{new Date(s.tick_at).toLocaleString([], { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
                   </div>
-                  <div className="mt-1 text-xs text-parchment/70">
+                  <div className="mt-1 text-xs text-parchment/70 [overflow-wrap:anywhere]">
                     <span className="uppercase tracking-wider text-[10px] text-brass/80 mr-1.5">{s.decision}</span>
                     {s.decision_reason && <span className="text-parchment/60">{s.decision_reason}</span>}
                   </div>
