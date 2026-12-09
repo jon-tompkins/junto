@@ -22,6 +22,12 @@ export const CATCH_UP_NOTIONAL_RATIO = 2;
 export const CATCH_UP_COOLDOWN_HOURS = 12;
 export const CATCH_UP_MAX_PER_TICK = 3;
 export const CATCH_UP_TAG = '[catch-up]';
+// Only copy consensus that is MOVING: at least one aligned roster trader must have
+// opened/added/flipped into this coin+side recently. Without this, a roster
+// change (new wallets seeded with old positions) fired copies of stale books
+// (Dec 9 HYPE short right after the roster refresh). Stale candidates are still
+// logged (decision skipped) so the shadow ledger measures them.
+export const CATCH_UP_FRESH_HOURS = 24;
 
 export async function loadCatchUpSignals(mandate: Mandate, ownTickers: Set<string>): Promise<ExtractedSignal[]> {
   if (mandate.broker !== 'hyperliquid' || !mandate.junto_id || mandate.execution_mode !== 'full_auto') return [];
@@ -43,8 +49,11 @@ export async function loadCatchUpSignals(mandate: Mandate, ownTickers: Set<strin
   }
   cands.sort((x, y) => y.score.notional - x.score.notional);
 
+  const top = cands.slice(0, CATCH_UP_MAX_PER_TICK);
+  const fresh = await freshEntries(top.flatMap((c) => c.score.aligned.map((h) => h.address)), top.map((c) => c.coin));
+
   const signals: ExtractedSignal[] = [];
-  for (const c of cands.slice(0, CATCH_UP_MAX_PER_TICK)) {
+  for (const c of top) {
     const sig: ExtractedSignal = {
       ticker: c.coin,
       direction: c.side,
@@ -54,8 +63,28 @@ export async function loadCatchUpSignals(mandate: Mandate, ownTickers: Set<strin
       // attribution gate silently dropped every accepted catch-up entry.
       source_urls: c.score.aligned.slice(0, 3).map((h) => `https://hypurrscan.io/address/${h.address}`),
     };
+    if (!c.score.aligned.some((h) => fresh.has(`${h.address.toLowerCase()}|${c.coin}|${c.side}`))) {
+      await logSignal({ mandateId: mandate.id, signal: sig, decision: 'skipped_guideline', decisionReason: `catch-up stale: no aligned roster open/add in ${CATCH_UP_FRESH_HOURS}h` }).catch(() => {});
+      continue;
+    }
     signals.push(sig);
     await logSignal({ mandateId: mandate.id, signal: sig, decision: 'skipped_guideline', decisionReason: 'catch-up candidate (sent to decide; see later rows for outcome)' }).catch(() => {});
   }
   return signals;
+}
+
+/** address|COIN|side keys with an opened/increased/flipped event in the freshness window. */
+async function freshEntries(addresses: string[], coins: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (!addresses.length || !coins.length) return out;
+  const since = new Date(Date.now() - CATCH_UP_FRESH_HOURS * 3_600_000).toISOString();
+  const { data, error } = await getSupabase().from('hl_wallet_events')
+    .select('address, coin, side')
+    .in('address', [...new Set(addresses)])
+    .in('coin', [...new Set(coins)])
+    .in('kind', ['opened', 'increased', 'flipped'])
+    .gte('detected_at', since);
+  if (error) throw new Error(`catch-up freshness: ${error.message}`); // fail closed: caller drops catch-ups this tick
+  for (const e of (data || []) as any[]) out.add(`${String(e.address).toLowerCase()}|${String(e.coin).toUpperCase()}|${e.side}`);
+  return out;
 }
