@@ -6,7 +6,7 @@
 // connector.test.ts). Stateless: the cursor encodes a timestamp, nothing per-user
 // is stored.
 import { getSupabase } from '@/lib/db/client';
-import { getSourceHitRates } from '@/lib/leaderboard';
+import { getCachedSourceHitRates } from '@/lib/leaderboard';
 import { getTickerRows, type TickerRow } from '@/lib/public-feed/tickers';
 
 export const MAX_TICKERS = 50;
@@ -19,7 +19,7 @@ export const PORTFOLIO_FIELDS = ['qty', 'quantity', 'shares', 'size', 'weight', 
 export class ConnectorInputError extends Error {}
 
 /** Connector tools whose args describe what a person holds: log the ticker COUNT only. */
-export const PRIVATE_ARG_TOOLS = new Set(['get_changes']);
+export const PRIVATE_ARG_TOOLS = new Set(['get_changes', 'get_tickers']);
 export function loggableArgs(tool: string, args: any): unknown {
   if (!PRIVATE_ARG_TOOLS.has(tool)) return args;
   return { ticker_count: Array.isArray(args?.tickers) ? args.tickers.length : 0 };
@@ -227,7 +227,7 @@ export async function getChanges(rawArgs: unknown, now = new Date()) {
     // "since" is a call date; calls dated on the window's start day count.
     fetchAll<Pos>((o) => sb.from('source_positions').select('source_id, ticker, stance, since, conviction, note, created_at').in('ticker', tickers).gte('since', fromDay).lte('since', toDay).order('since').range(o, o + 999)),
     fetchAll<Out>((o) => sb.from('source_call_outcomes').select('source_id, ticker, stance, exit_date, close_reason, outcome, return_pct, alpha_pct').in('ticker', tickers).gte('exit_date', fromDay).lte('exit_date', to).order('exit_date').range(o, o + 999)),
-    getSourceHitRates(1).catch(() => [] as any[]),
+    getCachedSourceHitRates(1).catch(() => [] as any[]),
   ]);
   const { turns, positions: newPositions, closed } = filterKnownInWindow(from, to, turnsRaw, posRaw, closedRaw);
   const ids = [...new Set([...newPositions.map((p) => p.source_id), ...closed.map((o) => o.source_id)])];

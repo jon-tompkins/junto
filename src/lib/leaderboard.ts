@@ -1,4 +1,5 @@
 import { getSupabase } from '@/lib/db/client';
+import { sharedCache } from '@/lib/shared-cache';
 import { isOpenCallFresh, isPositionActive, SMART_MONEY_OPEN_FRESH_DAYS } from '@/lib/position-freshness';
 import { isScoredInstrument } from '@/lib/instruments';
 import { collapseThemeRows } from '@/lib/positions/theme-keys';
@@ -546,4 +547,20 @@ export async function getPositionsForSource(sourceId: string): Promise<Array<{
     since: string | null;
     last_mentioned: string | null;
   }>).filter((p) => isPositionActive(p));
+}
+
+const hitRateCaches = new Map<number, () => Promise<SourceHitRateRow[]>>();
+
+/**
+ * getSourceHitRates(minPositions) behind the shared data cache (10 min). For read paths
+ * only (MCP connector, public feeds, ticker universe). Anything deciding trades should
+ * call getSourceHitRates directly so it sees current outcomes.
+ */
+export function getCachedSourceHitRates(minPositions = 20): Promise<SourceHitRateRow[]> {
+  let get = hitRateCaches.get(minPositions);
+  if (!get) {
+    get = sharedCache(`source-hit-rates-${minPositions}-v1`, 600, () => getSourceHitRates(minPositions));
+    hitRateCaches.set(minPositions, get);
+  }
+  return get();
 }

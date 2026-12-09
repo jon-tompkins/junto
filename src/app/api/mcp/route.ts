@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse, after } from 'next/server';
 import { createHash } from 'crypto';
 import { getSupabase } from '@/lib/db/client';
-import { getSourceHitRates } from '@/lib/leaderboard';
+import { getCachedSourceHitRates } from '@/lib/leaderboard';
 import { canonicalTicker, isScoredInstrument, presentOpenPosition, tickerIlikeFilter } from '@/lib/instruments';
 import { equitySectorFallback, fetchCurrentPrice, isEquityDespiteCrypto } from '@/lib/prices';
 import { getProfileByHandle, getTickerSupporters } from '@/lib/db/source-analyst-profiles';
@@ -14,6 +14,8 @@ import { GET as getMacroBundle } from '@/app/api/public/v1/macro/route';
 import { collapseThemeRows } from '@/lib/positions/theme-keys';
 import { consumeRateLimit } from '@/lib/rate-limit';
 import { getChanges } from '@/lib/connector/changes';
+import { getTickers } from '@/lib/connector/tickers';
+import { buildVoices, compact, crowdOf } from '@/lib/connector/ticker-view';
 import {
   CROWDS,
   JSONRPC_INTERNAL,
@@ -57,6 +59,8 @@ const TOOL_DESCRIPTIONS = {
     "Recent signals from one lens. Junto lenses: each voice's recent calls (ticker, stance, note, whether it's a new call, return since, the name's trend phase, the voice's record). Engine lens: HL top-trader signals with the engine's decision and forward returns. Screen lenses: the current matching names.",
   get_changes:
     'What changed on each of your tickers since a cursor: trend phase turns, new calls, stance flips and closed calls by tracked voices, plus a one-line summary per ticker. Tickers only (max 50), window up to 30 days (default 7). Returns next_cursor: pass it back next time to get only new events (daily polling).',
+  get_tickers:
+    "Batch read on up to 50 tickers in one call (e.g. a watchlist). Per name: the same trend/crowd fields and voice list as get_ticker (voice list capped by voices_per_ticker, default 5), the most reliable voices on the name (smart money first, then track-record strength; min 5 scored calls), and a narrative trend: phase turns over the last 8 weeks, calls opened/closed per week, and how many voices mentioned it in the last 7 days vs the 7 before. Tickers only. Supporters (unscored retweets) are not included; use get_ticker for those.",
   get_source:
     'One tracked voice (X handle): profile summary, track record (hit rate, alpha vs SPY/BTC, smart-money status), and all live positions. Also returns supports: recent retweets with original_stance, labeled unscored, which are not positions and do not affect the track record.',
 } satisfies Record<McpToolName, string>;
@@ -65,35 +69,6 @@ const TOOLS = MCP_TOOLS.map((tool) => ({
   ...tool,
   description: TOOL_DESCRIPTIONS[tool.name as McpToolName],
 }));
-
-function crowdOf(s: TickerRow['social']): (typeof CROWDS)[number] {
-  if (!s || s.bull + s.bear < 3) return 'quiet';
-  const n = s.net ?? 0;
-  return n >= 1 / 3 ? 'bullish' : n <= -1 / 3 ? 'bearish' : 'split';
-}
-
-function compact(r: TickerRow) {
-  return {
-    ticker: r.ticker,
-    label: r.label ?? undefined,
-    sector: r.sector,
-    industry: r.industry,
-    phase: r.phase,
-    phase_since: r.phase_since,
-    prev_phase: r.prev_phase ?? undefined,
-    close: r.close,
-    chg_1m_pct: r.r20,
-    vs_50d_pct: r.d50,
-    vs_200d_pct: r.d200,
-    off_high_pct: r.offHigh,
-    sector_etf: r.sector_etf,
-    sector_phase: r.sector_phase,
-    industry_etf: r.industry_etf,
-    industry_phase: r.industry_phase,
-    crowd: crowdOf(r.social),
-    voices: r.social ? { bull: r.social.bull, bear: r.social.bear, neutral: r.social.neutral, smart_bull: r.social.smart_bull, smart_bear: r.social.smart_bear, last: r.social.last } : null,
-  };
-}
 
 async function screen(a: any) {
   const rows = await getTickerRows();
@@ -149,7 +124,7 @@ async function ticker(a: { ticker?: string }) {
       .gte('last_mentioned', liveCut)
       .order('last_mentioned', { ascending: false })
       .limit(200),
-    getSourceHitRates(20).catch(() => []),
+    getCachedSourceHitRates(20).catch(() => []),
   ]);
   if (posRes.error) dbError('ticker positions', posRes.error);
   const pos = (posRes.data ?? []) as any[];
@@ -158,34 +133,7 @@ async function ticker(a: { ticker?: string }) {
   const srcRes = ids.length ? await sb.from('sources').select('id, handle_or_url, is_reporter').in('id', ids) : { data: [] as any[], error: null };
   if (srcRes.error) dbError('ticker sources', srcRes.error);
   const srcMap = new Map(((srcRes.data ?? []) as any[]).map((x) => [x.id, x]));
-  for (const p of pos) p.source = srcMap.get(p.source_id);
-  const rec = new Map(hits.map((h) => [h.source_id, h]));
-  const voices: any[] = [];
-  const seen = new Set<string>();
-  const wire: string[] = [];
-  for (const p of pos) {
-    const handle = String(p.source?.handle_or_url ?? '').replace(/^@/, '');
-    if (!handle) continue;
-    if (seen.has(p.source_id)) continue;
-    seen.add(p.source_id);
-    if (p.source?.is_reporter) { wire.push(handle); continue; }
-    const h = rec.get(p.source_id);
-    voices.push({
-      handle,
-      stance: p.stance,
-      since: p.since,
-      last_mentioned: p.last_mentioned,
-      conviction: p.conviction,
-      mentions: p.mentions,
-      note: p.note,
-      return_since_call_pct: isScoredInstrument(t, p.since) ? p.mark_return_pct : null,
-      smart_money: !!h?.is_smart_money,
-      hit_rate: h?.hit_rate ?? null,
-      scored_calls: h?.scored ?? 0,
-      avg_alpha_pct: h?.avg_alpha_pct ?? null,
-    });
-  }
-  voices.sort((x, y) => Number(y.smart_money) - Number(x.smart_money) || y.scored_calls - x.scored_calls);
+  const { voices, wire } = buildVoices(t, pos, srcMap, new Map(hits.map((h) => [h.source_id, h])));
   const supporterRows = await getTickerSupporters(t).catch(() => []);
   const supporters = {
     unscored: true as const,
@@ -272,7 +220,7 @@ async function source(a: any) {
           .order('last_mentioned', { ascending: false, nullsFirst: false })
           .limit(100)
       : Promise.resolve({ data: [] as any[], error: null }),
-    getSourceHitRates(1).catch(() => []),
+    getCachedSourceHitRates(1).catch(() => []),
   ]);
   if (posRes.error) dbError('source positions', posRes.error);
   const h: any = hits.find((x) => x.source_id === id);
@@ -326,6 +274,7 @@ const HANDLERS = {
   list_lenses: async () => ({ lenses: await listLenses() }),
   get_lens_signals: lensSignals,
   get_changes: (a: unknown) => getChanges(a),
+  get_tickers: (a: any) => getTickers(a),
 } satisfies Record<McpToolName, (a: any) => Promise<unknown>>;
 
 function dbError(where: string, error: { message?: string } | null | undefined): never {
