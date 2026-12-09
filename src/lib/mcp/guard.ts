@@ -78,7 +78,7 @@ const SAFE_CLIENT_MESSAGE = /^(?:ticker is required|handle is required|Unknown l
 const MAX_DEPTH = 8;
 const MAX_NODES = 80;
 const MAX_KEYS = 32;
-const MAX_ARRAY = 40;
+const MAX_ARRAY = 50; // get_changes accepts up to 50 tickers
 
 type EnumField = { type: 'enum'; description: string; values: readonly string[] };
 type StringField = {
@@ -91,7 +91,9 @@ type IntField = { type: 'integer'; description: string; minimum: number; maximum
 type BoolField = { type: 'boolean'; description: string };
 type EnumArrayField = { type: 'enum-array'; description: string; values: readonly string[]; maxItems: number };
 type LabelArrayField = { type: 'label-array'; description: string; maxItems: number; maxLength: number };
-type Field = EnumField | StringField | IntField | BoolField | EnumArrayField | LabelArrayField;
+type TickerArrayField = { type: 'ticker-array'; description: string; maxItems: number };
+type IsoField = { type: 'iso'; description: string; maxLength: number };
+type Field = EnumField | StringField | IntField | BoolField | EnumArrayField | LabelArrayField | TickerArrayField | IsoField;
 
 interface ToolSpec {
   name: string;
@@ -146,6 +148,16 @@ const TOOL_SPECS = {
       limit: { type: 'integer', description: 'Max signals (default 50).', minimum: 1, maximum: 200 },
     },
   },
+  get_changes: {
+    name: 'get_changes',
+    required: ['tickers'],
+    fields: {
+      tickers: { type: 'ticker-array', description: 'Ticker symbols only (max 50), e.g. ["NVDA","BTC"]. No sizes, weights or cost basis.', maxItems: 50 },
+      since: { type: 'iso', description: 'ISO date/timestamp to start from (default 7 days ago, max 30-day window). Omit when passing cursor.', maxLength: 40 },
+      cursor: { type: 'iso', description: 'next_cursor from your previous get_changes call.', maxLength: 80 },
+      until: { type: 'iso', description: 'ISO timestamp to end at (default now).', maxLength: 40 },
+    },
+  },
   get_source: {
     name: 'get_source',
     required: ['handle'],
@@ -197,6 +209,16 @@ function fieldSchema(field: Field): Record<string, unknown> {
         items: { type: 'string', maxLength: field.maxLength },
         description: field.description,
       };
+    case 'ticker-array':
+      return {
+        type: 'array',
+        minItems: 1,
+        maxItems: field.maxItems,
+        items: { type: 'string', maxLength: TICKER_MAX },
+        description: field.description,
+      };
+    case 'iso':
+      return { type: 'string', maxLength: field.maxLength, description: field.description };
   }
 }
 
@@ -378,6 +400,23 @@ function parseField(key: string, field: Field, value: unknown): ParseResult {
       }
       return { ok: true, value: out };
     }
+    case 'ticker-array': {
+      if (!Array.isArray(value) || value.length === 0) return fail(`${key} must be a non-empty array of ticker symbols`);
+      if (value.length > field.maxItems) return fail(`at most ${field.maxItems} ${key} per call - split into batches`);
+      const out: string[] = [];
+      for (const item of value) {
+        const t = parseTicker(item);
+        if (!t.ok) return fail(`${key} must contain only ticker symbols`);
+        if (!t.omit && !out.includes(t.value as string)) out.push(t.value as string);
+      }
+      return { ok: true, value: out };
+    }
+    case 'iso': {
+      if (typeof value !== 'string' || !value.trim() || value.length > field.maxLength || !/^[\w.:+-]+$/.test(value.trim())) {
+        return fail(`${key} must be an ISO date/timestamp`);
+      }
+      return { ok: true, value: value.trim() };
+    }
   }
 }
 
@@ -461,7 +500,9 @@ export function guardToolCall(params: unknown): GuardResult {
     if (!parsed.ok) return reject(tool, JSONRPC_INVALID_PARAMS, parsed.message);
     if (parsed.omit) continue;
     args[key] = copyLogValue(parsed.value);
-    logArgs[key] = copyLogValue(parsed.value);
+    // get_changes tickers may mirror a private watchlist/portfolio: log the count, never the symbols.
+    if (spec.fields[key].type === 'ticker-array') logArgs[`${key}_count`] = (parsed.value as string[]).length;
+    else logArgs[key] = copyLogValue(parsed.value);
   }
 
   const lens = tool === 'get_lens_signals' && typeof args.lens === 'string' ? args.lens : null;
