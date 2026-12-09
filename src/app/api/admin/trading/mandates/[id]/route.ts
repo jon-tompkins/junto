@@ -59,8 +59,10 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
       .from('trading_signals')
       .select('*')
       .eq('mandate_id', id)
-      .order('created_at', { ascending: false })
-      .limit(50),
+      // trading_signals has no created_at (it's tick_at); ordering on it errored
+      // and the "Recent signals" log silently rendered empty.
+      .order('tick_at', { ascending: false })
+      .limit(100),
     mandate.junto_id
       ? supabase
           .from('juntos')
