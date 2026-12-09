@@ -47,7 +47,7 @@ function pickLive(g: PortfolioSummary) {
 
 function fmtUsd(n: number): string {
   const sign = n < 0 ? '-' : '';
-  return `${sign}$${Math.abs(n).toFixed(2)}`;
+  return `${sign}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export default function AdminTradingPage() {
