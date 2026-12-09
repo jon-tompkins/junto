@@ -8,7 +8,7 @@ import { useSession } from 'next-auth/react';
 // organic traffic lands, and they had no way in). Only shown to signed-out visitors.
 // Clicks are logged as a virtual page view at /cta/<context>/<subject> through the
 // existing first-party tracker, so conversion = those rows ÷ views of the host pages.
-export function SignupCTA({ context, subject }: { context: 'ticker' | 'analyst' | 'calls'; subject: string }) {
+export function SignupCTA({ context, subject }: { context: 'ticker' | 'analyst' | 'calls' | 'pulse'; subject: string }) {
   const { status } = useSession();
   const [email, setEmail] = useState('');
   const [state, setState] = useState<'idle' | 'sending' | 'done' | 'error'>('idle');
@@ -22,8 +22,13 @@ export function SignupCTA({ context, subject }: { context: 'ticker' | 'analyst' 
         }
       : context === 'ticker'
       ? {
-          title: `Get the $${subject} read every morning`,
-          blurb: `Pick the accounts you trust and myJunto sends one short brief a day: what they said about $${subject} and everything else you track, and what changed.`,
+          title: `Get the $${subject} read by email`,
+          blurb: `We'll send the current read on $${subject} now: trend phase, how tracked voices lean, and the most reliable voices on it. Sign in free to get it every morning.`,
+        }
+      : context === 'pulse'
+      ? {
+          title: "Get today's market read by email",
+          blurb: "We'll send it now: trend phase on SPY, QQQ, BTC, gold, bonds and oil, and how tracked voices lean. Sign in free to get a brief every morning.",
         }
       : {
           title: `Follow @${subject} without the noise`,
@@ -44,9 +49,10 @@ export function SignupCTA({ context, subject }: { context: 'ticker' | 'analyst' 
     }
   }
 
-  // Analyst pages convert nobody through a full login wall, so they get a one-field email capture
-  // first. The email lands in `waitlist` tagged with the analyst; Google sign-in stays one link away.
-  if (context === 'analyst') {
+  // A full login wall converts nobody, so analyst, ticker and pulse pages get a one-field email
+  // capture first. The email lands in `waitlist` tagged with the page; ticker and pulse signups are
+  // sent the current read once (api/waitlist). Google sign-in stays one link away.
+  if (context === 'analyst' || context === 'ticker' || context === 'pulse') {
     async function submit(e: React.FormEvent) {
       e.preventDefault();
       setState('sending');
@@ -54,7 +60,7 @@ export function SignupCTA({ context, subject }: { context: 'ticker' | 'analyst' 
         const r = await fetch('/api/waitlist', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, source: 'analyst', subject }),
+          body: JSON.stringify({ email, source: context, subject }),
         });
         // "Already on the list" is a 400 but still a success from the visitor's point of view.
         const j = await r.json().catch(() => ({}));
@@ -70,7 +76,11 @@ export function SignupCTA({ context, subject }: { context: 'ticker' | 'analyst' 
         <h2 className="font-semibold text-parchment">{copy.title}</h2>
         <p className="text-sm text-parchment/65 mt-1">{copy.blurb}</p>
         {state === 'done' ? (
-          <p className="mt-3 text-sm text-bull">You&rsquo;re on the list. We&rsquo;ll email you when your brief is ready.</p>
+          <p className="mt-3 text-sm text-bull">
+            {context === 'analyst'
+              ? <>You&rsquo;re on the list. We&rsquo;ll email you when your brief is ready.</>
+              : <>Sent. Check your inbox for the read (and spam, just in case).</>}
+          </p>
         ) : (
           <form onSubmit={submit} className="mt-3 flex flex-col gap-2 sm:flex-row">
             <input
@@ -88,7 +98,7 @@ export function SignupCTA({ context, subject }: { context: 'ticker' | 'analyst' 
               disabled={state === 'sending'}
               className="shrink-0 rounded bg-brass px-4 py-2.5 text-sm font-semibold uppercase tracking-wide text-ink font-[var(--font-oswald)] disabled:opacity-60"
             >
-              {state === 'sending' ? 'Sending…' : 'Email me the brief'}
+              {state === 'sending' ? 'Sending…' : context === 'analyst' ? 'Email me the brief' : 'Email me the read'}
             </button>
           </form>
         )}
