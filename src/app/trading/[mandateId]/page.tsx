@@ -1307,7 +1307,27 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
           {signals.length === 0 ? (
             <p className="text-sm text-parchment/45">No signals yet.</p>
           ) : (
-            <div className="overflow-x-auto -mx-5 px-5">
+            <>
+            {/* Phones: card stack — the 6-col table squeezed Reason into a ~40px column (≈200px-tall rows, Decision clipped) */}
+            <ul className="sm:hidden divide-y divide-brass/18">
+              {signals.map(s => (
+                <li key={s.id} className="py-3">
+                  <div className="flex items-baseline gap-2 text-sm">
+                    <span className="font-mono text-parchment">{s.ticker}</span>
+                    {s.direction && (
+                      <span className="text-xs" style={{ color: s.direction === 'short' ? 'rgb(var(--t-bear))' : s.direction === 'long' ? 'rgb(var(--t-bull))' : undefined }}>{s.direction}</span>
+                    )}
+                    {s.conviction != null && <span className="text-xs text-parchment/45">conv {s.conviction}</span>}
+                    <span className="ml-auto text-[11px] text-parchment/45 whitespace-nowrap">{new Date(s.tick_at).toLocaleString([], { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+                  </div>
+                  <div className="mt-1 text-xs text-parchment/70">
+                    <span className="uppercase tracking-wider text-[10px] text-brass/80 mr-1.5">{s.decision}</span>
+                    {s.decision_reason && <span className="text-parchment/60">{s.decision_reason}</span>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden sm:block overflow-x-auto -mx-5 px-5">
             <table className="w-full text-sm min-w-[560px]">
               <thead className="text-left text-xs uppercase text-parchment/45 border-b border-brass/28 font-[var(--font-oswald)]">
                 <tr>
@@ -1333,6 +1353,7 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
               </tbody>
             </table>
             </div>
+            </>
           )}
         </div>
       </div>
