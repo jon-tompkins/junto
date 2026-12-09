@@ -78,7 +78,7 @@ const SAFE_CLIENT_MESSAGE = /^(?:ticker is required|handle is required|Unknown l
 const MAX_DEPTH = 8;
 const MAX_NODES = 80;
 const MAX_KEYS = 32;
-const MAX_ARRAY = 50; // get_changes accepts up to 50 tickers
+const MAX_ARRAY = 50; // get_changes / get_tickers accept up to 50 tickers
 
 type EnumField = { type: 'enum'; description: string; values: readonly string[] };
 type StringField = {
@@ -156,6 +156,14 @@ const TOOL_SPECS = {
       since: { type: 'iso', description: 'ISO date/timestamp to start from (default 7 days ago, max 30-day window). Omit when passing cursor.', maxLength: 40 },
       cursor: { type: 'iso', description: 'next_cursor from your previous get_changes call.', maxLength: 80 },
       until: { type: 'iso', description: 'ISO timestamp to end at (default now).', maxLength: 40 },
+    },
+  },
+  get_tickers: {
+    name: 'get_tickers',
+    required: ['tickers'],
+    fields: {
+      tickers: { type: 'ticker-array', description: 'Ticker symbols only (max 50), e.g. ["NVDA","BTC"]. No sizes, weights or cost basis.', maxItems: 50 },
+      voices_per_ticker: { type: 'integer', description: 'Max voices listed per ticker (default 5). Counts and crowd lean always cover all voices.', minimum: 0, maximum: 25 },
     },
   },
   get_source: {

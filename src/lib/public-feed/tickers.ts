@@ -3,7 +3,8 @@ import { canonicalTicker } from '@/lib/instruments';
 import { equitySectorFallback } from '@/lib/prices';
 import { technicalsMismatch } from '@/lib/technicals/class';
 import { BENCHMARK_BY_TICKER, industryEtf, sectorEtf } from '@/lib/technicals/universe';
-import { getSourceHitRates } from '@/lib/leaderboard';
+import { getCachedSourceHitRates } from '@/lib/leaderboard';
+import { sharedCache } from '@/lib/shared-cache';
 
 // Every name in the trend universe, flattened: own trend phase, sector/industry ETF phase, and the
 // live stance of tracked (non-wire) voices. Shared by /api/public/v1/tickers and the MCP connector.
@@ -24,17 +25,12 @@ async function all<T>(q: (from: number, to: number) => PromiseLike<{ data: T[] |
 
 export type TickerRow = Awaited<ReturnType<typeof loadTickerRows>>[number];
 
-let memo: { at: number; rows: Promise<any[]> } | null = null;
-
-/** In-process memo (10 min) so a burst of MCP calls doesn't re-scan source_positions each time. */
-export function getTickerRows() {
-  if (!memo || Date.now() - memo.at > 10 * 60_000) {
-    const rows = loadTickerRows();
-    memo = { at: Date.now(), rows };
-    rows.catch(() => { memo = null; });
-  }
-  return memo.rows as ReturnType<typeof loadTickerRows>;
-}
+/**
+ * The flattened universe behind the shared data cache (10 min, ~0.8MB JSON) plus a
+ * per-instance memo, so neither a burst of MCP calls nor a cold lambda re-scans
+ * source_positions each time.
+ */
+export const getTickerRows: () => ReturnType<typeof loadTickerRows> = sharedCache('ticker-rows-v1', 600, () => loadTickerRows());
 
 export async function loadTickerRows() {
   const sb = getSupabase();
@@ -47,7 +43,7 @@ export async function loadTickerRows() {
         sb.from('source_positions').select('source_id, ticker, stance, last_mentioned').gte('last_mentioned', liveCut).order('ticker').order('source_id').range(a, b),
       ),
       sb.from('sources').select('id, is_reporter'),
-      getSourceHitRates(20).catch(() => []),
+      getCachedSourceHitRates().catch(() => []),
     ]);
     const reporter = new Set(((srcRes.data ?? []) as any[]).filter((s) => s.is_reporter).map((s) => s.id));
     const smart = new Set(hits.filter((h) => h.is_smart_money).map((h) => h.source_id));

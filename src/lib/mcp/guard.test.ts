@@ -24,7 +24,7 @@ function call(name: string, args: unknown, extra: Record<string, unknown> = {}) 
 
 describe('tool schemas', () => {
   test('every tool refuses unknown properties', () => {
-    assert.equal(MCP_TOOLS.length, 7);
+    assert.equal(MCP_TOOLS.length, 8);
     for (const tool of MCP_TOOLS) {
       assert.equal(tool.inputSchema.type, 'object');
       assert.equal(tool.inputSchema.additionalProperties, false);

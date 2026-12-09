@@ -1,5 +1,5 @@
 import { getSupabase } from '@/lib/db/client';
-import { getSourceHitRates } from '@/lib/leaderboard';
+import { getCachedSourceHitRates } from '@/lib/leaderboard';
 import { isScoredInstrument } from '@/lib/instruments';
 import { getTickerRows } from '@/lib/public-feed/tickers';
 import { isPositionActive } from '@/lib/position-freshness';
@@ -97,7 +97,7 @@ export async function juntoSignals(juntoId: string, days: number, limit: number)
       .order('last_mentioned', { ascending: false })
       .limit(limit),
     sb.from('sources').select('id, handle_or_url').in('id', ids),
-    getSourceHitRates(1).catch(() => []),
+    getCachedSourceHitRates(1).catch(() => []),
     getTickerRows().catch(() => []),
   ]);
   if (posRes.error) throw new Error(posRes.error.message);
