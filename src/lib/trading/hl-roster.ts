@@ -167,6 +167,12 @@ export async function computeRoster(
       if (s.median != null && s.median < o.minMedianHoldHours) { reject(`median hold ${s.median.toFixed(1)}h`); continue; }
       if (s.maker >= o.mmMakerRatio && (s.median == null || s.median < o.mmHoldHours)) { reject(`market maker (maker ${Math.round(s.maker * 100)}%)`); continue; }
       const st = await info({ type: 'clearinghouseState', user: c.address });
+      // The leaderboard's accountValue lags: wallets that withdrew everything
+      // kept their seats with $0 live (Dec 9: 2 of 10 seats dead). Gate on the
+      // live perp equity we'd actually be copying.
+      const liveUsd = Number(st?.marginSummary?.accountValue);
+      if (Number.isFinite(liveUsd) && liveUsd < o.minAccountUsd) { reject(`live perp equity $${Math.round(liveUsd).toLocaleString()} (withdrawn?)`); continue; }
+      if (Number.isFinite(liveUsd)) c.accountUsd = liveUsd;
       // Perp-only performance: we only copy the perp book, so a wallet whose
       // profit is spot-bag marks (or whose perp book is losing) doesn't qualify.
       // Unified accounts make the combined window misleading in both directions.
