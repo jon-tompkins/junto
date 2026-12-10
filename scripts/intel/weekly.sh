@@ -19,6 +19,10 @@ curl -sf --max-time 120 "${H[@]}" "$JUNTO_SUPABASE_URL/rest/v1/sources?select=id
 rm -f out_*.json pos_*.json
 python3 "$REPO/scripts/intel/repull.py" > /dev/null
 python3 "$REPO/scripts/intel/rank.py" > rank.log
+# Grow smart money: track up to 10 untracked accounts the right/promising pods keep engaging with,
+# with a modest history backfill. They get scored on later runs once their calls are extracted.
+GROW=$(python3 "$REPO/scripts/intel/grow.py" $([ "$DRY" = "--dry-run" ] || echo --apply) 2>&1 | head -3 || true)
+echo "$GROW"
 WT=$(mktemp -d /tmp/pods-wt-XXXX)
 git -C "$REPO" fetch -q origin main
 BR=chore/pods-weekly-$(date -u +%Y%m%d)
@@ -26,6 +30,8 @@ git -C "$REPO" worktree add -q -B "$BR" "$WT" origin/main
 trap 'git -C "$REPO" worktree remove --force "$WT" 2>/dev/null || true' EXIT
 SUMMARY=$(python3 "$REPO/scripts/intel/snapshot.py" "$WT/src/data/pods.json" 2>/dev/null)
 node "$REPO/scripts/intel/layout.mjs" "$WT/src/data/pods.json" > /dev/null
+# One public junto per pod: create missing ones, sync members, write junto ids into pods.json.
+python3 "$REPO/scripts/intel/pod_juntos.py" "$WT/src/data/pods.json" $([ "$DRY" = "--dry-run" ] || echo --apply)
 echo "$(date -u +%FT%TZ) $SUMMARY"
 head -1 rank.log
 cd "$WT"
@@ -48,6 +54,8 @@ if d.get('dropped'): parts.append('dropped (60d+ silent): '+', '.join(d['dropped
 print(' · '.join(parts)+' — <https://www.myjunto.xyz/pods>')
 PY
 )
+[ -n "$GROW" ] && MSG="$MSG
+Grow: $GROW"
 cp "$WT/src/data/pods.json" "$WORK/old-pods.json.next"
 if git diff --quiet -- src/data/pods.json; then echo "no change"; exit 0; fi
 [ "$DRY" = "--dry-run" ] && { git diff --stat; exit 0; }

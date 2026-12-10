@@ -56,6 +56,11 @@ export function PodsExplorer({ data }: { data: PodsData }) {
             {label}
           </button>
         ))}
+        {pod != null && data.juntos?.[String(pod)] && (
+          <Link href={`/junto/${data.juntos[String(pod)]}`} className="text-[11px] px-2 py-1 text-brass hover:underline">
+            Open {data.clusters[String(pod)]} junto →
+          </Link>
+        )}
       </div>
 
       <div className="grid lg:grid-cols-[minmax(0,1fr)_300px] gap-4">
@@ -220,9 +225,12 @@ function ProfilePanel({ node, data, onPick }: { node?: PodNode; data: PodsData; 
           ) : (
             <p className="text-[12px] text-parchment/55">Top names: {node.top?.join(', ')}</p>
           )}
-          <Link href={`/sources/${node.id}`} className="inline-block mt-3 text-[12px] text-brass hover:underline">
-            Full source profile →
-          </Link>
+          <div className="flex flex-wrap gap-x-4 mt-3 text-[12px]">
+            <Link href={`/sources/${node.id}`} className="text-brass hover:underline">Full source profile →</Link>
+            {data.juntos?.[String(node.c)] && (
+              <Link href={`/junto/${data.juntos[String(node.c)]}`} className="text-brass hover:underline">{pod} junto →</Link>
+            )}
+          </div>
         </>
       )}
     </aside>
