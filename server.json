@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "xyz.myjunto/myjunto",
+  "name": "xyz.myjunto.www/myjunto",
   "title": "myjunto market intelligence",
   "description": "Daily trend phases, crowd lean and the best-track-record voices on ~1,600 stocks, ETFs and crypto.",
   "version": "1.0.0",
