@@ -1,7 +1,7 @@
 import json,glob,collections,statistics as st,datetime as dt
 STABLE={'USDT','USDC','DAI','USDE','FDUSD','PYUSD','USD','TUSD','USDS'}
 CAP=75
-NOW=dt.datetime(2026,12,10,tzinfo=dt.timezone.utc)
+NOW=dt.datetime.now(dt.timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)
 P=lambda s: dt.datetime.fromisoformat(s.replace('Z','+00:00')) if 'T' in s else dt.datetime.fromisoformat(s+'T00:00:00+00:00')
 src={s['id']:s for s in json.load(open('sources.json'))}
 calls=collections.defaultdict(list)

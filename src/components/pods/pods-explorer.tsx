@@ -146,7 +146,7 @@ export function PodsExplorer({ data }: { data: PodsData }) {
             <span>Ring colour = pod · thick ring = right · medium = promising</span>
             <span>Dashed ring = not tracked yet (the pod talks to them)</span>
             <span>Solid line = they reply/quote/mention each other · dotted = talk to the same people</span>
-            <span>Grey dot = no new tweets in 30+ days</span>
+            <span>Grey dot = silent (no tweets in {data.silentDays}+ days; dropped after {data.dropDays})</span>
           </div>
         </div>
 
@@ -175,7 +175,7 @@ function ProfilePanel({ node, data, onPick }: { node?: PodNode; data: PodsData; 
 
       {node.quiet && (
         <p className="text-[11px] text-parchment/60 border border-[rgb(var(--t-brass)/0.18)] rounded px-2 py-1.5 mb-3">
-          No new tweets since {node.lastTweet}. Their open calls are still marked to market; nothing new will be added until they post again.
+          Silent: no new tweets since {node.lastTweet}. Their open calls are still marked to market, but nothing new will come in. They drop off this page after {data.dropDays} days of silence.
         </p>
       )}
 

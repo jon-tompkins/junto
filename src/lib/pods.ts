@@ -49,6 +49,9 @@ export interface PodLink {
 
 export interface PodsData {
   generated: string;
+  silentDays: number;
+  dropDays: number;
+  dropped: string[];
   clusters: Record<string, string>;
   nodes: PodNode[];
   links: PodLink[];

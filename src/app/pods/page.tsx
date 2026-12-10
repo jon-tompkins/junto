@@ -105,7 +105,7 @@ export default function PodsPage() {
                         <PodAvatar handle={n.id} src={n.avatar} size={24} ring={podColor(n.c)} />
                         <span>@{n.id}</span>
                         <span className={`text-[10px] ${n.tier === 'right' ? 'text-bull' : 'text-parchment/45'}`}>{TIER_LABEL[n.tier!].toLowerCase()}</span>
-                        {n.quiet && <span className="text-[10px] text-parchment/40" title={`No new tweets since ${n.lastTweet}`}>quiet</span>}
+                        {n.quiet && <span className="text-[10px] text-parchment/40" title={`No new tweets since ${n.lastTweet}`}>silent</span>}
                       </Link>
                     </td>
                     <td className="px-3 py-2 hidden md:table-cell text-parchment/60 font-sans">{podOf(n.c)}</td>
@@ -150,6 +150,10 @@ export default function PodsPage() {
           <p>
             <strong className="text-parchment/80">Pods.</strong> Pods come from who replies to, quotes and mentions whom, plus who talks to the same people. Accounts with a dashed ring
             aren&apos;t tracked yet. Several pod members talk to them, so they&apos;re next in line to be scored.
+          </p>
+          <p>
+            <strong className="text-parchment/80">Freshness.</strong> Scores are refreshed weekly. Anyone with no tweets for {PODS.silentDays} days is
+            marked silent, and after {PODS.dropDays} days they come off the page.
           </p>
           <p className="text-parchment/45">
             This is still being tuned. Expect the bar, the pods and the list to shift as more calls close.
