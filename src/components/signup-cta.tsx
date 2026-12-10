@@ -8,7 +8,12 @@ import { useSession } from 'next-auth/react';
 // organic traffic lands, and they had no way in). Only shown to signed-out visitors.
 // Clicks are logged as a virtual page view at /cta/<context>/<subject> through the
 // existing first-party tracker, so conversion = those rows ÷ views of the host pages.
-export function SignupCTA({ context, subject }: { context: 'ticker' | 'analyst' | 'calls' | 'pulse'; subject: string }) {
+export function SignupCTA({ context, subject, compact = false }: {
+  context: 'ticker' | 'analyst' | 'calls' | 'pulse';
+  subject: string;
+  /** One-line version for placement near the top of a page (title + field + button, no blurb). */
+  compact?: boolean;
+}) {
   const { status } = useSession();
   const [email, setEmail] = useState('');
   const [state, setState] = useState<'idle' | 'sending' | 'done' | 'error'>('idle');
@@ -71,37 +76,52 @@ export function SignupCTA({ context, subject }: { context: 'ticker' | 'analyst' 
         setState('error');
       }
     }
+    const gap = compact ? 'mt-2 sm:mt-0' : 'mt-3';
+    const body =
+      state === 'done' ? (
+        <p className={`${gap} text-sm text-bull`}>
+          {context === 'analyst'
+            ? <>You&rsquo;re on the list. We&rsquo;ll email you when your brief is ready.</>
+            : <>Sent. Check your inbox for the read (and spam, just in case).</>}
+        </p>
+      ) : (
+        <form onSubmit={submit} className={`${gap} flex flex-col gap-2 sm:flex-row`}>
+          <input
+            type="email"
+            required
+            inputMode="email"
+            autoComplete="email"
+            placeholder="you@email.com"
+            aria-label="Email address"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="min-w-0 flex-1 rounded border border-brass/30 bg-ink px-3 py-2.5 text-base text-parchment placeholder:text-parchment/35 focus:border-brass focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={state === 'sending'}
+            className="shrink-0 rounded bg-brass px-4 py-2.5 text-sm font-semibold uppercase tracking-wide text-ink font-[var(--font-oswald)] disabled:opacity-60"
+          >
+            {state === 'sending' ? 'Sending…' : context === 'analyst' ? 'Email me the brief' : 'Email me the read'}
+          </button>
+        </form>
+      );
+    if (compact) {
+      return (
+        <section className="mb-5 rounded-lg border border-brass/40 bg-brass/[0.06] px-4 py-3">
+          <div className="sm:flex sm:items-center sm:gap-4">
+            <p className="text-sm font-semibold text-parchment sm:shrink-0">{copy.title}</p>
+            <div className="sm:flex-1">{body}</div>
+          </div>
+          {state === 'error' && <p className="mt-2 text-xs text-bear">Something went wrong. Try again.</p>}
+        </section>
+      );
+    }
     return (
       <section className="mb-8 rounded-lg border border-brass/40 bg-brass/[0.06] p-4">
         <h2 className="font-semibold text-parchment">{copy.title}</h2>
         <p className="text-sm text-parchment/65 mt-1">{copy.blurb}</p>
-        {state === 'done' ? (
-          <p className="mt-3 text-sm text-bull">
-            {context === 'analyst'
-              ? <>You&rsquo;re on the list. We&rsquo;ll email you when your brief is ready.</>
-              : <>Sent. Check your inbox for the read (and spam, just in case).</>}
-          </p>
-        ) : (
-          <form onSubmit={submit} className="mt-3 flex flex-col gap-2 sm:flex-row">
-            <input
-              type="email"
-              required
-              inputMode="email"
-              autoComplete="email"
-              placeholder="you@email.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="min-w-0 flex-1 rounded border border-brass/30 bg-ink px-3 py-2.5 text-base text-parchment placeholder:text-parchment/35 focus:border-brass focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={state === 'sending'}
-              className="shrink-0 rounded bg-brass px-4 py-2.5 text-sm font-semibold uppercase tracking-wide text-ink font-[var(--font-oswald)] disabled:opacity-60"
-            >
-              {state === 'sending' ? 'Sending…' : context === 'analyst' ? 'Email me the brief' : 'Email me the read'}
-            </button>
-          </form>
-        )}
+        {body}
         {state === 'error' && <p className="mt-2 text-xs text-bear">Something went wrong. Try again, or sign in below.</p>}
         <p className="text-[11px] text-parchment/45 mt-2">
           No card, no spam.{' '}

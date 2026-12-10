@@ -8,7 +8,7 @@ export default function PulsePage() {
   return (
     <main className="skin-folio min-h-screen bg-ink text-parchment">
       <TopNav />
-      <PulseDashboard compactHeader />
+      <PulseDashboard compactHeader belowStats={<SignupCTA context="pulse" subject="market" compact />} />
       <div className="mx-auto max-w-3xl px-4 pb-10">
         <SignupCTA context="pulse" subject="market" />
       </div>

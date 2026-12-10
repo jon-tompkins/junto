@@ -196,9 +196,9 @@ export default async function TickerCoveragePage({
           </section>
         )}
 
-        {classifyTicker(t) === 'equity' && <ResearchReports ticker={t} />}
-
         <SignupCTA context="ticker" subject={t} />
+
+        {classifyTicker(t) === 'equity' && <ResearchReports ticker={t} />}
 
         {runs.length > 0 && <h2 className="text-[11px] uppercase tracking-wide text-brass/70 font-[var(--font-oswald)] mb-1">Dispatches</h2>}
         <ul className="divide-y divide-[rgb(var(--t-brass) / 0.18)]">
