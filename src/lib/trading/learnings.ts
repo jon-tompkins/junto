@@ -11,6 +11,7 @@ import {
 import { alpacaForMandate } from './client';
 import type { Mandate } from './types';
 import { buildScorecardBlock } from './trader-scorecard';
+import { loadActivityBlock } from './activity-check';
 
 const SONNET_MODEL = 'claude-sonnet-4-6'; // still used for cost-rate bookkeeping
 const LEARNINGS_MODEL = 'claude-fable-5-2';
@@ -99,7 +100,7 @@ Cover:
 
 Weight recent trades more heavily than old ones — each trade is tagged with how long ago it closed. A lesson from a trade 60+ days ago is lower-confidence than a pattern showing up in the last few weeks; if the recent record contradicts an older lesson, trust the recent one and let the stale lesson fade. Note when the book of evidence is thin.
 
-Be honest and terse. Bad process with a lucky win is still bad process. No fluff, no restating the mandate's rules back. Under 500 words, markdown with short sections.`;
+Be honest and terse. Bad process with a lucky win is still bad process. No fluff, no restating the mandate's rules back. Under 600 words, markdown with short sections.`;
 
   const user = `Mandate: ${mandate.name}
 Guidelines (for context — do not just repeat these back):
@@ -116,12 +117,17 @@ Write the trading thoughts document. Factor in live open positions when distilli
 
   let scorecard = '';
   try { scorecard = await buildScorecardBlock(mandate.id); } catch { /* optional */ }
+  let activity = '';
+  // Activity goal applies to autopilot HL mandates (Jon, Dec 10).
+  if (mandate.broker === 'hyperliquid' && (mandate as any).execution_mode === 'full_auto') {
+    try { activity = await loadActivityBlock(mandate.id); } catch { /* optional */ }
+  }
   const anthropic = getAnthropic();
   const res = await anthropic.messages.create({
     model: LEARNINGS_MODEL,
     max_tokens: 6000, // headroom so reasoning can't truncate the doc
     system: system + (isTrailing(mandate) ? BY_DESIGN : '') + (mandate.broker === 'hyperliquid' ? CONVICTION_BY_DESIGN : '') + NO_INVENTED_RULES,
-    messages: [{ role: 'user', content: user + (scorecard ? `${scorecard}\n\nUse the shadow-ledger evidence to sanity-check lessons drawn from the (few) trades actually taken; it covers signals we rejected too.` : '') }],
+    messages: [{ role: 'user', content: user + (scorecard ? `${scorecard}\n\nUse the shadow-ledger evidence to sanity-check lessons drawn from the (few) trades actually taken; it covers signals we rejected too.` : '') + (activity ? `\n\n${activity}` : '') }],
   });
 
   // Record inference cost
