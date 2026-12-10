@@ -52,6 +52,8 @@ export interface PodsData {
   silentDays: number;
   dropDays: number;
   dropped: string[];
+  /** cluster id -> public junto id (one junto per pod, members synced weekly). */
+  juntos?: Record<string, string>;
   clusters: Record<string, string>;
   nodes: PodNode[];
   links: PodLink[];
@@ -81,6 +83,7 @@ export function podSummary(data: PodsData = PODS) {
       return {
         id: c,
         label,
+        juntoId: data.juntos?.[id] ?? null,
         members,
         tracked,
         stars: tracked.filter((n) => n.tier === 'right' || n.tier === 'promising'),

@@ -47,7 +47,11 @@ export default function PodsPage() {
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <span className="flex items-center gap-2 font-medium">
                     <span className="w-2.5 h-2.5 rounded-full" style={{ background: podColor(p.id) }} />
-                    {p.label}
+                    {p.juntoId ? (
+                      <Link href={`/junto/${p.juntoId}`} className="hover:text-brass">{p.label}</Link>
+                    ) : (
+                      p.label
+                    )}
                   </span>
                   <span className="text-[10px] font-mono text-parchment/45">{p.members.length} accounts</span>
                 </div>
@@ -74,6 +78,11 @@ export default function PodsPage() {
                   <div className="text-[12px] text-parchment/45 mb-1.5">No one here has passed the bar yet.</div>
                 )}
                 <div className="text-[11px] font-mono text-parchment/50 truncate">{p.tickers.join(' · ')}</div>
+                {p.juntoId && (
+                  <Link href={`/junto/${p.juntoId}`} className="inline-block mt-2 text-[12px] text-brass hover:underline">
+                    Open the {p.label} junto →
+                  </Link>
+                )}
               </div>
             ))}
           </div>
@@ -85,36 +94,40 @@ export default function PodsPage() {
             <table className="w-full text-[12px]">
               <thead className="text-[10px] uppercase tracking-wide text-parchment/45 bg-surface">
                 <tr>
-                  <th className="text-left px-3 py-2">#</th>
-                  <th className="text-left px-3 py-2">Analyst</th>
-                  <th className="text-left px-3 py-2 hidden md:table-cell">Pod</th>
-                  <th className="text-right px-3 py-2">Calls</th>
-                  <th className="text-right px-3 py-2">Avg alpha</th>
-                  <th className="text-right px-3 py-2 hidden sm:table-cell">Hit</th>
-                  <th className="text-right px-3 py-2">PF</th>
-                  <th className="text-right px-3 py-2 hidden sm:table-cell">Ex-best PF</th>
-                  <th className="text-left px-3 py-2 hidden lg:table-cell">Names</th>
+                  <th className="text-left px-2 sm:px-3 py-2">#</th>
+                  <th className="text-left px-2 sm:px-3 py-2">Analyst</th>
+                  <th className="text-left px-2 sm:px-3 py-2 hidden md:table-cell">Pod</th>
+                  <th className="text-right px-2 sm:px-3 py-2">Calls</th>
+                  <th className="text-right px-2 sm:px-3 py-2">Avg alpha</th>
+                  <th className="text-right px-2 sm:px-3 py-2 hidden sm:table-cell">Hit</th>
+                  <th className="text-right px-2 sm:px-3 py-2">PF</th>
+                  <th className="text-right px-2 sm:px-3 py-2 hidden sm:table-cell">Ex-best PF</th>
+                  <th className="text-left px-2 sm:px-3 py-2 hidden lg:table-cell">Names</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[rgb(var(--t-brass)/0.1)] font-mono">
                 {ranked.map((n, i) => (
                   <tr key={n.id} className="hover:bg-surface/60">
-                    <td className="px-3 py-2 text-parchment/45">{i + 1}</td>
-                    <td className="px-3 py-2">
+                    <td className="px-2 sm:px-3 py-2 text-parchment/45">{i + 1}</td>
+                    <td className="px-2 sm:px-3 py-2">
                       <Link href={`/sources/${n.id}`} className="flex items-center gap-2 hover:text-brass">
                         <PodAvatar handle={n.id} src={n.avatar} size={24} ring={podColor(n.c)} />
-                        <span>@{n.id}</span>
-                        <span className={`text-[10px] ${n.tier === 'right' ? 'text-bull' : 'text-parchment/45'}`}>{TIER_LABEL[n.tier!].toLowerCase()}</span>
-                        {n.quiet && <span className="text-[10px] text-parchment/40" title={`No new tweets since ${n.lastTweet}`}>silent</span>}
+                        <span className="min-w-0 flex flex-col sm:flex-row sm:items-center sm:gap-2">
+                          <span className="truncate max-w-[9.5rem] sm:max-w-none">@{n.id}</span>
+                          <span className="flex gap-2 leading-tight">
+                            <span className={`text-[10px] ${n.tier === 'right' ? 'text-bull' : 'text-parchment/45'}`}>{TIER_LABEL[n.tier!].toLowerCase()}</span>
+                            {n.quiet && <span className="text-[10px] text-parchment/40" title={`No new tweets since ${n.lastTweet}`}>silent</span>}
+                          </span>
+                        </span>
                       </Link>
                     </td>
-                    <td className="px-3 py-2 hidden md:table-cell text-parchment/60 font-sans">{podOf(n.c)}</td>
-                    <td className="px-3 py-2 text-right">{n.n}{n.nOpen ? <span className="text-parchment/40"> ({n.nOpen}o)</span> : null}</td>
-                    <td className={`px-3 py-2 text-right ${(n.alpha ?? 0) >= 0 ? 'text-bull' : 'text-bear'}`}>{signed(n.alpha)}</td>
-                    <td className="px-3 py-2 text-right hidden sm:table-cell">{Math.round((n.hit ?? 0) * 100)}%</td>
-                    <td className="px-3 py-2 text-right">{n.pf?.toFixed(2)}</td>
-                    <td className="px-3 py-2 text-right hidden sm:table-cell">{n.pfx?.toFixed(2)}</td>
-                    <td className="px-3 py-2 hidden lg:table-cell text-parchment/55">{n.top?.slice(0, 4).join(' ')}</td>
+                    <td className="px-2 sm:px-3 py-2 hidden md:table-cell text-parchment/60 font-sans">{podOf(n.c)}</td>
+                    <td className="px-2 sm:px-3 py-2 text-right whitespace-nowrap">{n.n}{n.nOpen ? <span className="text-parchment/40"> ({n.nOpen}o)</span> : null}</td>
+                    <td className={`px-2 sm:px-3 py-2 text-right ${(n.alpha ?? 0) >= 0 ? 'text-bull' : 'text-bear'}`}>{signed(n.alpha)}</td>
+                    <td className="px-2 sm:px-3 py-2 text-right hidden sm:table-cell">{Math.round((n.hit ?? 0) * 100)}%</td>
+                    <td className="px-2 sm:px-3 py-2 text-right">{n.pf?.toFixed(2)}</td>
+                    <td className="px-2 sm:px-3 py-2 text-right hidden sm:table-cell">{n.pfx?.toFixed(2)}</td>
+                    <td className="px-2 sm:px-3 py-2 hidden lg:table-cell text-parchment/55">{n.top?.slice(0, 4).join(' ')}</td>
                   </tr>
                 ))}
               </tbody>
@@ -149,7 +162,8 @@ export default function PodsPage() {
           </p>
           <p>
             <strong className="text-parchment/80">Pods.</strong> Pods come from who replies to, quotes and mentions whom, plus who talks to the same people. Accounts with a dashed ring
-            aren&apos;t tracked yet. Several pod members talk to them, so they&apos;re next in line to be scored.
+            aren&apos;t tracked yet. Several pod members talk to them, so they&apos;re next in line: each week we start tracking up to ten of them.
+            Every pod has its own junto with the full feed and positions for its members.
           </p>
           <p>
             <strong className="text-parchment/80">Freshness.</strong> Scores are refreshed weekly. Anyone with no tweets for {PODS.silentDays} days is
