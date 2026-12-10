@@ -46,7 +46,7 @@ async function logDecideRejection(mandateId: string, signal: import('./types').E
   await logSignal({ mandateId, signal, decision: 'skipped_guideline', decisionReason: reason.slice(0, 300) });
 }
 import { trailMandateStops, isTrailing, trailPricePct } from './trailing-stops';
-import { entriesPaused, checkDailyLoss, loadEntryContext, gateEntry, convictionFraction, autoEntries, autoExits, autoCapable, ALPACA_AUTO_DEFAULT_DAILY_ENTRIES, tickerHeldByOtherAlpacaMandate, notifyMandate, loadTape, planVolStop, copiedTraderLaddering, type EntryContext } from './autopilot';
+import { entriesPaused, checkDailyLoss, loadEntryContext, gateEntry, convictionFraction, singleTraderScale, autoEntries, autoExits, autoCapable, ALPACA_AUTO_DEFAULT_DAILY_ENTRIES, tickerHeldByOtherAlpacaMandate, notifyMandate, loadTape, planVolStop, copiedTraderLaddering, type EntryContext } from './autopilot';
 import { approveTrade } from './approval';
 import { handleAmendmentCallback } from './amendment';
 import { reconcileMandate } from './reconcile';
@@ -439,6 +439,11 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
           const convPct = Math.round(convictionFraction(Number(decision.conviction) || 3) * 100);
           decision.notional_usd = decision.notional_usd * v.weight;
           decision.entry_thesis = `${decision.entry_thesis}\n\nSizing: conviction ${decision.conviction} → ${convPct}% of max × copy weight ${Math.round(v.weight * 100)}% (copied traders hold $${Math.round(v.copiedNotional).toLocaleString()}) = $${decision.notional_usd.toFixed(2)} margin.`;
+          const single = singleTraderScale(v.alignedHolders ?? 2);
+          if (single < 1) {
+            decision.notional_usd = decision.notional_usd * single;
+            decision.entry_thesis = `${decision.entry_thesis}\nSingle trader: only one tracked wallet holds ${decision.ticker} ${decision.side} → size × ${single} = $${decision.notional_usd.toFixed(2)} margin.`;
+          }
 
           // Tape gates: thin market / too volatile for any sane stop / copied
           // trader still laddering in. Otherwise widen the stop past recent
