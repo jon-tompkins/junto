@@ -1,6 +1,6 @@
 import { getAnthropic, HAIKU_MODEL } from './client';
 import { getSourceProfile, updateProfileSupports, upsertSourceProfile, recordCallOutcomes, type PositionEntry, type CallOutcome, type SourceAnalystProfile } from '../db/source-analyst-profiles';
-import { fetchCurrentPrice, fetchPriceAtOrAfter, fetchEntryContext, fetchBenchmarkReturn, reactionFields, isPriceable, type PriceOpts } from '../prices';
+import { fetchCurrentPrice, fetchPriceAtOrAfter, fetchEntryContext, fetchBenchmarkReturn, reconcileEntry, reactionFields, isPriceable, type PriceOpts } from '../prices';
 import { guardExtractedPosition, isAlwaysPrivateKey, isUnpricedCall } from '../instruments';
 import { recordCost, anthropicHaikuCostCents } from '../costs';
 import { POSITION_EXPIRY_DAYS, positionAgeDays } from '../position-freshness';
@@ -370,9 +370,14 @@ export async function updateSourceProfile(
           const exit = await fetchCurrentPrice(ticker, closeOpts);
           const sign = prev.stance === 'bearish' ? -1 : 1;
           const directional = prev.stance === 'bullish' || prev.stance === 'bearish';
+          // Entry context first so the entry can be checked against the same
+          // price series the exit comes from (instrument mixups / bad prints).
+          const signalTs = prev.entry_at || prev.since;
+          const ctx = directional && signalTs ? await fetchEntryContext(ticker, signalTs, closeOpts).catch(() => null) : null;
+          const entryPrice = reconcileEntry(prev.entry_price ?? null, ctx?.entry ?? null).entry ?? prev.entry_price ?? null;
           let return_pct: number | null = null;
-          if (exit != null && prev.entry_price) {
-            return_pct = ((exit - prev.entry_price) / prev.entry_price) * 100 * sign;
+          if (exit != null && entryPrice) {
+            return_pct = ((exit - entryPrice) / entryPrice) * 100 * sign;
           }
           let outcome: CallOutcome['outcome'];
           if (return_pct == null || !directional) outcome = 'unscored';
@@ -382,14 +387,10 @@ export async function updateSourceProfile(
 
           // Reaction flag + alpha vs SPY/BTC. Anchored to the same signal instant the
           // entry was priced off. Best-effort: a price miss leaves these null.
-          const signalTs = prev.entry_at || prev.since;
           let context = reactionFields(null, 0);
           let benchmark_return_pct: number | null = null;
           if (directional && signalTs) {
-            const [ctx, bm] = await Promise.all([
-              fetchEntryContext(ticker, signalTs, closeOpts).catch(() => null),
-              fetchBenchmarkReturn(ticker, signalTs).catch(() => null),
-            ]);
+            const bm = await fetchBenchmarkReturn(ticker, signalTs).catch(() => null);
             context = reactionFields(ctx?.preMove ?? null, sign);
             if (bm != null) benchmark_return_pct = bm * sign;
           }
@@ -397,7 +398,7 @@ export async function updateSourceProfile(
             source_id: sourceId,
             ticker,
             stance: prev.stance,
-            entry_price: prev.entry_price ?? null,
+            entry_price: entryPrice,
             entry_date: prev.since ?? null,
             exit_price: exit,
             return_pct,

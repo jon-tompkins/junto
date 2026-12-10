@@ -340,6 +340,22 @@ export async function fetchEntryContext(
   return { entry: bars.c[idx], preMove: preMoveFromBars(bars, idx) };
 }
 
+// Entry-price sanity (Dec 10 2026 validation): a stored entry_price can come
+// from a different instrument than the one we mark/exit against (CAKE the
+// token vs CAKE the stock) or from a bad print (SNDK 1487 vs ~93). When the
+// observed close on the signal day, from the same series used for the mark,
+// disagrees by more than ENTRY_TOLERANCE, trust the observed close.
+export const ENTRY_TOLERANCE = 0.5; // ±50%: ratio outside [1/1.5, 1.5]
+export function reconcileEntry(stored: number | null | undefined, observed: number | null | undefined): { entry: number | null; repriced: boolean } {
+  const s = stored != null && Number.isFinite(stored) && stored > 0 ? stored : null;
+  const o = observed != null && Number.isFinite(observed) && observed > 0 ? observed : null;
+  if (s == null) return { entry: o, repriced: o != null };
+  if (o == null) return { entry: s, repriced: false };
+  const ratio = s / o;
+  if (ratio > 1 + ENTRY_TOLERANCE || ratio < 1 / (1 + ENTRY_TOLERANCE)) return { entry: o, repriced: true };
+  return { entry: s, repriced: false };
+}
+
 // Benchmark for alpha: SPY for equities, BTC for crypto.
 export function benchmarkTicker(ticker: string): string | null {
   const type = classifyTicker(ticker);

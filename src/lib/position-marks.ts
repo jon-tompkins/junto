@@ -1,5 +1,6 @@
 import { getSupabase } from '@/lib/db/client';
 import {
+  reconcileEntry,
   classifyTicker, yahooSymbol, fetchDailyBars, entryBarIndex, preMoveFromBars,
   reactionFields, benchmarkTicker, isPriceable, isPriceableInstrument, type AssetClass, type DailyBars,
 } from '@/lib/prices';
@@ -45,12 +46,15 @@ export async function markOpenPositions(opts: { concurrency?: number } = {}) {
   const updates: Array<{ source_id: string; ticker: string; patch: Record<string, unknown> }> = [];
   for (const p of positions) {
     const b = bars.get(p.ticker);
-    const entry = Number(p.entry_price);
-    if (!b || b.c.length === 0 || !entry) continue;
+    const storedEntry = Number(p.entry_price);
+    if (!b || b.c.length === 0 || !storedEntry) continue;
     // Theme colliding with a real ticker ("AI" → C3.ai): never mark it.
     if (!isPriceable(p.ticker, p.asset_class) || isUnpricedCall(p.ticker, p.since) || !isPriceableInstrument(p.asset_class, b.instrumentType)) continue;
     const sign = p.stance === 'bullish' ? 1 : -1;
     const idx = entryBarIndex(b, classifyTicker(p.ticker), p.since!);
+    // Same series for entry and mark: fixes instrument mixups / bad prints.
+    const { entry: reconciled, repriced } = reconcileEntry(storedEntry, idx >= 0 ? b.c[idx] : null);
+    const entry = reconciled ?? storedEntry;
     const mark = b.c[b.c.length - 1];
     const mark_return_pct = (mark / entry - 1) * 100 * sign;
 
@@ -66,6 +70,7 @@ export async function markOpenPositions(opts: { concurrency?: number } = {}) {
       source_id: p.source_id,
       ticker: p.ticker,
       patch: {
+        ...(repriced ? { entry_price: entry } : {}),
         mark_price: mark,
         mark_return_pct,
         benchmark_return_pct,
