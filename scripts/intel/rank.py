@@ -1,22 +1,37 @@
 import json,glob,collections,statistics as st,datetime as dt
 STABLE={'USDT','USDC','DAI','USDE','FDUSD','PYUSD','USD','TUSD','USDS'}
 CAP=75
+# Benchmarks score ~0 alpha by construction (measured against themselves), so they only dilute the mean.
+BENCH={'BTC','XBT','IBIT','FBTC','GBTC','SPY','VOO','IVV','SPX','ES'}
 NOW=dt.datetime.now(dt.timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)
 P=lambda s: dt.datetime.fromisoformat(s.replace('Z','+00:00')) if 'T' in s else dt.datetime.fromisoformat(s+'T00:00:00+00:00')
 src={s['id']:s for s in json.load(open('sources.json'))}
 calls=collections.defaultdict(list)
 for r in sum([json.load(open(f)) for f in glob.glob('out_*.json')],[]):
-    if r['outcome']=='unscored' or r['is_reaction'] or r['alpha_pct'] is None or r['ticker'] in STABLE: continue
+    if r['outcome']=='unscored' or r['is_reaction'] or r['alpha_pct'] is None or r['ticker'] in STABLE|BENCH: continue
     r['alpha_pct']=max(-CAP,min(CAP,r['alpha_pct']))
     d=(P(r['exit_date'])-P(r['entry_date'])).days
     if 30<=d<=180: calls[r['source_id']].append(dict(t=r['ticker'],s=r['stance'],a=r['alpha_pct'],d=d,m=r['entry_date'][:7],open=False,w=1.0))
 for r in sum([json.load(open(f)) for f in glob.glob('pos_*.json')],[]):
-    if r['is_reaction'] or r['ticker'] in STABLE: continue
+    if r['is_reaction'] or r['ticker'] in STABLE|BENCH: continue
     r['mark_alpha_pct']=max(-CAP,min(CAP,r['mark_alpha_pct']))
     e=r.get('entry_at') or r.get('since')
     if not e: continue
     d=(NOW-P(e)).days
     if 30<=d<=180: calls[r['source_id']].append(dict(t=r['ticker'],s=r['stance'],a=r['mark_alpha_pct'],d=d,m=e[:7],open=True,w=0.5))
+def dedupe(cs):
+    # Re-entering the same ticker in the same direction counts once: weighted-mean alpha, earliest month,
+    # weight of the strongest leg (a closed leg beats an open one).
+    g=collections.defaultdict(list)
+    for c in cs: g[(c['t'],c['s'])].append(c)
+    out=[]
+    for k,v in g.items():
+        if len(v)==1: out.append(v[0]); continue
+        W=sum(c['w'] for c in v)
+        out.append(dict(t=k[0],s=k[1],a=sum(c['a']*c['w'] for c in v)/W,d=round(st.mean(c['d'] for c in v)),m=min(c['m'] for c in v),
+                        open=all(c['open'] for c in v),w=max(c['w'] for c in v),legs=len(v)))
+    return out
+calls={sid:dedupe(cs) for sid,cs in calls.items()}
 out=[]
 for sid,cs in calls.items():
     s=src.get(sid,{})
