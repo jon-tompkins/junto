@@ -1,11 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyUnsubscribeToken } from '@/lib/email/unsubscribe-token';
 import { unsubscribe } from '@/lib/db/subscriptions';
+import { getSupabase } from '@/lib/db/client';
 
 async function handle(token: string | null) {
   if (!token) return { ok: false, status: 400, message: 'Missing token' };
   const decoded = verifyUnsubscribeToken(token);
   if (!decoded) return { ok: false, status: 400, message: 'Invalid or expired link' };
+  if (decoded.userId === 'lead') {
+    // Weekly lead email (waitlist row id in the newsletter slot).
+    const { error } = await getSupabase().from('waitlist').update({ unsubscribed_at: new Date().toISOString() }).eq('id', decoded.newsletterId);
+    if (error) { console.error('[email unsubscribe lead]', error); return { ok: false, status: 500, message: 'Failed to unsubscribe' }; }
+    return { ok: true, status: 200, message: 'You have been unsubscribed.' };
+  }
   try {
     await unsubscribe(decoded.userId, decoded.newsletterId);
     return { ok: true, status: 200, message: 'You have been unsubscribed.' };
