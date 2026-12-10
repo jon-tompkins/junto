@@ -185,7 +185,24 @@ export function convictionFraction(conviction: number): number {
   return 0.5;
 }
 
-export interface EntryVerdict { ok: boolean; reason?: string; weight: number; copiedNotional: number }
+export interface EntryVerdict { ok: boolean; reason?: string; weight: number; copiedNotional: number; alignedHolders?: number }
+
+// Single-trader entries are allowed but at reduced size (Jon, Dec 10 2026):
+// when only one tracked wallet holds the coin+side, halve the margin.
+export const SINGLE_TRADER_SIZE = 0.5;
+export function singleTraderScale(alignedHolders: number): number {
+  return alignedHolders <= 1 ? SINGLE_TRADER_SIZE : 1;
+}
+
+// How many fresh wallet snapshots hold coin on this side.
+export function countAlignedHolders(walletPositions: Map<string, any[]>, coin: string, side: 'long' | 'short'): number {
+  let n = 0;
+  for (const positions of walletPositions.values()) {
+    const p = (positions || []).find((x) => String(x.coin).toUpperCase() === coin);
+    if (p && (side === 'long' ? Number(p.szi) > 0 : Number(p.szi) < 0)) n++;
+  }
+  return n;
+}
 
 // Per-decision gate for HL entries. `price` = live mark; `marginUsd` = the
 // engine's margin budget before weighting; `leverage` = mandate cap.
@@ -211,7 +228,8 @@ export function gateEntry(
     return { ok: false, reason: `no fresh wallet snapshot shows a copied trader holding ${coin} ${decision.side}`, weight: 0, copiedNotional: 0 };
   }
   const weight = isWalletCopy ? sqrtWeight(copiedNotional, Number(mandate.sizing_ref_notional_usd) || 1_000_000) : 1;
-  const verdict = (ok: boolean, reason?: string): EntryVerdict => ({ ok, reason, weight, copiedNotional });
+  const alignedHolders = countAlignedHolders(ctx.walletPositions, coin, decision.side);
+  const verdict = (ok: boolean, reason?: string): EntryVerdict => ({ ok, reason, weight, copiedNotional, alignedHolders });
 
   // Hard ticker allow/block lists (decide.ts only filters the signals the model
   // sees; the model's output isn't trusted to respect them).
