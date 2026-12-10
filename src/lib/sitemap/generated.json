@@ -595,6 +595,18 @@
    ]
   },
   {
+   "route": "/pods",
+   "file": "src/app/pods/page.tsx",
+   "loc": 162,
+   "linksTo": [
+    "/sources/[handle]"
+   ],
+   "redirectsTo": null,
+   "from": [
+    "(shared) components/top-nav.tsx"
+   ]
+  },
+  {
    "route": "/positions",
    "file": "src/app/positions/page.tsx",
    "loc": 681,
@@ -692,7 +704,7 @@
   {
    "route": "/pulse",
    "file": "src/app/pulse/page.tsx",
-   "loc": 14,
+   "loc": 18,
    "linksTo": [],
    "redirectsTo": null,
    "from": [
@@ -804,12 +816,14 @@
    ],
    "redirectsTo": null,
    "from": [
+    "(shared) components/pods/pods-explorer.tsx",
     "(shared) components/pulse/PulseDashboard.tsx",
     "/about",
     "/dashboard",
     "/docs/flow",
     "/junto/[id]",
     "/newsletter/[id]",
+    "/pods",
     "/positions",
     "/positions/[ticker]",
     "/sources",
@@ -890,7 +904,7 @@
   {
    "route": "/tickers/[ticker]",
    "file": "src/app/tickers/[ticker]/page.tsx",
-   "loc": 214,
+   "loc": 234,
    "linksTo": [
     "/newsletter/[id]/[runId]",
     "/sources/[handle]"
@@ -1038,7 +1052,7 @@
   {
    "route": "/trading/[mandateId]",
    "file": "src/app/trading/[mandateId]/page.tsx",
-   "loc": 1925,
+   "loc": 1946,
    "linksTo": [
     "/account/open",
     "/junto/[id]",
@@ -1138,6 +1152,9 @@
   "components/page-view-tracker.tsx": [
    "/admin"
   ],
+  "components/pods/pods-explorer.tsx": [
+   "/sources/[handle]"
+  ],
   "components/positions-heatmap.tsx": [
    "/positions"
   ],
@@ -1175,6 +1192,7 @@
    "/juntos",
    "/leaderboard",
    "/login",
+   "/pods",
    "/positions",
    "/pricing",
    "/pulse",
@@ -1343,6 +1361,8 @@
  },
  "publicHtml": [
   "humanproof-8deff36e.html",
+  "intel-graph-4c1e9a7d.html",
+  "intel-validation-4c1e9a7d.html",
   "lp-buyback-125cd220.html",
   "lp-positions.html",
   "papertrade-link-7bf75697.html",

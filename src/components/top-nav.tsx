@@ -91,6 +91,7 @@ export function TopNav() {
     ...(session?.user ? [{ href: '/dashboard', label: 'Dashboard' }] : []),
     { href: '/pulse', label: 'Pulse' },
     { href: '/sectors', label: 'Sectors' },
+    { href: '/pods', label: 'Pods' },
     { href: '/explore', label: 'Dispatches' },
     { href: '/sources', label: 'Sources' },
     { href: '/juntos', label: 'Juntos' },
