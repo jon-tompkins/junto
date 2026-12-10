@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { ageLabel, FRESH_DAYS, splitByAge } from '@/lib/report-age';
 
 // Ailmanack deep-dive reports for one ticker + a "Generate Report" (5 credits) button.
 // Shared by /positions/[ticker] and /tickers/[ticker].
@@ -36,6 +37,7 @@ export function ResearchReports({ ticker }: { ticker: string }) {
   const [generating, setGenerating] = useState(false);
   const [genMessage, setGenMessage] = useState<string | null>(null);
   const [genError, setGenError] = useState<string | null>(null);
+  const [showOld, setShowOld] = useState(false);
 
   function load() {
     return fetch(`/api/ailmanack/reports?ticker=${encodeURIComponent(ticker)}`)
@@ -92,6 +94,19 @@ export function ResearchReports({ ticker }: { ticker: string }) {
     }
   }
 
+  // Only last-30-day reports show by default; older ones collapse behind a toggle and carry an
+  // age label, so a months-old deep dive doesn't headline the page.
+  const { fresh, old } = splitByAge(reports);
+  const shown = showOld ? reports : fresh;
+  const isOld = (r: AilmanackReport) => old.includes(r);
+  const latestOld = old.length ? new Date(Math.max(...old.map((r) => Date.parse(r.date) || 0))) : null;
+  const dateCell = (r: AilmanackReport) => (
+    <>
+      {new Date(r.date).toLocaleDateString()}
+      {isOld(r) && <span className="ml-1.5 text-[10px] text-parchment/40">({ageLabel(r.date)})</span>}
+    </>
+  );
+
   const reportPath = (r: AilmanackReport) => `${base}/research/${r.slug || r.id}`;
 
   return (
@@ -127,13 +142,28 @@ export function ResearchReports({ ticker }: { ticker: string }) {
         </div>
       ) : (
         <>
+        {old.length > 0 && (
+          <div className={`flex items-center justify-between gap-2 text-xs text-parchment/50 ${shown.length ? 'mb-2' : 'bg-surface border border-[rgb(var(--t-brass) / 0.18)] rounded px-4 py-3'}`}>
+            <span>
+              {fresh.length === 0 ? `No reports in the last ${FRESH_DAYS} days. ` : ''}
+              {old.length} older report{old.length === 1 ? '' : 's'}
+              {latestOld && !Number.isNaN(latestOld.getTime()) && latestOld.getTime() > 0
+                ? ` (latest ${latestOld.toLocaleDateString(undefined, { month: 'short', year: 'numeric' })})`
+                : ''}
+            </span>
+            <button onClick={() => setShowOld((v) => !v)} className="text-brass hover:underline whitespace-nowrap">
+              {showOld ? 'Hide older' : 'Show'}
+            </button>
+          </div>
+        )}
+        {shown.length > 0 && (<>
         {/* Phones: tappable cards (the table pushed Title + View off-screen) */}
         <ul className="sm:hidden bg-surface border border-[rgb(var(--t-brass) / 0.28)] rounded divide-y divide-[rgb(var(--t-brass) / 0.1)]">
-          {reports.map((r) => (
+          {shown.map((r) => (
             <li key={r.id}>
               <a href={reportPath(r)} target="_blank" rel="noopener" className="block px-4 py-3 hover:bg-raised transition">
                 <div className="flex items-center gap-2 font-mono text-xs">
-                  <span className="text-parchment/60">{new Date(r.date).toLocaleDateString()}</span>
+                  <span className="text-parchment/60">{dateCell(r)}</span>
                   {r.report_price != null && (
                     <span className="text-parchment/80">${r.report_price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                   )}
@@ -161,10 +191,10 @@ export function ResearchReports({ ticker }: { ticker: string }) {
               </tr>
             </thead>
             <tbody>
-              {reports.map((r) => (
+              {shown.map((r) => (
                 <tr key={r.id} className="border-b border-[rgb(var(--t-brass) / 0.1)] last:border-0 hover:bg-raised transition">
                   <td className="py-2 px-4 font-mono text-xs text-parchment/60 whitespace-nowrap">
-                    {new Date(r.date).toLocaleDateString()}
+                    {dateCell(r)}
                   </td>
                   <td className="py-2 px-4 font-mono text-xs text-right whitespace-nowrap">
                     {r.report_price != null ? (
@@ -200,6 +230,7 @@ export function ResearchReports({ ticker }: { ticker: string }) {
             </tbody>
           </table>
         </div>
+        </>)}
         </>
       )}
     </section>

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { PageChatWidget, askPageChat } from '@/components/page-chat-widget';
 
 interface Mix { ticker: string; asset_class: string | null; sources: number; bullish: number; bearish: number; neutral: number; avg_conviction?: number | null }
@@ -226,7 +226,7 @@ function Dots({ n }: { n: number | null }) {
   );
 }
 
-export function PulseDashboard({ compactHeader = false, variant = 'full' }: { compactHeader?: boolean; variant?: 'full' | 'compact' }) {
+export function PulseDashboard({ compactHeader = false, variant = 'full', belowStats }: { compactHeader?: boolean; variant?: 'full' | 'compact'; /** Full variant: rendered between the stat row and the heatmap grid (e.g. the email capture). */ belowStats?: ReactNode }) {
   const [days, setDays] = useState(7);
   const [asset, setAsset] = useState('');
   const [data, setData] = useState<Pulse | null>(null);
@@ -376,6 +376,8 @@ export function PulseDashboard({ compactHeader = false, variant = 'full' }: { co
               <Stat label="Calls scored" value={k.scored_calls} />
               <Stat label="Hit rate" value={k.hit_rate} suffix="%" hint="Share of scored calls that finished in profit" />
             </div>
+
+            {belowStats}
 
             <div className="grid lg:grid-cols-3 gap-4">
               <Panel title="Sentiment map" sub="Size = accounts covering · colour = net bull/bear" className="lg:col-span-2" glow>
