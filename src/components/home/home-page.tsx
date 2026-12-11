@@ -6,6 +6,7 @@ import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { TopNav } from '@/components/top-nav';
 import { AuthModal } from '@/components/auth-modal';
+import { SignupCTA } from '@/components/signup-cta';
 import { HOME_HEADLINE, homeSubhead, startFreeLabel } from '@/lib/home/copy';
 import type { PublicCaller, PublicDispatchExcerpt, PublicHomePayload, PublicTopCall } from '@/lib/home/snapshot';
 import { NEW_USER_BONUS_CREDITS } from '@/lib/pricing';
@@ -215,6 +216,11 @@ export function HomePage() {
               </Link>
             </div>
             <p className="mt-2 text-xs text-parchment/60">No card. Sign in with X or Google.</p>
+            {/* Not ready to sign in? One-field email capture: sends today's market read now
+                (same path as /pulse, tagged subject=home so the funnel can tell them apart). */}
+            <div className="mt-4 max-w-xl [&>section]:mb-0">
+              <SignupCTA context="pulse" subject="home" compact narrow />
+            </div>
           </div>
 
           <aside className="rounded-md p-4 min-h-[240px]" style={{ background: 'rgb(var(--t-surface))', border: '1px solid rgb(var(--t-brass) / 0.28)' }} aria-labelledby="best-call-heading">
