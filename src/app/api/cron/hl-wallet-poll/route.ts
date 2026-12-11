@@ -3,6 +3,9 @@ import { getSupabase } from '@/lib/db/client';
 import { runTick } from '@/lib/trading/tick';
 import { getWalletState, diffWalletPositions, type WalletPosition } from '@/lib/trading/hl-wallets';
 
+// Older previous snapshot → re-seed without emitting events (polls run every few minutes).
+const SEED_MAX_AGE_MS = 60 * 60_000;
+
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300; // poll (~10s) + an event-driven HL tick (LLM decide) when signals land
 
@@ -32,11 +35,13 @@ export async function POST(req: NextRequest) {
 
       const { data: prevRow } = await supabase
         .from('hl_wallet_state')
-        .select('positions')
+        .select('positions, updated_at')
         .eq('address', w.address)
         .maybeSingle();
       const prev: WalletPosition[] = (prevRow?.positions as WalletPosition[]) || [];
-      const seeded = !!prevRow;
+      // A stale snapshot (wallet dropped from the roster, then re-added) would turn every position
+      // opened during the gap into "opened" entry signals. Treat it as unseeded: re-baseline silently.
+      const seeded = !!prevRow && Date.now() - new Date(prevRow.updated_at).getTime() < SEED_MAX_AGE_MS;
 
       const events = seeded ? diffWalletPositions(prev, state) : [];
 
