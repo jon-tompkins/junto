@@ -19,9 +19,17 @@ export function LeaderboardView({ rows, children }: { rows: SourceHitRateRow[]; 
 
   useEffect(() => {
     const sync = () => setSmartOnly(window.location.hash === '#smart');
+    // Top-nav links to /leaderboard#smart while already here: Next doesn't fire popstate.
+    const onNavHash = (e: Event) => setSmartOnly((e as CustomEvent<string>).detail === '#smart');
     sync();
     window.addEventListener('popstate', sync);
-    return () => window.removeEventListener('popstate', sync);
+    window.addEventListener('hashchange', sync);
+    window.addEventListener('junto:navhash', onNavHash);
+    return () => {
+      window.removeEventListener('popstate', sync);
+      window.removeEventListener('hashchange', sync);
+      window.removeEventListener('junto:navhash', onNavHash);
+    };
   }, []);
 
   function pick(which: 'analysts' | 'smart') {

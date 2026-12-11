@@ -207,7 +207,7 @@ export function TopNav() {
                             href={item.href}
                             role="menuitem"
                             title={item.locked ? 'Mandates come with the Operator plan' : undefined}
-                            onClick={() => setOpenGroup(null)}
+                            onClick={() => { setOpenGroup(null); announceHash(item.href); }}
                             className="flex items-center gap-2 px-3 py-2 text-sm transition hover:opacity-80"
                             style={linkStyle(item)}
                           >
@@ -363,18 +363,28 @@ export function TopNav() {
                   style={gi > 0 || today ? { borderTop: '1px solid rgb(var(--t-brass) / 0.12)' } : undefined}
                 >
                   <p className="px-3 pb-1 text-[10px] uppercase tracking-[0.18em]" style={{ color: 'rgb(var(--t-brass))', fontFamily: 'var(--font-oswald)' }}>{group.label}</p>
-                  <div className="space-y-0.5">
-                    {group.sections.flatMap((section) => section.items).map((item) => (
-                      <MobileNavLink
-                        key={item.label}
-                        href={item.href}
-                        label={item.label}
-                        active={linkActive(item)}
-                        locked={item.locked}
-                        onClick={() => setMobileOpen(false)}
-                      />
-                    ))}
-                  </div>
+                  {group.sections.map((section, si) => (
+                    <div key={section.heading ?? `s${si}`} className={si > 0 ? 'mt-2' : undefined}>
+                      {section.heading && (
+                        <p className="px-3 pt-1 pb-0.5 text-[10px] uppercase tracking-[0.14em]" style={{ color: 'rgb(var(--t-parchment) / 0.35)' }}>
+                          {section.heading}
+                        </p>
+                      )}
+                      <div className="space-y-0.5">
+                        {section.items.map((item) => (
+                          <MobileNavLink
+                            key={item.label}
+                            href={item.href}
+                            label={item.label}
+                            active={linkActive(item)}
+                            locked={item.locked}
+                            indent={!!section.heading}
+                            onClick={() => { setMobileOpen(false); announceHash(item.href); }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ))}
 
@@ -408,6 +418,17 @@ export function TopNav() {
       )}
     </nav>
   );
+}
+
+// Next's Link pushes same-page hash changes without firing popstate or
+// hashchange, so pages that read the hash (e.g. /leaderboard#smart) never hear
+// about it (or about going back to the bare path). Tell them directly.
+function announceHash(href: string) {
+  if (typeof window === 'undefined') return;
+  const i = href.indexOf('#');
+  const path = i < 0 ? href : href.slice(0, i);
+  if (window.location.pathname !== path) return;
+  window.dispatchEvent(new CustomEvent('junto:navhash', { detail: i < 0 ? '' : href.slice(i) }));
 }
 
 function MobileNavLink({
