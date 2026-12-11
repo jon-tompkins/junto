@@ -2,6 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   benchmarkTicker,
+  callPriceClass,
+  isCollisionToken,
+  pickSeriesByEntry,
+  symbolForClass,
   classifyTicker,
   equitySectorFallback,
   isEquityDespiteCrypto,
@@ -63,5 +67,46 @@ describe('equity symbols that collide with a crypto token', () => {
     assert.equal(yahooSymbol('Gold'), null);
     assert.equal(classifyTicker('NVDA'), 'equity');
     assert.equal(yahooSymbol('NVDA'), 'NVDA');
+  });
+});
+
+describe('per-call instrument for CVX/CAKE (stock vs token)', () => {
+  it('only CVX and CAKE are collision tokens; ANT is not', () => {
+    assert.equal(isCollisionToken('CVX'), true);
+    assert.equal(isCollisionToken('$CAKE'), true);
+    assert.equal(isCollisionToken('ANT'), false);
+    assert.equal(isCollisionToken('BTC'), false);
+    assert.equal(isCollisionToken('NVDA'), false);
+  });
+
+  it('prices a crypto-labelled call on the token, everything else on the stock', () => {
+    assert.equal(callPriceClass('CVX', 'crypto'), 'crypto');
+    assert.equal(callPriceClass('CAKE', 'crypto'), 'crypto');
+    assert.equal(callPriceClass('CVX', 'equity'), 'equity');
+    assert.equal(callPriceClass('CVX', null), 'equity');
+    assert.equal(callPriceClass('CVX'), 'equity');
+    // An explicit override wins over the label.
+    assert.equal(callPriceClass('CAKE', 'equity', 'crypto'), 'crypto');
+    assert.equal(callPriceClass('CAKE', 'crypto', 'equity'), 'equity');
+    // Not a collision: label and override are ignored.
+    assert.equal(callPriceClass('ANT', 'crypto'), 'equity');
+    assert.equal(callPriceClass('NVDA', 'crypto', 'crypto'), 'equity');
+    assert.equal(callPriceClass('BTC', 'equity'), 'crypto');
+    assert.equal(symbolForClass('CVX', 'crypto'), 'CVX-USD');
+    assert.equal(symbolForClass('$CAKE', 'equity'), 'CAKE');
+    assert.equal(symbolForClass('Gold', 'theme'), null);
+    assert.equal(benchmarkTicker('CVX', 'crypto'), 'BTC');
+    assert.equal(benchmarkTicker('CVX'), 'SPY');
+  });
+
+  it('picks the series the stored entry came from', () => {
+    // Convex at ~$1.75 vs Chevron at ~$210.
+    assert.equal(pickSeriesByEntry(1.75, 1.8, 210), 'crypto');
+    assert.equal(pickSeriesByEntry(212, 1.8, 210), 'equity');
+    // Fits neither / no entry / no data → fall back to the label.
+    assert.equal(pickSeriesByEntry(50, 1.8, 210), null);
+    assert.equal(pickSeriesByEntry(null, 1.8, 210), null);
+    assert.equal(pickSeriesByEntry(1.75, null, null), null);
+    assert.equal(pickSeriesByEntry(1.75, 1.8, null), 'crypto');
   });
 });

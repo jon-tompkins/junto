@@ -1,6 +1,6 @@
 import { getAnthropic, HAIKU_MODEL } from './client';
 import { getSourceProfile, updateProfileSupports, upsertSourceProfile, recordCallOutcomes, type PositionEntry, type CallOutcome, type SourceAnalystProfile } from '../db/source-analyst-profiles';
-import { fetchCurrentPrice, fetchPriceAtOrAfter, fetchEntryContext, fetchBenchmarkReturn, reconcileEntry, reactionFields, isPriceable, type PriceOpts } from '../prices';
+import { fetchCurrentPrice, fetchPriceAtOrAfter, fetchEntryContext, fetchBenchmarkReturn, reconcileEntry, resolveCallInstrument, reactionFields, isPriceable, type PriceOpts } from '../prices';
 import { guardExtractedPosition, isAlwaysPrivateKey, isUnpricedCall } from '../instruments';
 import { recordCost, anthropicHaikuCostCents } from '../costs';
 import { POSITION_EXPIRY_DAYS, positionAgeDays } from '../position-freshness';
@@ -366,13 +366,15 @@ export async function updateSourceProfile(
               alpha_pct: null,
             };
           }
-          const closeOpts: PriceOpts = { assetClass: prev.asset_class || null, analystPosition: true };
+          const signalTs = prev.entry_at || prev.since;
+          // CVX/CAKE: close on the series the entry came from (token vs stock).
+          const instrument = await resolveCallInstrument(ticker, prev.entry_price, signalTs, prev.asset_class || null).catch(() => undefined);
+          const closeOpts: PriceOpts = { assetClass: prev.asset_class || null, analystPosition: true, instrument };
           const exit = await fetchCurrentPrice(ticker, closeOpts);
           const sign = prev.stance === 'bearish' ? -1 : 1;
           const directional = prev.stance === 'bullish' || prev.stance === 'bearish';
           // Entry context first so the entry can be checked against the same
           // price series the exit comes from (instrument mixups / bad prints).
-          const signalTs = prev.entry_at || prev.since;
           const ctx = directional && signalTs ? await fetchEntryContext(ticker, signalTs, closeOpts).catch(() => null) : null;
           const entryPrice = reconcileEntry(prev.entry_price ?? null, ctx?.entry ?? null).entry ?? prev.entry_price ?? null;
           let return_pct: number | null = null;
@@ -390,7 +392,7 @@ export async function updateSourceProfile(
           let context = reactionFields(null, 0);
           let benchmark_return_pct: number | null = null;
           if (directional && signalTs) {
-            const bm = await fetchBenchmarkReturn(ticker, signalTs).catch(() => null);
+            const bm = await fetchBenchmarkReturn(ticker, signalTs, undefined, instrument).catch(() => null);
             context = reactionFields(ctx?.preMove ?? null, sign);
             if (bm != null) benchmark_return_pct = bm * sign;
           }
