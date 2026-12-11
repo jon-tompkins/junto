@@ -24,18 +24,18 @@ const sgn = (n: number) => `${n >= 0 ? '+' : '−'}${usd(Math.abs(n))}`;
 const pc = (n: number) => (n >= 0 ? 'text-bull' : 'text-bear');
 
 // "xyz:TSLA" → tiny muted "xyz:" + the symbol. The symbol is what matters, so it gets the room:
-// the font steps down for long symbols / narrow tiles instead of truncating.
+// its font scales with the tile's real width (container query units) instead of truncating.
 function Ticker({ coin, lvl, w }: { coin: string; lvl: number; w: number }) {
   const i = coin.indexOf(':');
-  const prefix = i > 0 ? coin.slice(0, i + 1) : '';
+  // Narrow tiles drop the prefix entirely (it's in the tooltip) so the symbol keeps the space.
+  const prefix = i > 0 && lvl >= 2 && w >= 18 ? coin.slice(0, i + 1) : '';
   const base = i > 0 ? coin.slice(i + 1) : coin;
-  const room = w / Math.max(base.length, 3); // tile width % per character
-  const size = lvl === 3 ? (room >= 7 ? 'text-2xl' : room >= 5 ? 'text-xl' : 'text-lg')
-    : lvl === 2 ? (room >= 5 ? 'text-lg' : room >= 3.5 ? 'text-base' : 'text-sm')
-    : 'text-[11px]';
+  const ems = Math.max(base.length + prefix.length * 0.5, 2.5) * 0.72; // approx width in em of caps text
+  const maxPx = lvl === 3 ? 24 : lvl === 2 ? 18 : 11;
+  const fontSize = `max(8px, min(${maxPx}px, ${(100 / ems).toFixed(1)}cqi))`;
   return (
-    <span title={coin} className={`min-w-0 font-[var(--font-oswald)] leading-tight whitespace-nowrap overflow-hidden text-ellipsis ${size}`}>
-      {prefix && lvl >= 1 && <span className="text-[0.5em] text-parchment/40 align-[0.35em] mr-px">{prefix}</span>}
+    <span title={coin} style={{ fontSize }} className="block min-w-0 font-[var(--font-oswald)] leading-tight whitespace-nowrap overflow-hidden text-ellipsis">
+      {prefix && <span className="text-[0.5em] text-parchment/40 align-[0.35em] mr-px">{prefix}</span>}
       {base}
     </span>
   );
@@ -58,8 +58,6 @@ function BiasGauge({ longPct }: { longPct: number }) {
       <line x1={cx} y1={cy - r - 9} x2={cx} y2={cy - r + 9} stroke="rgb(var(--t-parchment) / 0.35)" strokeWidth="1.5" />
       <line x1={cx} y1={cy} x2={nx} y2={ny} stroke="rgb(var(--t-parchment))" strokeWidth="3" strokeLinecap="round" />
       <circle cx={cx} cy={cy} r="5.5" fill="rgb(var(--t-parchment))" />
-      <text x={cx - r} y={cy + 12} textAnchor="middle" fontSize="9" letterSpacing="1" fill="rgb(var(--t-bull))">LONG</text>
-      <text x={cx + r} y={cy + 12} textAnchor="middle" fontSize="9" letterSpacing="1" fill="rgb(var(--t-bear))">SHORT</text>
     </svg>
   );
 }
@@ -75,11 +73,13 @@ function TreeTile({ p, r, onClick }: { p: Pos; r: { x: number; y: number; w: num
       className={`absolute p-[3px] ${p.spot ? '' : 'cursor-pointer'} group`}
     >
       <div className={`h-full w-full overflow-hidden rounded-[10px] border bg-surface transition ${up ? 'border-bull/30' : 'border-bear/30'} ${p.spot ? '' : 'group-hover:border-brass'} ${lvl >= 2 ? 'p-2.5' : 'p-1'}`}>
-        <div className="flex items-baseline justify-between gap-1 min-w-0">
-          <Ticker coin={p.coin} lvl={lvl} w={r.w} />
-          {lvl >= 2 && r.w >= 30 && <span className="text-xs text-parchment/50 shrink-0"><span title={p.spot ? 'Spot' : 'Perp'} className="mr-1 rounded border border-[rgb(var(--t-bd))] px-1 text-[10px] uppercase">{p.spot ? 's' : 'p'}</span>{p.spot ? '' : `${p.lev.toFixed(p.lev % 1 ? 1 : 0)}x`}</span>}
-        </div>
-        {lvl >= 2 && <p className={`${lvl === 3 ? 'text-3xl' : 'text-xl'} font-[var(--font-oswald)] mt-0.5`}>{usd(p.notional)}</p>}
+        <div className="min-w-0 [container-type:inline-size]"><Ticker coin={p.coin} lvl={lvl} w={r.w} /></div>
+        {lvl >= 2 && (
+          <div className="flex items-baseline justify-between gap-2 min-w-0 mt-0.5">
+            <p className={`${lvl === 3 ? 'text-3xl' : 'text-xl'} font-[var(--font-oswald)] min-w-0 truncate`}>{usd(p.notional)}</p>
+            {r.w >= 22 && <span className="text-xs text-parchment/50 shrink-0"><span title={p.spot ? 'Spot' : 'Perp'} className="mr-1 rounded border border-[rgb(var(--t-bd))] px-1 text-[10px] uppercase">{p.spot ? 's' : 'p'}</span>{p.spot ? '' : `${p.lev.toFixed(p.lev % 1 ? 1 : 0)}x`}</span>}
+          </div>
+        )}
         {lvl >= 1 && <p className={`text-[11px] mt-0.5 ${up ? 'text-bull' : 'text-bear'}`}>{up ? '+' : '−'}{usd(Math.abs(p.pnl))}{lvl >= 2 ? ` · ${p.roe >= 0 ? '+' : ''}${p.roe.toFixed(1)}%` : ''}</p>}
         {lvl === 0 && <p className="text-[9px] text-parchment/50 leading-none">{p.spot ? 's' : 'p'}</p>}
       </div>
@@ -244,8 +244,8 @@ function Book() {
               return (
                 <div className="rounded-[22px] border border-[rgb(var(--t-bd))] bg-surface p-5 mb-6 grid sm:grid-cols-2 gap-6 sm:items-center">
                   <div>
-                    <div className="flex justify-between text-xs uppercase tracking-wider text-parchment/50 mb-2"><span className="text-bull">Long {gl.toFixed(0)}%</span><span className="text-bear">{(100 - gl).toFixed(0)}% Short</span></div>
                     <BiasGauge longPct={gl} />
+                    <div className="flex justify-between max-w-[240px] mx-auto -mt-1 text-xs uppercase tracking-wider"><span className="text-bull">Long {gl.toFixed(0)}%</span><span className="text-bear">{(100 - gl).toFixed(0)}% Short</span></div>
                     <p className="text-sm mt-2 text-center">{bias} <span className="text-parchment/50">· {usd(t.L)} long vs {usd(t.S)} short</span></p>
                   </div>
                   <div>
