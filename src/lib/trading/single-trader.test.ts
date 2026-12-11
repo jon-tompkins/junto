@@ -19,3 +19,11 @@ test('countAlignedHolders counts side-matching holders of the coin', () => {
   assert.equal(countAlignedHolders(m, 'BTC', 'short'), 1);
   assert.equal(countAlignedHolders(m, 'ETH', 'short'), 0);
 });
+
+test('countAlignedHolders ignores dust positions', () => {
+  const m = new Map<string, any[]>([
+    ['a', [{ coin: 'BTC', szi: 1, positionValue: 90_000 }]],
+    ['b', [{ coin: 'BTC', szi: 0.001, positionValue: 90 }]],
+  ]);
+  assert.equal(countAlignedHolders(m, 'BTC', 'long'), 1);
+});

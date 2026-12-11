@@ -159,8 +159,12 @@ export async function loadEntryContext(mandate: Mandate, equity: number, positio
   if (stErr) throw new Error(`hl_wallet_state: ${stErr.message}`);
   // Snapshots older than this are ignored (treated as unknown → entry rejected).
   const maxAge = WALLET_STATE_MAX_AGE_MS;
+  // Only this mandate's roster: hl_wallet_state also holds wallets tracked for other juntos, which
+  // must not count toward aligned holders / copied notional.
+  const roster = mandate.junto_id ? await (await import('./rebalance')).rosterAddresses(mandate.junto_id) : null;
   for (const s of states || []) {
     if (Date.now() - new Date(s.updated_at).getTime() > maxAge) continue;
+    if (roster && !roster.has(String(s.address).toLowerCase())) continue;
     walletPositions.set(String(s.address).toLowerCase(), (s.positions as any[]) || []);
   }
   const openNotional = positions.reduce((n: number, p: any) => n + Math.abs(Number(p.market_value) || 0), 0);
@@ -194,12 +198,14 @@ export function singleTraderScale(alignedHolders: number): number {
   return alignedHolders <= 1 ? SINGLE_TRADER_SIZE : 1;
 }
 
-// How many fresh wallet snapshots hold coin on this side.
+// How many fresh roster snapshots hold coin on this side (dust under MIN_ALIGNED_USD doesn't count).
+export const MIN_ALIGNED_USD = 1_000;
 export function countAlignedHolders(walletPositions: Map<string, any[]>, coin: string, side: 'long' | 'short'): number {
   let n = 0;
   for (const positions of walletPositions.values()) {
     const p = (positions || []).find((x) => String(x.coin).toUpperCase() === coin);
-    if (p && (side === 'long' ? Number(p.szi) > 0 : Number(p.szi) < 0)) n++;
+    if (!p || p.positionValue != null && Math.abs(Number(p.positionValue)) < MIN_ALIGNED_USD) continue;
+    if (side === 'long' ? Number(p.szi) > 0 : Number(p.szi) < 0) n++;
   }
   return n;
 }
