@@ -23,6 +23,45 @@ const ratio = (n: number, d: number) => (d ? (n / d).toFixed(2) : '0.00') + 'x';
 const sgn = (n: number) => `${n >= 0 ? '+' : '−'}${usd(Math.abs(n))}`;
 const pc = (n: number) => (n >= 0 ? 'text-bull' : 'text-bear');
 
+// "xyz:TSLA" → tiny muted "xyz:" + the symbol. The symbol is what matters, so it gets the room:
+// its font scales with the tile's real width (container query units) instead of truncating.
+function Ticker({ coin, lvl, w }: { coin: string; lvl: number; w: number }) {
+  const i = coin.indexOf(':');
+  // Narrow tiles drop the prefix entirely (it's in the tooltip) so the symbol keeps the space.
+  const prefix = i > 0 && lvl >= 2 && w >= 18 ? coin.slice(0, i + 1) : '';
+  const base = i > 0 ? coin.slice(i + 1) : coin;
+  const ems = Math.max(base.length + prefix.length * 0.5, 2.5) * 0.72; // approx width in em of caps text
+  const maxPx = lvl === 3 ? 24 : lvl === 2 ? 18 : 11;
+  const fontSize = `max(8px, min(${maxPx}px, ${(100 / ems).toFixed(1)}cqi))`;
+  return (
+    <span title={coin} style={{ fontSize }} className="block min-w-0 font-[var(--font-oswald)] leading-tight whitespace-nowrap overflow-hidden text-ellipsis">
+      {prefix && <span className="text-[0.5em] text-parchment/40 align-[0.35em] mr-px">{prefix}</span>}
+      {base}
+    </span>
+  );
+}
+
+// Fuel-gauge for long vs short: green arc on the left (long), red on the right (short);
+// the needle leans toward whichever side holds more notional.
+function BiasGauge({ longPct }: { longPct: number }) {
+  const r = 80, cx = 100, cy = 92, k = Math.min(1, Math.max(0, longPct / 100));
+  const a = Math.PI * k; // all long → left (π), all short → right (0)
+  const nx = cx + (r - 12) * Math.cos(a), ny = cy - (r - 12) * Math.sin(a);
+  const arc = (from: number, to: number) => {
+    const p = (t: number) => `${cx + r * Math.cos(t)} ${cy - r * Math.sin(t)}`;
+    return `M ${p(from)} A ${r} ${r} 0 0 1 ${p(to)}`;
+  };
+  return (
+    <svg viewBox="0 0 200 104" className="w-full max-w-[240px] mx-auto block" role="img" aria-label={`${Math.round(k * 100)}% long, ${Math.round((1 - k) * 100)}% short`}>
+      <path d={arc(Math.PI, Math.PI / 2 + 0.03)} fill="none" stroke="rgb(var(--t-bull))" strokeWidth="13" strokeLinecap="round" />
+      <path d={arc(Math.PI / 2 - 0.03, 0)} fill="none" stroke="rgb(var(--t-bear))" strokeWidth="13" strokeLinecap="round" />
+      <line x1={cx} y1={cy - r - 9} x2={cx} y2={cy - r + 9} stroke="rgb(var(--t-parchment) / 0.35)" strokeWidth="1.5" />
+      <line x1={cx} y1={cy} x2={nx} y2={ny} stroke="rgb(var(--t-parchment))" strokeWidth="3" strokeLinecap="round" />
+      <circle cx={cx} cy={cy} r="5.5" fill="rgb(var(--t-parchment))" />
+    </svg>
+  );
+}
+
 function TreeTile({ p, r, onClick }: { p: Pos; r: { x: number; y: number; w: number; h: number }; onClick: (p: Pos) => void }) {
   const up = p.pnl >= 0, area = (r.w * r.h) / 100; // % of the whole box
   const lvl = area >= 12 ? 3 : area >= 4 ? 2 : area >= 1.2 ? 1 : 0;
@@ -34,11 +73,13 @@ function TreeTile({ p, r, onClick }: { p: Pos; r: { x: number; y: number; w: num
       className={`absolute p-[3px] ${p.spot ? '' : 'cursor-pointer'} group`}
     >
       <div className={`h-full w-full overflow-hidden rounded-[10px] border bg-surface transition ${up ? 'border-bull/30' : 'border-bear/30'} ${p.spot ? '' : 'group-hover:border-brass'} ${lvl >= 2 ? 'p-2.5' : 'p-1'}`}>
-        <div className="flex items-baseline justify-between gap-1 min-w-0">
-          <span className={`min-w-0 font-[var(--font-oswald)] leading-tight truncate ${lvl === 3 ? 'text-2xl' : lvl === 2 ? 'text-lg' : 'text-[11px]'}`}>{p.coin}</span>
-          {lvl >= 2 && r.w >= 30 && <span className="text-xs text-parchment/50 shrink-0"><span title={p.spot ? 'Spot' : 'Perp'} className="mr-1 rounded border border-[rgb(var(--t-bd))] px-1 text-[10px] uppercase">{p.spot ? 's' : 'p'}</span>{p.spot ? '' : `${p.lev.toFixed(p.lev % 1 ? 1 : 0)}x`}</span>}
-        </div>
-        {lvl >= 2 && <p className={`${lvl === 3 ? 'text-3xl' : 'text-xl'} font-[var(--font-oswald)] mt-0.5`}>{usd(p.notional)}</p>}
+        <div className="min-w-0 [container-type:inline-size]"><Ticker coin={p.coin} lvl={lvl} w={r.w} /></div>
+        {lvl >= 2 && (
+          <div className="flex items-baseline justify-between gap-2 min-w-0 mt-0.5">
+            <p className={`${lvl === 3 ? 'text-3xl' : 'text-xl'} font-[var(--font-oswald)] min-w-0 truncate`}>{usd(p.notional)}</p>
+            {r.w >= 22 && <span className="text-xs text-parchment/50 shrink-0"><span title={p.spot ? 'Spot' : 'Perp'} className="mr-1 rounded border border-[rgb(var(--t-bd))] px-1 text-[10px] uppercase">{p.spot ? 's' : 'p'}</span>{p.spot ? '' : `${p.lev.toFixed(p.lev % 1 ? 1 : 0)}x`}</span>}
+          </div>
+        )}
         {lvl >= 1 && <p className={`text-[11px] mt-0.5 ${up ? 'text-bull' : 'text-bear'}`}>{up ? '+' : '−'}{usd(Math.abs(p.pnl))}{lvl >= 2 ? ` · ${p.roe >= 0 ? '+' : ''}${p.roe.toFixed(1)}%` : ''}</p>}
         {lvl === 0 && <p className="text-[9px] text-parchment/50 leading-none">{p.spot ? 's' : 'p'}</p>}
       </div>
@@ -201,13 +242,11 @@ function Book() {
               const tone = lev < 1 ? 'bg-bull' : lev < 2 ? 'bg-brass' : 'bg-bear';
               const bias = Math.abs(netLev) < 0.1 ? 'Roughly hedged' : netLev > 0 ? `Net long ${netLev.toFixed(2)}x` : `Net short ${Math.abs(netLev).toFixed(2)}x`;
               return (
-                <div className="rounded-[22px] border border-[rgb(var(--t-bd))] bg-surface p-5 mb-6 grid sm:grid-cols-2 gap-6">
+                <div className="rounded-[22px] border border-[rgb(var(--t-bd))] bg-surface p-5 mb-6 grid sm:grid-cols-2 gap-6 sm:items-center">
                   <div>
-                    <div className="flex justify-between text-xs uppercase tracking-wider text-parchment/50 mb-2"><span>Long {gl.toFixed(0)}%</span><span>{(100 - gl).toFixed(0)}% Short</span></div>
-                    <div className="flex h-3 rounded-full overflow-hidden bg-parchment/10">
-                      <div className="bg-bull" style={{ width: `${gl}%` }} /><div className="bg-bear flex-1" />
-                    </div>
-                    <p className="text-sm mt-2">{bias} <span className="text-parchment/50">· {usd(t.L)} long vs {usd(t.S)} short</span></p>
+                    <BiasGauge longPct={gl} />
+                    <div className="flex justify-between max-w-[240px] mx-auto -mt-1 text-xs uppercase tracking-wider"><span className="text-bull">Long {gl.toFixed(0)}%</span><span className="text-bear">{(100 - gl).toFixed(0)}% Short</span></div>
+                    <p className="text-sm mt-2 text-center">{bias} <span className="text-parchment/50">· {usd(t.L)} long vs {usd(t.S)} short</span></p>
                   </div>
                   <div>
                     <div className="flex justify-between text-xs uppercase tracking-wider text-parchment/50 mb-2"><span>Portfolio leverage</span><span className="text-parchment text-sm normal-case">{lev.toFixed(2)}x gross</span></div>
