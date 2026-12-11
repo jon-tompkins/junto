@@ -8,11 +8,13 @@ import { useSession } from 'next-auth/react';
 // organic traffic lands, and they had no way in). Only shown to signed-out visitors.
 // Clicks are logged as a virtual page view at /cta/<context>/<subject> through the
 // existing first-party tracker, so conversion = those rows ÷ views of the host pages.
-export function SignupCTA({ context, subject, compact = false }: {
+export function SignupCTA({ context, subject, compact = false, narrow = false }: {
   context: 'ticker' | 'analyst' | 'calls' | 'pulse';
   subject: string;
   /** One-line version for placement near the top of a page (title + field + button, no blurb). */
   compact?: boolean;
+  /** Compact in a narrow column (home hero): title above the field instead of beside it. */
+  narrow?: boolean;
 }) {
   const { status } = useSession();
   const [email, setEmail] = useState('');
@@ -76,7 +78,7 @@ export function SignupCTA({ context, subject, compact = false }: {
         setState('error');
       }
     }
-    const gap = compact ? 'mt-2 sm:mt-0' : 'mt-3';
+    const gap = compact && !narrow ? 'mt-2 sm:mt-0' : compact ? 'mt-2' : 'mt-3';
     const body =
       state === 'done' ? (
         <p className={`${gap} text-sm text-bull`}>
@@ -109,8 +111,8 @@ export function SignupCTA({ context, subject, compact = false }: {
     if (compact) {
       return (
         <section className="mb-5 rounded-lg border border-brass/40 bg-brass/[0.06] px-4 py-3">
-          <div className="sm:flex sm:items-center sm:gap-4">
-            <p className="text-sm font-semibold text-parchment sm:shrink-0">{copy.title}</p>
+          <div className={narrow ? '' : 'sm:flex sm:items-center sm:gap-4'}>
+            <p className={`text-sm font-semibold text-parchment ${narrow ? '' : 'sm:shrink-0'}`}>{copy.title}</p>
             <div className="sm:flex-1">{body}</div>
           </div>
           {state === 'error' && <p className="mt-2 text-xs text-bear">Something went wrong. Try again.</p>}
