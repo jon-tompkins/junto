@@ -46,7 +46,7 @@ async function logDecideRejection(mandateId: string, signal: import('./types').E
   await logSignal({ mandateId, signal, decision: 'skipped_guideline', decisionReason: reason.slice(0, 300) });
 }
 import { trailMandateStops, isTrailing, trailPricePct } from './trailing-stops';
-import { entriesPaused, checkDailyLoss, loadEntryContext, gateEntry, convictionFraction, singleTraderScale, autoEntries, autoExits, autoCapable, ALPACA_AUTO_DEFAULT_DAILY_ENTRIES, tickerHeldByOtherAlpacaMandate, notifyMandate, loadTape, planVolStop, copiedTraderLaddering, type EntryContext } from './autopilot';
+import { entriesPaused, checkDailyLoss, loadEntryContext, gateEntry, convictionFraction, singleTraderScale, autoEntries, autoExits, drawdownTripped, autoCapable, ALPACA_AUTO_DEFAULT_DAILY_ENTRIES, tickerHeldByOtherAlpacaMandate, notifyMandate, loadTape, planVolStop, copiedTraderLaddering, type EntryContext } from './autopilot';
 import { approveTrade } from './approval';
 import { handleAmendmentCallback } from './amendment';
 import { reconcileMandate } from './reconcile';
@@ -294,7 +294,8 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
       signals = ws.signals;
       // Consensus-based catch-up entries for coins we're flat on (see catch-up.ts).
       // Only when new entries are possible this tick.
-      if (window !== 'close' && !(mandate.broker === 'hyperliquid' && entriesPaused(mandate))) {
+      // Take-all sleeve trades only fresh roster events (catch-ups are scored in the shadow ledger).
+      if (window !== 'close' && mandate.decide_mode !== 'take_all' && !(mandate.broker === 'hyperliquid' && entriesPaused(mandate))) {
         try {
           const freshCoins = new Set(signals.map((x) => x.ticker.toUpperCase()));
           const cu = (await loadCatchUpSignals(mandate, ownTickers)).filter((x) => !freshCoins.has(x.ticker.toUpperCase()));
@@ -324,8 +325,10 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
   // Close-window ticks still extract + monitor + amend (so exit/flip signals
   // get acted on) but skip opening fresh entries — no time for thesis to play
   // out and overnight gap risk is real.
-  const paused = mandate.broker === 'hyperliquid' && entriesPaused(mandate);
-  if (paused) result.note = `entries_paused_until ${String(mandate.entries_paused_until).slice(0, 16)}`;
+  const ddStop = drawdownTripped(mandate, accountEquity);
+  const paused = mandate.broker === 'hyperliquid' && (entriesPaused(mandate) || ddStop);
+  if (ddStop) result.note = `max_drawdown ${mandate.max_drawdown_pct}% hit (equity $${accountEquity.toFixed(0)} vs $${mandate.capital_allotted_usd} allotted) — entries off`;
+  else if (paused) result.note = `entries_paused_until ${String(mandate.entries_paused_until).slice(0, 16)}`;
   const allowNewEntries = window !== 'close' && !paused;
   let decisions: import('./types').TradeDecision[] = [];
   if (allowNewEntries) {
@@ -696,7 +699,7 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
   // Runs before the trailing pass so an add's stop is re-placed at full size.
   try {
     if (mandate.broker === 'hyperliquid' && mandate.execution_mode === 'full_auto') {
-      const rb = await rebalanceMandate(mandate, accountEquity, { allowAdds: !entriesPaused(mandate) });
+      const rb = await rebalanceMandate(mandate, accountEquity, { allowAdds: !entriesPaused(mandate) && !drawdownTripped(mandate, accountEquity) });
       for (const r of rb) {
         if (r.action === 'error') result.errors.push(`rebalance ${r.ticker}: ${r.detail}`);
         else if (r.action === 'scaled_up' || r.action === 'scaled_down') {

@@ -288,7 +288,12 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     }
     patch.execution_mode = body.execution_mode;
   }
-  for (const k of ['max_total_leverage', 'max_new_positions_per_day', 'coin_cooldown_hours', 'min_coin_volume_usd', 'max_entry_chase_pct', 'sizing_ref_notional_usd'] as const) {
+  if (body.decide_mode !== undefined) {
+    if (!['llm', 'take_all'].includes(body.decide_mode)) return NextResponse.json({ error: 'decide_mode must be llm | take_all' }, { status: 400 });
+    if (body.decide_mode === 'take_all' && mandate.broker !== 'hyperliquid') return NextResponse.json({ error: 'take_all is Hyperliquid-only' }, { status: 400 });
+    patch.decide_mode = body.decide_mode;
+  }
+  for (const k of ['max_total_leverage', 'max_new_positions_per_day', 'coin_cooldown_hours', 'min_coin_volume_usd', 'max_entry_chase_pct', 'sizing_ref_notional_usd', 'max_drawdown_pct'] as const) {
     if (body[k] !== undefined) {
       const n = Number(body[k]);
       patch[k] = n > 0 ? n : null;
