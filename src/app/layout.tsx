@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import Link from "next/link";
 import localFont from "next/font/local";
 import { AuthProvider } from "@/components/auth-provider";
 import { PageViewTracker } from "@/components/page-view-tracker";
@@ -164,6 +165,18 @@ export default function RootLayout({
               </svg>
             </a>
           </div>
+          <nav aria-label="About myjunto" style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: "6px 18px", marginBottom: "10px", fontSize: "12px" }}>
+            {[
+              { href: "/about", label: "How it works" },
+              { href: "/demos", label: "Demo" },
+              { href: "/docs", label: "Docs & API" },
+              { href: "/pricing", label: "Pricing" },
+            ].map(({ href, label }) => (
+              <Link key={href} href={href} style={{ color: "rgb(var(--t-parchment) / 0.5)" }}>
+                {label}
+              </Link>
+            ))}
+          </nav>
           <p style={{ margin: 0, fontSize: "11px", lineHeight: 1.5, color: "rgb(var(--t-parchment) / 0.32)", maxWidth: "640px", marginLeft: "auto", marginRight: "auto" }}>
             myjunto is for informational purposes only and is not financial, investment, or trading advice.
             Do your own research before making any financial decision.

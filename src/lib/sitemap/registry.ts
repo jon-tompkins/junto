@@ -47,7 +47,7 @@ export const REGISTRY: Record<string, PageMeta> = {
   '/newsletter/[id]': { group: 'Signal: discover', title: 'Dispatch', purpose: 'A dispatch and its archive of runs.', access: 'public' },
   '/newsletter/[id]/[runId]': { group: 'Signal: discover', title: 'Dispatch run', purpose: 'One issue of a dispatch (also the OG-image / share target).', access: 'public' },
 
-  '/dashboard': { group: 'Signal: build & manage', title: 'Dashboard', purpose: 'Signed-in home: your juntos, dispatches, activity.', access: 'login' },
+  '/dashboard': { group: 'Signal: build & manage', title: 'Today', purpose: 'Signed-in home: today\'s brief, watchlist, junto and library.', access: 'login' },
   '/create': { group: 'Signal: build & manage', title: 'Create', purpose: 'Entry point to make a dispatch or junto.', access: 'login' },
   '/junto/new': { group: 'Signal: build & manage', title: 'New junto', purpose: 'Create a junto.', access: 'login' },
   '/junto/[id]/edit': { group: 'Signal: build & manage', title: 'Edit junto', purpose: 'Sources, settings, mandate link.', access: 'login' },

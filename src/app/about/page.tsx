@@ -193,7 +193,7 @@ export default function LandingPage() {
 
           <div className="flex flex-col sm:flex-row gap-3 mt-8 sm:mt-10 justify-center">
             <Link
-              href="/onboarding"
+              href="/login?callbackUrl=/dashboard"
               className="inline-flex items-center justify-center px-6 sm:px-8 py-3.5 sm:py-4 rounded font-semibold transition text-sm sm:text-base uppercase tracking-wide"
               style={{ background: 'rgb(var(--t-brass))', color: 'rgb(var(--t-ink))', fontFamily: 'var(--font-oswald)' }}
             >

@@ -9,12 +9,12 @@ export default function LoginPage() {
   const start = (provider: 'twitter' | 'google') => {
     if (loading) return;
     setLoading(provider);
-    // Honor an intended destination (e.g. /signal's "Get started" → /onboarding);
-    // fall back to /pulse. Only allow same-site relative paths.
-    let dest = '/pulse';
+    // Honor an intended destination; otherwise go to Today (/dashboard), which sends
+    // first-time users through /welcome. Only allow same-site relative paths.
+    let dest = '/dashboard';
     try {
       const cb = new URLSearchParams(window.location.search).get('callbackUrl');
-      if (cb && cb.startsWith('/')) dest = cb;
+      if (cb && cb.startsWith('/') && !cb.startsWith('//')) dest = cb;
     } catch { /* no-op */ }
     signIn(provider, { callbackUrl: dest });
   };
@@ -27,10 +27,10 @@ export default function LoginPage() {
         <div className="max-w-sm w-full">
           <div className="text-center mb-10">
             <h1 className="text-3xl font-bold mb-3 font-[var(--font-oswald)] uppercase tracking-wide">
-              Welcome Back
+              Sign in or start free
             </h1>
             <p className="text-parchment/60">
-              Sign in to subscribe to newsletters, create your own, and earn from your audience.
+              New here? Continuing creates your account with 1,000 free credits, then we&apos;ll set up your daily brief in about a minute.
             </p>
           </div>
 

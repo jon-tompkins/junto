@@ -6,16 +6,9 @@ import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { TopNav } from '@/components/top-nav';
 import { AuthModal } from '@/components/auth-modal';
-import { PulseDashboard } from '@/components/pulse/PulseDashboard';
 import { HOME_HEADLINE, homeSubhead, startFreeLabel } from '@/lib/home/copy';
 import type { PublicCaller, PublicDispatchExcerpt, PublicHomePayload, PublicTopCall } from '@/lib/home/snapshot';
-import {
-  CREDITS_PER_DOLLAR,
-  NEW_USER_BONUS_CREDITS,
-  OWNER_COST_PER_SEND,
-  creditsToDollars,
-} from '@/lib/pricing';
-import { TIER_MONTHLY_CREDITS } from '@/lib/tiers';
+import { NEW_USER_BONUS_CREDITS } from '@/lib/pricing';
 
 type Load = 'loading' | 'ready' | 'error';
 
@@ -23,15 +16,6 @@ interface PulseCounts {
   tracked_sources: number;
   scored_calls: number;
 }
-
-const TIERS = [
-  { name: 'Free', line: `${NEW_USER_BONUS_CREDITS.toLocaleString()} credits to start · no card` },
-  {
-    name: 'Pro',
-    line: `${TIER_MONTHLY_CREDITS.pro.toLocaleString()} credits each month · a send is ${OWNER_COST_PER_SEND} credits (${creditsToDollars(OWNER_COST_PER_SEND)})`,
-  },
-  { name: 'Operator', line: `${TIER_MONTHLY_CREDITS.operator.toLocaleString()} credits each month · trading included` },
-];
 
 const STEPS = [
   {
@@ -137,7 +121,8 @@ export function HomePage() {
   const [home, setHome] = useState<PublicHomePayload | null>(null);
 
   useEffect(() => {
-    if (session) router.replace('/pulse');
+    // Signed-in visitors go to Today; first-timers are sent on to /welcome from there.
+    if (session) router.replace('/dashboard');
   }, [session, router]);
 
   useEffect(() => {
@@ -262,6 +247,26 @@ export function HomePage() {
         </dl>
       </section>
 
+      <section className="border-b" style={{ borderColor: 'rgb(var(--t-brass) / 0.22)', background: 'rgb(var(--t-surface))' }} aria-labelledby="how-heading">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-14 grid lg:grid-cols-2 gap-8 lg:gap-12">
+          <div>
+            <h2 id="how-heading" className="text-2xl sm:text-3xl font-bold" style={display}>How it works</h2>
+            <ol className="mt-6 space-y-5">
+              {STEPS.map((s) => (
+                <li key={s.n} className="flex gap-4">
+                  <span className="font-mono text-sm text-brass tabular-nums pt-0.5">{s.n}</span>
+                  <span>
+                    <span className="block text-base font-semibold text-parchment">{s.title}</span>
+                    <span className="block text-sm text-parchment/70 mt-1 leading-snug">{s.body}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <DispatchCard status={homeStatus} dispatch={dispatch} />
+        </div>
+      </section>
+
       <section className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-14 min-h-[28rem]" aria-labelledby="leaderboard-heading">
         <div className="flex items-end justify-between gap-4 mb-4">
           <h2 id="leaderboard-heading" className="text-2xl sm:text-3xl font-bold" style={display}>Leaderboard</h2>
@@ -292,44 +297,6 @@ export function HomePage() {
         {callState === 'ready' && calls && <TopCalls calls={calls} />}
       </section>
 
-      <section className="border-t" style={{ borderColor: 'rgb(var(--t-brass) / 0.22)', background: 'rgb(var(--t-surface))' }} aria-labelledby="how-heading">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-14 grid lg:grid-cols-2 gap-8 lg:gap-12">
-          <div>
-            <h2 id="how-heading" className="text-2xl sm:text-3xl font-bold" style={display}>How it works</h2>
-            <ol className="mt-6 space-y-5">
-              {STEPS.map((s) => (
-                <li key={s.n} className="flex gap-4">
-                  <span className="font-mono text-sm text-brass tabular-nums pt-0.5">{s.n}</span>
-                  <span>
-                    <span className="block text-base font-semibold text-parchment">{s.title}</span>
-                    <span className="block text-sm text-parchment/70 mt-1 leading-snug">{s.body}</span>
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </div>
-          <DispatchCard status={homeStatus} dispatch={dispatch} />
-        </div>
-      </section>
-
-      <PulseDashboard variant="compact" />
-
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 pb-10" aria-labelledby="pricing-heading">
-        <div className="flex items-end justify-between gap-4 mb-4">
-          <h2 id="pricing-heading" className="text-2xl sm:text-3xl font-bold" style={display}>Pricing</h2>
-          <Link href="/pricing" className="text-sm text-brass hover:underline shrink-0">Full pricing →</Link>
-        </div>
-        <ul className="rounded-md divide-y divide-brass/15" style={{ background: 'rgb(var(--t-surface))', border: '1px solid rgb(var(--t-brass) / 0.22)' }}>
-          {TIERS.map((t) => (
-            <li key={t.name} className="px-4 py-3 sm:flex sm:items-baseline sm:gap-6">
-              <span className="block text-sm font-semibold text-brass sm:w-28" style={display}>{t.name}</span>
-              <span className="block text-sm text-parchment/80 mt-0.5 sm:mt-0">{t.line}</span>
-            </li>
-          ))}
-        </ul>
-        <p className="mt-3 text-xs text-parchment/55">{CREDITS_PER_DOLLAR} credits = $1. Monthly prices are on the billing page.</p>
-      </section>
-
       <section className="border-t" style={{ borderColor: 'rgb(var(--t-brass) / 0.22)' }}>
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 text-center">
           <h2 className="text-2xl sm:text-3xl font-bold" style={display}>Follow the callers who are actually right.</h2>
@@ -337,13 +304,17 @@ export function HomePage() {
           <div className="mt-5">
             <StartButton onClick={() => openAuth('bottom')} />
           </div>
-          <p className="mt-2 text-xs text-parchment/60">No card. Sign in with X or Google.</p>
+          <p className="mt-2 text-xs text-parchment/60">
+            No card. Sign in with X or Google.{' '}
+            <Link href="/pricing" className="text-brass hover:underline">See plans →</Link>
+          </p>
         </div>
       </section>
 
       <AuthModal
         isOpen={showAuth}
         onClose={() => setShowAuth(false)}
+        callbackUrl="/dashboard"
         message={`Sign up to build your own dispatch. New accounts get ${NEW_USER_BONUS_CREDITS.toLocaleString()} free credits.`}
       />
     </main>
