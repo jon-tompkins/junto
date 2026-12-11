@@ -42,6 +42,60 @@ export function equitySectorFallback(ticker: string): string | null {
   return EQUITY_DESPITE_CRYPTO[canonicalTicker(ticker)] ?? null;
 }
 
+/**
+ * Collision symbols that are BOTH a listed stock and a real coin we track (CVX:
+ * Chevron / Convex, CAKE: Cheesecake Factory / PancakeSwap). The ticker-level
+ * class stays equity (voices are equity-majority), but a single CALL can be
+ * about the token. ANT is not here: Aragon is not in CRYPTO_TICKERS.
+ */
+export function isCollisionToken(ticker: string): boolean {
+  const sym = canonicalTicker(ticker.trim().replace(/^\$+/, ''));
+  return isEquityDespiteCrypto(sym) && CRYPTO_TICKERS.has(sym);
+}
+
+/**
+ * Class to price ONE call with. Same as classifyTicker except a collision
+ * symbol whose call is labelled crypto prices the token (Dec 11 audit: Convex
+ * and PancakeSwap calls were scored against Chevron and Cheesecake Factory).
+ * `instrument` is an explicit override (already resolved from the stored entry).
+ */
+export function callPriceClass(ticker: string, assetClass?: AssetClass, instrument?: PriceType): PriceType {
+  const listed = classifyTicker(ticker);
+  if (!isCollisionToken(ticker)) return listed;
+  if (instrument === 'crypto' || instrument === 'equity') return instrument;
+  return assetClass === 'crypto' ? 'crypto' : listed;
+}
+
+/** Yahoo symbol for a class already chosen (see callPriceClass). */
+export function symbolForClass(ticker: string, type: PriceType): string | null {
+  if (type === 'theme') return null;
+  const symbol = canonicalTicker(ticker.trim().replace(/^\$+/, ''));
+  return type === 'crypto' ? `${symbol}-USD` : symbol;
+}
+
+/**
+ * For a collision symbol with a stored entry: which series did that entry come
+ * from? The stored price is the strongest evidence (token ~$2 vs stock ~$200).
+ * Returns the class whose signal-day close agrees with the stored entry, or
+ * null when it agrees with both or neither (caller falls back to the label).
+ */
+export function pickSeriesByEntry(
+  stored: number | null | undefined,
+  tokenClose: number | null | undefined,
+  equityClose: number | null | undefined,
+): PriceType | null {
+  if (stored == null || !(stored > 0)) return null;
+  const fits = (o: number | null | undefined) => {
+    if (o == null || !(o > 0)) return false;
+    const r = stored / o;
+    return r <= 1 + ENTRY_TOLERANCE && r >= 1 / (1 + ENTRY_TOLERANCE);
+  };
+  const t = fits(tokenClose), e = fits(equityClose);
+  if (t && !e) return 'crypto';
+  if (e && !t) return 'equity';
+  return null;
+}
+
 export function classifyTicker(ticker: string): PriceType {
   const stripped = ticker.trim().replace(/^\$+/, '');
   if (!stripped) return 'theme';
@@ -131,6 +185,14 @@ export interface PriceOpts {
   /** True when the caller is pricing an analyst position (enables the rules even
    *  when asset_class is unknown). */
   analystPosition?: boolean;
+  /** Force the series for a collision symbol (CVX/CAKE): 'crypto' = the token.
+   *  Ignored for every other ticker. */
+  instrument?: PriceType;
+}
+
+function optsSymbol(ticker: string, opts?: PriceOpts): { type: PriceType; symbol: string | null } {
+  const type = callPriceClass(ticker, opts?.assetClass, opts?.instrument);
+  return { type, symbol: symbolForClass(ticker, type) };
 }
 
 function gated(opts?: PriceOpts): boolean {
@@ -171,7 +233,7 @@ async function yahooPrice(symbol: string): Promise<number | null> {
 }
 
 export async function fetchCurrentPrice(ticker: string, opts?: PriceOpts): Promise<number | null> {
-  const symbol = yahooSymbol(ticker);
+  const { symbol } = optsSymbol(ticker, opts);
   if (!symbol) return null;
   if (!gated(opts)) return yahooPrice(symbol);
   if (!isPriceable(ticker, opts!.assetClass)) return null;
@@ -324,8 +386,7 @@ export async function fetchEntryContext(
   ts: string | number | Date,
   opts?: PriceOpts,
 ): Promise<EntryContext | null> {
-  const type = classifyTicker(ticker);
-  const symbol = yahooSymbol(ticker);
+  const { type, symbol } = optsSymbol(ticker, opts);
   if (!symbol) return null;
   if (gated(opts) && !isPriceable(ticker, opts!.assetClass)) return null;
   const start = new Date(ts);
@@ -357,8 +418,7 @@ export function reconcileEntry(stored: number | null | undefined, observed: numb
 }
 
 // Benchmark for alpha: SPY for equities, BTC for crypto.
-export function benchmarkTicker(ticker: string): string | null {
-  const type = classifyTicker(ticker);
+export function benchmarkTicker(ticker: string, type: PriceType = classifyTicker(ticker)): string | null {
   if (type === 'theme') return null;
   return type === 'crypto' ? 'BTC' : 'SPY';
 }
@@ -376,8 +436,9 @@ export async function fetchBenchmarkReturn(
   ticker: string,
   entryTs: string | number | Date,
   exitTs?: string | number | Date,
+  type?: PriceType,
 ): Promise<number | null> {
-  const bm = benchmarkTicker(ticker);
+  const bm = benchmarkTicker(ticker, type);
   if (!bm) return null;
   const entry = await fetchPriceAtOrAfter(bm, entryTs);
   if (entry == null) return null;
@@ -390,4 +451,23 @@ export async function fetchBenchmarkReturn(
     exit = bars ? closeAtOrBefore(bars, exitSec) : null;
   }
   return exit == null ? null : (exit / entry - 1) * 100;
+}
+
+/**
+ * Series to close/mark one call on. Non-collision tickers: classifyTicker.
+ * CVX/CAKE: the series the stored entry came from, else the call's label.
+ */
+export async function resolveCallInstrument(
+  ticker: string,
+  storedEntry: number | null | undefined,
+  signalTs: string | number | Date | null | undefined,
+  assetClass?: AssetClass,
+): Promise<PriceType> {
+  const fallback = callPriceClass(ticker, assetClass);
+  if (!isCollisionToken(ticker) || storedEntry == null || !signalTs) return fallback;
+  const [tok, eq] = await Promise.all([
+    fetchEntryContext(ticker, signalTs, { instrument: 'crypto' }).catch(() => null),
+    fetchEntryContext(ticker, signalTs, { instrument: 'equity' }).catch(() => null),
+  ]);
+  return pickSeriesByEntry(storedEntry, tok?.entry, eq?.entry) ?? fallback;
 }
