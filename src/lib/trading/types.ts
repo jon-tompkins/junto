@@ -39,6 +39,10 @@ export interface Mandate {
   day_start_date: string | null;
   daily_loss_tripped_at: string | null;
   entries_paused_until: string | null;
+  // 'take_all' = A/B sleeve: no LLM decide, no catch-ups; code gates only.
+  decide_mode?: 'llm' | 'take_all' | null;
+  // Pause new entries once equity < capital_allotted_usd × (1 − pct/100).
+  max_drawdown_pct?: number | null;
   // Optional per-mandate Telegram chat for suggestions (group/channel id as
   // text; negative for groups). Falls back to the user's DM when null.
   telegram_chat_id: string | null;

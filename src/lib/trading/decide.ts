@@ -57,6 +57,16 @@ export async function decideTrades(ctx: DecisionContext): Promise<TradeDecision[
 
   if (candidates.length === 0) return [];
 
+  // A/B take-all sleeve: no LLM judgement — every candidate that cleared the
+  // filters above becomes a decision; code gates (chase/cooldown/volume/tape/
+  // exposure) in tick.ts still apply.
+  if (mandate.decide_mode === 'take_all') {
+    const out = takeAllDecisions(candidates, mandate, accountEquity);
+    const taken = new Set(out.map((d) => d.ticker));
+    for (const s of candidates) if (!taken.has(s.ticker.toUpperCase())) ctx.onReject?.(s, 'take_all: no source to attribute');
+    return out;
+  }
+
   const positionsBlock = positions.length
     ? positions
         .map(
@@ -255,4 +265,32 @@ Return JSON.`;
     rejectRest(new Set(), new Map(), 'decide: unparseable model output');
     return [];
   }
+}
+
+/** Pure: candidate signals → decisions, one per ticker, no model call (take_all sleeve). */
+export function takeAllDecisions(candidates: ExtractedSignal[], mandate: Pick<Mandate, 'max_position_pct'>, accountEquity: number): TradeDecision[] {
+  const maxNotional = (accountEquity * mandate.max_position_pct) / 100;
+  const seen = new Set<string>();
+  const out: TradeDecision[] = [];
+  for (const s of candidates) {
+    const ticker = s.ticker.toUpperCase();
+    if (s.direction !== 'long' && s.direction !== 'short') continue;
+    if (seen.has(ticker)) continue;
+    const source_urls = [...new Set(s.source_urls.filter((u) => typeof u === 'string' && u))];
+    if (!source_urls.length) continue;
+    seen.add(ticker);
+    out.push({
+      ticker,
+      side: s.direction,
+      notional_usd: maxNotional,
+      entry_thesis: `Take-all sleeve (A/B vs LLM-filtered mandate): copying roster signal as-is. ${s.rationale || ''}`.trim().slice(0, 1200),
+      invalidation: 'Copied trader exits, or trailing stop hit.',
+      stop_pct: 7,
+      target_pct: 15,
+      expected_hold_days: 3,
+      source_urls,
+      conviction: s.conviction,
+    });
+  }
+  return out;
 }

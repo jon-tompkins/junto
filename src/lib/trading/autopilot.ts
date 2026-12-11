@@ -342,3 +342,11 @@ export async function copiedTraderLaddering(sourceUrls: string[], coin: string, 
   }
   return null;
 }
+
+/** Whole-sleeve kill switch: equity below capital_allotted × (1 − max_drawdown_pct). */
+export function drawdownTripped(m: Pick<Mandate, 'max_drawdown_pct' | 'capital_allotted_usd'>, equity: number): boolean {
+  const dd = Number(m.max_drawdown_pct);
+  const base = Number(m.capital_allotted_usd);
+  if (!(dd > 0) || !(base > 0) || !(equity > 0)) return false;
+  return equity < base * (1 - dd / 100);
+}

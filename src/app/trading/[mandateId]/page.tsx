@@ -38,6 +38,8 @@ interface Mandate {
   min_coin_volume_usd: number | null;
   max_entry_chase_pct: number | null;
   sizing_ref_notional_usd: number | null;
+  decide_mode?: 'llm' | 'take_all' | null;
+  max_drawdown_pct?: number | null;
   daily_loss_tripped_at: string | null;
   hl_has_agent_key: boolean;
   learnings: string | null;
@@ -200,6 +202,8 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
     min_coin_volume_usd: '',
     max_entry_chase_pct: '',
     sizing_ref_notional_usd: '',
+    decide_mode: 'llm',
+    max_drawdown_pct: '',
     hl_agent_secret: '',
     alpaca_key_id: '',
     alpaca_secret: '',
@@ -435,6 +439,8 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
       min_coin_volume_usd: mandate.min_coin_volume_usd != null ? String(mandate.min_coin_volume_usd / 1e6) : '',
       max_entry_chase_pct: mandate.max_entry_chase_pct != null ? String(mandate.max_entry_chase_pct) : '',
       sizing_ref_notional_usd: mandate.sizing_ref_notional_usd != null ? String(mandate.sizing_ref_notional_usd / 1e3) : '',
+      decide_mode: mandate.decide_mode || 'llm',
+      max_drawdown_pct: mandate.max_drawdown_pct != null ? String(mandate.max_drawdown_pct) : '',
       hl_agent_secret: '',
       alpaca_key_id: '',
       alpaca_secret: '',
@@ -472,6 +478,8 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
         payload.min_coin_volume_usd = Number(settingsDraft.min_coin_volume_usd) ? Number(settingsDraft.min_coin_volume_usd) * 1e6 : null;
         payload.max_entry_chase_pct = Number(settingsDraft.max_entry_chase_pct) || null;
         payload.sizing_ref_notional_usd = Number(settingsDraft.sizing_ref_notional_usd) ? Number(settingsDraft.sizing_ref_notional_usd) * 1e3 : null;
+        payload.decide_mode = settingsDraft.decide_mode;
+        payload.max_drawdown_pct = Number(settingsDraft.max_drawdown_pct) || null;
         // Only send the agent key when the user typed a new one (blank = keep existing).
         if (settingsDraft.hl_agent_secret.trim()) payload.hl_agent_secret = settingsDraft.hl_agent_secret.trim();
       } else if (broker?.account_kind === 'byo_keys') {
@@ -1002,6 +1010,7 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
                             {isHl && <SettingRow label="New positions / day" value={String(mandate.max_new_positions_per_day ?? '∞')} />}
                             {!isHl && mandate.mode === 'paper' && mandate.execution_mode === 'full_auto' && <SettingRow label="Auto entries / day" value={String(mandate.max_new_positions_per_day || 3)} />}
                             {isHl && <SettingRow label="Per-coin cooldown" value={`${mandate.coin_cooldown_hours ?? 0}h`} />}
+                            {isHl && <SettingRow label="Max drawdown (entries off)" value={mandate.max_drawdown_pct ? `${mandate.max_drawdown_pct}% below allotted` : '—'} />}
                           </>
                         ) : (
                           <>
@@ -1009,6 +1018,7 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
                             {isHl && num('Max total exposure (x equity)', 'max_total_leverage', '3', { min: 0.5, step: 0.5 })}
                             {(isHl || mandate.mode === 'paper') && num('Max new positions / day', 'max_new_positions_per_day', isHl ? '6' : '3', { min: 0 })}
                             {isHl && num('Coin cooldown (hours)', 'coin_cooldown_hours', '12', { min: 0 })}
+                            {isHl && num('Max drawdown % (pauses entries)', 'max_drawdown_pct', '30', { min: 0 })}
                           </>
                         )}
                       </SettingGroup>
@@ -1018,6 +1028,7 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
                           <>
                             {isHl && <SettingRow label="Min 24h volume" value={`$${((mandate.min_coin_volume_usd ?? 0) / 1e6).toFixed(0)}M`} />}
                             {isHl && <SettingRow label="Max chase past entry" value={`${mandate.max_entry_chase_pct ?? '—'}%`} />}
+                            {isHl && <SettingRow label="Entry decisions" value={mandate.decide_mode === 'take_all' ? 'Take-all — every roster signal that clears the gates (A/B sleeve)' : 'AI-filtered'} wide />}
                             <SettingRow label="Allowed tickers" value={mandate.allowed_tickers?.length ? mandate.allowed_tickers.join(', ') : '— any —'} wide />
                             <SettingRow label="Blocked tickers" value={mandate.blocked_tickers?.length ? mandate.blocked_tickers.join(', ') : '— none —'} wide />
                           </>
@@ -1025,6 +1036,14 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
                           <>
                             {isHl && num('Min coin 24h volume ($M)', 'min_coin_volume_usd', '5', { min: 0 })}
                             {isHl && num("Max chase past traders' entry (%)", 'max_entry_chase_pct', '2', { min: 0, step: 0.5 })}
+                            {isHl && (
+                              <SettingField label="Entry decisions">
+                                <select value={d.decide_mode} onChange={e => set('decide_mode', e.target.value)} className={settingInputCls}>
+                                  <option value="llm">AI-filtered</option>
+                                  <option value="take_all">Take-all (A/B sleeve)</option>
+                                </select>
+                              </SettingField>
+                            )}
                             {txt('Allowed tickers (comma-sep, blank = any)', 'allowed_tickers', 'AAPL, MSFT, NVDA')}
                             {txt('Blocked tickers (comma-sep)', 'blocked_tickers', 'TSLA, GME')}
                           </>
