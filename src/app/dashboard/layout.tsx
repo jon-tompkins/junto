@@ -1,8 +1,8 @@
 import { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Dashboard',
-  description: 'Manage your newsletters and subscriptions.',
+  title: 'Today',
+  description: 'Your daily brief, watchlist and junto in one place.',
   robots: { index: false, follow: false },
 };
 

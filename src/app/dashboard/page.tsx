@@ -106,51 +106,6 @@ function FirstDispatchCTA() {
   );
 }
 
-// ─── Share Button ─────────────────────────────────────
-
-function DashboardShareButton() {
-  const [copied, setCopied] = useState(false);
-  const url = typeof window !== 'undefined' ? `${window.location.origin}/dashboard` : '';
-
-  function copyLink() {
-    navigator.clipboard.writeText(url).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  }
-
-  const xUrl = `https://x.com/intent/tweet?text=${encodeURIComponent('What my junto is discussing right now 👇')}&url=${encodeURIComponent(url)}`;
-
-  return (
-    <div className="flex items-center gap-2">
-      <button
-        onClick={copyLink}
-        className="flex items-center gap-1.5 px-2.5 py-1 rounded text-xs text-parchment/60 hover:text-parchment/70 hover:bg-raised transition"
-      >
-        {copied ? <span className="text-bull">Copied!</span> : (
-          <>
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
-            </svg>
-            Copy link
-          </>
-        )}
-      </button>
-      <a
-        href={xUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="flex items-center gap-1.5 px-2.5 py-1 rounded text-xs text-parchment/60 hover:text-parchment/70 hover:bg-raised transition"
-      >
-        <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
-          <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.73-8.835L1.254 2.25H8.08l4.261 5.632zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-        </svg>
-        Share on X
-      </a>
-    </div>
-  );
-}
-
 // ─── Types ──────────────────────────────────────────
 
 interface FeaturedJuntoSource {
@@ -994,26 +949,13 @@ export default function DashboardPage() {
       .then((d) => { if (d?.newsletters) setOwnedDispatches(d.newsletters); })
       .catch(() => {});
   }, [subsTab, ownedDispatches.length]);
-  const [publicJuntos, setPublicJuntos] = useState<UserJunto[]>([]);
-  const [juntoLoading, setJuntoLoading] = useState(true);
   const [showJuntoPicker, setShowJuntoPicker] = useState(false);
-  const [editingJuntoName, setEditingJuntoName] = useState(false);
-  const [juntoNameDraft, setJuntoNameDraft] = useState('');
-  const [savingJuntoName, setSavingJuntoName] = useState(false);
 
   const [featuredWatchlist, setFeaturedWatchlist] = useState<Watchlist | null>(null);
   const [allWatchlists, setAllWatchlists] = useState<UserWatchlist[]>([]);
-  const [watchlistLoading, setWatchlistLoading] = useState(true);
   const [showWatchlistPicker, setShowWatchlistPicker] = useState(false);
-  const [editingWatchlistName, setEditingWatchlistName] = useState(false);
-  const [watchlistNameDraft, setWatchlistNameDraft] = useState('');
-  const [savingWatchlistName, setSavingWatchlistName] = useState(false);
-  const [wlTickerInput, setWlTickerInput] = useState('');
   const [wlTickerBusy, setWlTickerBusy] = useState(false);
   const [wlTickerError, setWlTickerError] = useState<string | null>(null);
-  const [synthesizing, setSynthesizing] = useState(false);
-  const [synthesis, setSynthesis] = useState<string | null>(null);
-  const [synthError, setSynthError] = useState<string | null>(null);
 
   const [subscriptions, setSubscriptions] = useState<SubscribedNewsletter[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1062,18 +1004,14 @@ export default function DashboardPage() {
   }, [session]);
 
   async function loadFeaturedJunto() {
-    setJuntoLoading(true);
     try {
       const res = await fetch('/api/v2/primary-junto');
       if (res.ok) {
         const data = await res.json();
         setFeaturedJunto(data.junto);
         setAllJuntos(data.allJuntos || []);
-        setPublicJuntos(data.publicJuntos || []);
       }
-    } catch {} finally {
-      setJuntoLoading(false);
-    }
+    } catch {}
   }
 
   async function handleChangeFeaturedJunto(juntoId: string) {
@@ -1088,26 +1026,7 @@ export default function DashboardPage() {
     } catch {}
   }
 
-  async function handleRenameJunto() {
-    if (!featuredJunto || !juntoNameDraft.trim()) return;
-    setSavingJuntoName(true);
-    try {
-      const res = await fetch(`/api/juntos/${featuredJunto.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: juntoNameDraft.trim() }),
-      });
-      if (res.ok) {
-        setEditingJuntoName(false);
-        loadFeaturedJunto();
-      }
-    } finally {
-      setSavingJuntoName(false);
-    }
-  }
-
   async function loadFeaturedWatchlist() {
-    setWatchlistLoading(true);
     try {
       const res = await fetch('/api/v2/primary-watchlist');
       if (res.ok) {
@@ -1115,9 +1034,7 @@ export default function DashboardPage() {
         setFeaturedWatchlist(data.watchlist);
         setAllWatchlists(data.allWatchlists || []);
       }
-    } catch {} finally {
-      setWatchlistLoading(false);
-    }
+    } catch {}
   }
 
   async function handleChangeFeaturedWatchlist(watchlistId: string) {
@@ -1130,24 +1047,6 @@ export default function DashboardPage() {
       setShowWatchlistPicker(false);
       loadFeaturedWatchlist();
     } catch {}
-  }
-
-  async function handleRenameWatchlist() {
-    if (!featuredWatchlist || !watchlistNameDraft.trim()) return;
-    setSavingWatchlistName(true);
-    try {
-      const res = await fetch(`/api/v2/watchlists/${featuredWatchlist.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: watchlistNameDraft.trim() }),
-      });
-      if (res.ok) {
-        setEditingWatchlistName(false);
-        loadFeaturedWatchlist();
-      }
-    } finally {
-      setSavingWatchlistName(false);
-    }
   }
 
   async function handleCreateWatchlist() {
@@ -1192,7 +1091,6 @@ export default function DashboardPage() {
       if (res.ok) {
         const d = await res.json();
         setFeaturedWatchlist({ ...featuredWatchlist, tickers: d.watchlist.tickers });
-        setWlTickerInput('');
       } else {
         setWlTickerError('Could not add ticker.');
       }
@@ -1217,22 +1115,6 @@ export default function DashboardPage() {
       }
     } finally {
       setWlTickerBusy(false);
-    }
-  }
-
-  async function handleSynthesize() {
-    setSynthesizing(true);
-    setSynthError(null);
-    setSynthesis(null);
-    try {
-      const res = await fetch('/api/v2/primary-junto/synthesize', { method: 'POST' });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Synthesis failed');
-      setSynthesis(data.content);
-    } catch (err) {
-      setSynthError(err instanceof Error ? err.message : 'Synthesis failed');
-    } finally {
-      setSynthesizing(false);
     }
   }
 
@@ -1399,7 +1281,7 @@ export default function DashboardPage() {
         {/* Header */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between mb-10">
           <div>
-            <h1 className="text-3xl font-bold mb-2 font-[var(--font-oswald)] uppercase tracking-wide">Dashboard</h1>
+            <h1 className="text-3xl font-bold mb-2 font-[var(--font-oswald)] uppercase tracking-wide">Today</h1>
             <p className="text-parchment/60">
               Welcome back{session?.user?.name ? `, ${session.user.name}` : ''}.
             </p>
@@ -1583,388 +1465,11 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* ─── Legacy primary-junto detail panel (hidden) ── */}
-        <div className="hidden">
-        <div className="bg-surface border border-[rgb(var(--t-brass) / 0.28)] rounded overflow-hidden">
-          <div className="flex items-center justify-between px-5 py-4 border-b border-[rgb(var(--t-brass) / 0.18)]">
-            <div className="min-w-0 flex-1">
-              <p className="text-[10px] uppercase tracking-[0.18em] text-brass/70 font-mono mb-0.5">Your Primary Junto</p>
-              {juntoLoading ? (
-                <div className="h-5 w-40 bg-raised rounded animate-pulse" />
-              ) : editingJuntoName ? (
-                <div className="flex items-center gap-2">
-                  <input
-                    autoFocus
-                    type="text"
-                    value={juntoNameDraft}
-                    onChange={(e) => setJuntoNameDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleRenameJunto();
-                      if (e.key === 'Escape') setEditingJuntoName(false);
-                    }}
-                    className="bg-ink border border-[rgb(var(--t-brass) / 0.4)] rounded px-2 py-1 text-base font-semibold text-parchment focus:outline-none focus:border-brass"
-                  />
-                  <button
-                    onClick={handleRenameJunto}
-                    disabled={savingJuntoName || !juntoNameDraft.trim()}
-                    className="text-xs px-2 py-1 rounded-sm bg-brass text-ink disabled:opacity-40 font-[var(--font-oswald)] uppercase tracking-wide"
-                  >
-                    {savingJuntoName ? '...' : 'Save'}
-                  </button>
-                  <button
-                    onClick={() => setEditingJuntoName(false)}
-                    className="text-xs px-2 py-1 rounded-sm text-parchment/50 hover:text-parchment"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <h2 className="text-base font-semibold text-parchment truncate">
-                    {featuredJunto?.name ?? 'Loading…'}
-                  </h2>
-                  {featuredJunto && allJuntos.some(j => j.id === featuredJunto.id) && (
-                    <button
-                      onClick={() => {
-                        setJuntoNameDraft(featuredJunto.name);
-                        setEditingJuntoName(true);
-                      }}
-                      className="text-[10px] uppercase tracking-wider text-parchment/50 hover:text-brass transition"
-                      title="Rename"
-                    >
-                      Rename
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-            <div className="flex items-center gap-2 shrink-0 ml-4">
-              {featuredJunto && (
-                <>
-                  {allJuntos.some(j => j.id === featuredJunto.id) && (
-                    <Link
-                      href={`/junto/${featuredJunto.id}/edit`}
-                      className="text-xs px-3 py-1.5 rounded-sm bg-raised hover:bg-raised/80 text-parchment/70 transition"
-                    >
-                      Edit sources
-                    </Link>
-                  )}
-                  <button
-                    onClick={() => setShowJuntoPicker(p => !p)}
-                    className="text-xs px-3 py-1.5 rounded-sm bg-raised hover:bg-raised/80 text-brass transition"
-                  >
-                    Change
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-
-          {showJuntoPicker && (
-            <div className="px-5 py-3 bg-ink border-b border-[rgb(var(--t-brass) / 0.18)] space-y-3">
-              <div>
-                <p className="text-[10px] uppercase tracking-wider text-parchment/55 mb-2 font-[var(--font-oswald)]">Your juntos</p>
-                <div className="flex flex-wrap gap-2">
-                  {allJuntos.map(j => (
-                    <button
-                      key={j.id}
-                      onClick={() => handleChangeFeaturedJunto(j.id)}
-                      className={`text-xs px-3 py-1.5 rounded-sm transition ${
-                        j.id === featuredJunto?.id
-                          ? 'bg-brass text-ink font-semibold'
-                          : 'bg-raised text-parchment/70 hover:text-parchment'
-                      }`}
-                    >
-                      {j.name}
-                    </button>
-                  ))}
-                  <Link href="/junto/new" className="text-xs px-3 py-1.5 rounded-sm border border-dashed border-[rgb(var(--t-brass) / 0.35)] text-brass hover:bg-raised transition">
-                    + New
-                  </Link>
-                </div>
-              </div>
-              {publicJuntos.length > 0 && (
-                <div>
-                  <p className="text-[10px] uppercase tracking-wider text-parchment/55 mb-2 font-[var(--font-oswald)]">Public juntos</p>
-                  <div className="flex flex-wrap gap-2">
-                    {publicJuntos.slice(0, 24).map(j => (
-                      <button
-                        key={j.id}
-                        onClick={() => handleChangeFeaturedJunto(j.id)}
-                        className={`text-xs px-3 py-1.5 rounded-sm transition ${
-                          j.id === featuredJunto?.id
-                            ? 'bg-brass text-ink font-semibold'
-                            : 'bg-raised text-parchment/70 hover:text-parchment'
-                        }`}
-                      >
-                        {j.name}
-                      </button>
-                    ))}
-                    <Link href="/juntos" className="text-xs px-3 py-1.5 text-brass hover:underline self-center">
-                      Browse all →
-                    </Link>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="px-5 py-4">
-            {juntoLoading ? (
-              <div className="flex gap-2">
-                {[1,2,3].map(i => <div key={i} className="w-9 h-9 rounded-full bg-raised animate-pulse" />)}
-              </div>
-            ) : featuredJunto && featuredJunto.junto_sources.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-2">
-                {featuredJunto.junto_sources.slice(0, 12).map(js => {
-                  const src = js.source;
-                  if (!src) return null;
-                  const isSilent = !js.last_tweeted_at || (js.added_at && js.last_tweeted_at < js.added_at);
-                  return (
-                    <Link
-                      key={js.id}
-                      href={`/sources/${src.handle_or_url}`}
-                      title={src.display_name || src.handle_or_url}
-                      className="relative flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-raised hover:bg-raised/70 transition group"
-                    >
-                      {src.avatar_url ? (
-                        <img src={src.avatar_url} alt="" className="w-5 h-5 rounded-full object-cover" />
-                      ) : (
-                        <div className="w-5 h-5 rounded-full bg-brass/30 flex items-center justify-center text-[8px] text-brass font-bold">
-                          {(src.display_name || src.handle_or_url).charAt(0).toUpperCase()}
-                        </div>
-                      )}
-                      <span className="text-xs text-parchment/70">@{src.handle_or_url}</span>
-                      {isSilent && (
-                        <>
-                          <span className="w-1.5 h-1.5 rounded-full bg-parchment/25 flex-shrink-0" />
-                          <span className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 w-max max-w-[180px] px-2 py-1 rounded text-[10px] text-parchment/70 bg-ink border border-parchment/10 opacity-0 group-hover:opacity-100 transition whitespace-normal text-center z-10">
-                            Source hasn&apos;t tweeted since addition to myjunto
-                          </span>
-                        </>
-                      )}
-                    </Link>
-                  );
-                })}
-                {featuredJunto.junto_sources.length > 12 && (
-                  <span className="text-xs text-parchment/55">+{featuredJunto.junto_sources.length - 12} more</span>
-                )}
-              </div>
-            ) : (
-              <div className="text-sm text-parchment/60">
-                No accounts yet.{' '}
-                {featuredJunto && (
-                  <Link href={`/junto/${featuredJunto.id}/edit`} className="text-brass hover:opacity-80">
-                    Add the accounts you follow →
-                  </Link>
-                )}
-              </div>
-            )}
-          </div>
-
-          {featuredJunto && featuredJunto.junto_sources.length > 0 && (
-            <div className="px-5 pb-5 space-y-3">
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={handleSynthesize}
-                  disabled={synthesizing}
-                  className="px-4 py-2 text-xs font-semibold uppercase tracking-wide rounded-sm transition disabled:opacity-40 font-[var(--font-oswald)]"
-                  style={{ background: 'rgb(var(--t-brass))', color: 'rgb(var(--t-ink))' }}
-                >
-                  {synthesizing ? 'Synthesizing…' : 'What are they talking about?'}
-                </button>
-                <Link
-                  href={`/positions?junto_id=${featuredJunto.id}`}
-                  className="text-xs text-brass hover:opacity-80 transition"
-                >
-                  View positions →
-                </Link>
-              </div>
-
-              {synthError && (
-                <p className="text-xs text-bear">{synthError}</p>
-              )}
-
-              {synthesis && (
-                <div className="border-t border-[rgb(var(--t-brass) / 0.18)] pt-4">
-                  <div className="mb-3 flex items-center gap-2 text-[11px] uppercase tracking-[0.16em] text-parchment/50 font-[var(--font-mono)]">
-                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-brass" />
-                    Live synthesis
-                  </div>
-                  <div
-                    className="research-content text-sm max-w-none mb-3"
-                    dangerouslySetInnerHTML={{ __html: synthesis }}
-                  />
-                  <DashboardShareButton />
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        </div>
-
-        {/* ─── Legacy watchlist editor (hidden) ─────────── */}
-        <div className="hidden">
-        <section className="bg-surface border border-[rgb(var(--t-brass) / 0.28)] rounded overflow-hidden">
-          <div className="flex items-center justify-between px-5 py-4 border-b border-[rgb(var(--t-brass) / 0.18)]">
-            <div className="min-w-0 flex-1">
-              <p className="text-[10px] uppercase tracking-[0.18em] text-brass/70 font-mono mb-0.5">Your Primary Watchlist</p>
-              {watchlistLoading ? (
-                <div className="h-5 w-40 bg-raised rounded animate-pulse" />
-              ) : editingWatchlistName ? (
-                <div className="flex items-center gap-2">
-                  <input
-                    autoFocus
-                    type="text"
-                    value={watchlistNameDraft}
-                    onChange={(e) => setWatchlistNameDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleRenameWatchlist();
-                      if (e.key === 'Escape') setEditingWatchlistName(false);
-                    }}
-                    className="bg-ink border border-[rgb(var(--t-brass) / 0.4)] rounded px-2 py-1 text-base font-semibold text-parchment focus:outline-none focus:border-brass"
-                  />
-                  <button
-                    onClick={handleRenameWatchlist}
-                    disabled={savingWatchlistName || !watchlistNameDraft.trim()}
-                    className="text-xs px-2 py-1 rounded-sm bg-brass text-ink disabled:opacity-40 font-[var(--font-oswald)] uppercase tracking-wide"
-                  >
-                    {savingWatchlistName ? '...' : 'Save'}
-                  </button>
-                  <button
-                    onClick={() => setEditingWatchlistName(false)}
-                    className="text-xs px-2 py-1 rounded-sm text-parchment/50 hover:text-parchment"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <h2 className="text-base font-semibold text-parchment truncate">
-                    {featuredWatchlist?.name ?? 'Loading…'}
-                  </h2>
-                  {featuredWatchlist && (
-                    <button
-                      onClick={() => {
-                        setWatchlistNameDraft(featuredWatchlist.name);
-                        setEditingWatchlistName(true);
-                      }}
-                      className="text-[10px] uppercase tracking-wider text-parchment/50 hover:text-brass transition"
-                      title="Rename"
-                    >
-                      Rename
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-            <div className="flex items-center gap-2 shrink-0 ml-4">
-              {featuredWatchlist && (
-                <>
-                  <Link
-                    href={`/watchlists/${featuredWatchlist.id}`}
-                    className="text-xs px-3 py-1.5 rounded-sm bg-raised hover:bg-raised/80 text-parchment/70 transition"
-                  >
-                    Edit
-                  </Link>
-                  <button
-                    onClick={() => setShowWatchlistPicker(p => !p)}
-                    className="text-xs px-3 py-1.5 rounded-sm bg-raised hover:bg-raised/80 text-brass transition"
-                  >
-                    Change
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-
-          {showWatchlistPicker && (
-            <div className="px-5 py-3 bg-ink border-b border-[rgb(var(--t-brass) / 0.18)]">
-              <p className="text-[10px] uppercase tracking-wider text-parchment/55 mb-2 font-[var(--font-oswald)]">Your watchlists</p>
-              <div className="flex flex-wrap gap-2">
-                {allWatchlists.map((w) => (
-                  <button
-                    key={w.id}
-                    onClick={() => handleChangeFeaturedWatchlist(w.id)}
-                    className={`text-xs px-3 py-1.5 rounded-sm transition ${
-                      w.id === featuredWatchlist?.id
-                        ? 'bg-brass text-ink font-semibold'
-                        : 'bg-raised text-parchment/70 hover:text-parchment'
-                    }`}
-                  >
-                    {w.name} <span className="opacity-50 ml-1">({w.tickers.length})</span>
-                  </button>
-                ))}
-                <button
-                  onClick={handleCreateWatchlist}
-                  className="text-xs px-3 py-1.5 rounded-sm border border-dashed border-[rgb(var(--t-brass) / 0.35)] text-brass hover:bg-raised transition"
-                >
-                  + New
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="px-5 py-4">
-            <form
-              onSubmit={(e) => { e.preventDefault(); addWatchlistTicker(wlTickerInput); }}
-              className="flex items-center gap-2 mb-3"
-            >
-              <input
-                type="text"
-                value={wlTickerInput}
-                onChange={(e) => setWlTickerInput(e.target.value)}
-                placeholder="AAPL, MSFT, NVDA"
-                disabled={!featuredWatchlist || wlTickerBusy}
-                className="flex-1 bg-ink border border-[rgb(var(--t-brass) / 0.28)] rounded px-3 py-1.5 text-sm text-parchment placeholder-parchment/30 font-mono focus:outline-none focus:border-brass"
-              />
-              <button
-                type="submit"
-                disabled={!wlTickerInput.trim() || wlTickerBusy || !featuredWatchlist}
-                className="text-xs px-3 py-1.5 rounded bg-brass text-ink font-[var(--font-oswald)] uppercase tracking-wide disabled:opacity-40"
-              >
-                Add
-              </button>
-            </form>
-            {wlTickerError && <p className="text-xs text-bear mb-2">{wlTickerError}</p>}
-
-            {watchlistLoading ? (
-              <div className="flex gap-2">
-                {[1,2,3].map(i => <div key={i} className="w-16 h-7 rounded-sm bg-raised animate-pulse" />)}
-              </div>
-            ) : featuredWatchlist && featuredWatchlist.tickers.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {featuredWatchlist.tickers.map((t) => (
-                  <span
-                    key={t}
-                    className="inline-flex items-center gap-1.5 text-xs font-mono px-2 py-1 rounded-sm bg-raised text-parchment/85 border border-[rgb(var(--t-brass) / 0.28)]"
-                  >
-                    <Link href={`/positions/${t}`} className="hover:text-brass transition">${t}</Link>
-                    <button
-                      onClick={() => removeWatchlistTicker(t)}
-                      disabled={wlTickerBusy}
-                      className="text-parchment/55 hover:text-bear transition disabled:opacity-30"
-                      aria-label={`Remove ${t}`}
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-parchment/60">No tickers yet — add one above.</p>
-            )}
-          </div>
-        </section>
-
-        </div>
-
         {/* ─── My Library: Subscriptions / Dispatches / Juntos ── */}
         {(() => {
           const activeSubscriptions = subscriptions.filter((s) => s.is_active);
           return (
-        <Section label="My Library" defaultOpen badge={
+        <Section label="My Library" badge={
           subsTab === 'subscriptions' ? activeSubscriptions.length :
           subsTab === 'juntos' ? allJuntos.length :
           ownedDispatches.length
@@ -2305,13 +1810,10 @@ export default function DashboardPage() {
           );
         })()}
 
-        {/* ─── Received dispatches feed ─────────────────── */}
-        <div className="mb-8">
-          <h2 className="text-[10px] uppercase tracking-[0.18em] text-parchment/60 font-[var(--font-oswald)] mb-2 px-1">
-            Received Dispatches
-          </h2>
+        {/* ─── Received dispatches: kept, but folded away so Today stays short ── */}
+        <Section label="Sent to you">
           <ReceivedDispatchesFeed />
-        </div>
+        </Section>
 
         <p className="text-xs text-parchment/50 text-center">
           Looking for your dispatches or credit history? <Link href="/profile" className="text-brass hover:underline">Profile →</Link>

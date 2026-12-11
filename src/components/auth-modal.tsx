@@ -7,14 +7,16 @@ interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   message?: string;
+  /** Where to land after sign-in. Defaults to the current page. */
+  callbackUrl?: string;
 }
 
-export function AuthModal({ isOpen, onClose, message }: AuthModalProps) {
+export function AuthModal({ isOpen, onClose, message, callbackUrl }: AuthModalProps) {
   const [loading, setLoading] = useState<'twitter' | 'google' | null>(null);
   const start = (provider: 'twitter' | 'google') => {
     if (loading) return;
     setLoading(provider);
-    signIn(provider, { callbackUrl: window.location.pathname });
+    signIn(provider, { callbackUrl: callbackUrl ?? window.location.pathname });
   };
   if (!isOpen) return null;
 

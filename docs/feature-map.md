@@ -43,7 +43,7 @@ Flagged on each entry that touches them. A flag means “change with care,” no
 
 ## How to read an entry
 
-- **Reach** is how a person gets there from the UI. Primary nav is `src/components/top-nav.tsx`: Leaderboard, Top Calls, Markets, Dispatches, Pricing, plus Dashboard first when signed in. **More** holds Sources, Juntos, Trade hub, Positions, Mandates, How it works, Demo, and Docs. Tab headers sit on the leaderboard group (Analysts / Smart money / HL Top 10) and the calls group (This week / Best trades). The account menu (signed in) has History, Flows, Settings, Billing.
+- **Reach** is how a person gets there from the UI. Primary nav is `src/components/top-nav.tsx`: **Today** (`/dashboard`, signed in only), then four dropdowns. **Callers**: Leaderboard, Smart money, Pods, All sources. **Trading**: Overview (`/trade`); Signals (Top calls, Best trades, Positions, HL top traders); Act on them (Your book, Baskets, Mandates, locked unless Operator). **Markets**: Market pulse, Sectors. **Dispatches**: Browse dispatches, Juntos, Create a dispatch. **Pricing** shows only when signed out. Tab headers sit on the leaderboard group (Analysts / Smart money / HL Top 10) and the calls group (This week / Best trades). The account menu (signed in) has History, Settings, Docs & API, Plan & credits. The site footer links How it works, Demo, Docs & API, and Pricing.
 - **Auth** is what the page itself enforces. APIs behind it can be stricter.
 - **Fed by** names the crons in `vercel.json` that fill the data, and the Supabase tables the page or its API reads. Table names are the ones in code (`trades`, not the older `trading_trades` name in `CLAUDE.md`).
 - **Working means** is one check an automated test can assert without a signed-in session, unless the line says a session is required.
@@ -156,7 +156,7 @@ The owner has not decided to freeze any of these. This table is the full proposa
 - **URL:** `/`
 - **Reach:** Logo in the top nav. Sign-out returns here. The logo is the path back to this page.
 - **Auth:** Public. `useSession` then `router.replace('/dashboard')` when a session exists.
-- **Key elements:** Headline “Signal from noise: we track every caller's record so you don't have to.”, subhead with the live tracked-account count, **Start free · 1,000 credits** (opens `AuthModal`), **See the leaderboard →**, proof strip (calls scored, accounts tracked, top-10 vs market), top callers, this week’s top calls, three how-it-works steps with a real dispatch excerpt, compact `PulseDashboard` (`variant="compact"`: about 12 sentiment tiles, market mood, 24H/7D/30D and asset chips, link to `/pulse`), pricing teaser, closing CTA. Site footer under the page carries the disclaimer.
+- **Key elements:** Headline “Signal from noise: we track every caller's record so you don't have to.”, subhead with the live tracked-account count, **Start free · 1,000 credits** (opens `AuthModal`), **See the leaderboard →**, proof strip (calls scored, accounts tracked, top-10 vs market), three how-it-works steps with a real dispatch excerpt (right under the proof strip, so the page tells one story: pick callers, we score them, you get one brief), top callers, this week’s top calls, closing CTA with a link to plans. Site footer under the page carries the disclaimer.
 - **Fed by:** `GET /api/public/pulse` for tracked accounts and calls scored (the homepage does not render `kpis.hit_rate`). `GET /api/public/home` for the leaderboard slice (`getSourceHitRates`), top calls (`getTopCalls`), and the latest public dispatch excerpt (`newsletter_runs` where the parent newsletter is public). Upstream crons: `pull-content`, `collect-twitter`, `mark-positions`, `generate-newsletters`.
 - **Working means:** Logged-out `GET /` returns 200 and the HTML contains `Signal from noise` and `Start free`. `GET /api/public/pulse` returns 200 JSON with `kpis.tracked_sources` and array keys `hot`, `consensus`, `new_calls`. `GET /api/public/home` returns 200 JSON with `callers`, `calls`, and `dispatch` (each may be null if that read fails).
 
@@ -178,7 +178,7 @@ The owner has not decided to freeze any of these. This table is the full proposa
 - **Protected:** —
 - **Purpose:** Full market pulse, including the overall hit rate. The homepage links here from a compact slice.
 - **URL:** `/pulse`
-- **Reach:** Primary nav → **Markets**. Homepage “Full market pulse →”.
+- **Reach:** Primary nav → **Markets** → **Market pulse**.
 - **Auth:** Public. Session optional.
 - **Key elements:** Heading “What the analysts we track are doing”, window chips, KPIs (including hit rate), heatmap, and links onward to the leaderboard, HL top traders, best trades, and dispatches.
 - **Fed by:** `GET /api/public/pulse`, refreshed about once a minute. Crons `pull-content`, `collect-twitter`, `mark-positions`.
@@ -190,7 +190,7 @@ The owner has not decided to freeze any of these. This table is the full proposa
 - **Protected:** —
 - **Purpose:** Marketing page: what a dispatch is, popular dispatches, pricing sketch.
 - **URL:** `/about`
-- **Reach:** More → **How it works**. Signed-in visitors are replaced to `/dashboard`.
+- **Reach:** Site footer → **How it works**. Signed-in visitors are replaced to `/dashboard`.
 - **Auth:** Public, then client redirect to `/dashboard` when a session exists.
 - **Key elements:** Hero “The signal, not the noise.”, **Get started** → `/onboarding`, **Browse dispatches** → `/explore`, ticker strip, dispatch cards, footer links.
 - **Fed by:** `GET /api/v2/newsletters/search?limit=8` (`newsletters_v2`). `TickerStrip` uses `GET /api/featured/ticker`. Subscribe posts to `/api/v2/newsletters/[id]/subscribe`.
@@ -202,11 +202,11 @@ The owner has not decided to freeze any of these. This table is the full proposa
 - **Protected:** `auth`
 - **Purpose:** OAuth entry for X and Google. New accounts receive 1,000 credits (`NEW_USER_BONUS_CREDITS`).
 - **URL:** `/login` (`?callbackUrl=` must be a relative path; default `/dashboard`).
-- **Reach:** Top nav **Sign in** / **Start free**. Both go to `/login`. Gated pages send people here.
+- **Reach:** Top nav **Sign in** (`/login`) and **Start free** (`/login?callbackUrl=/dashboard`). Gated pages send people here. A new account lands on `/dashboard`, which sends it to `/welcome`.
 - **Auth:** Public. Buttons call `signIn('twitter' | 'google')` through `/api/auth/[...nextauth]`.
-- **Key elements:** Heading “Welcome Back”, **Continue with X**, **Continue with Google**.
+- **Key elements:** Heading “Sign in or start free”, a line that new accounts get 1,000 free credits, **Continue with X**, **Continue with Google**.
 - **Fed by:** NextAuth. User row in `users` (`twitter_id` or `google_id`, `credit_balance`). No cron.
-- **Working means:** `GET /login` returns 200 and the HTML contains `Welcome Back` and `Continue with X`.
+- **Working means:** `GET /login` returns 200 and the HTML contains `Sign in or start free` and `Continue with X`.
 
 #### `/welcome` — Post-signup wizard
 
@@ -226,7 +226,7 @@ The owner has not decided to freeze any of these. This table is the full proposa
 - **Protected:** `auth`
 - **Purpose:** Older full setup (interests, sources, watchlist, schedule, delivery). The dashboard no longer sends new users here; it sends them to `/welcome`.
 - **URL:** `/onboarding`
-- **Reach:** **Get started** on `/about`, and a link on `/admin`. No top nav.
+- **Reach:** A link on `/admin`. No top nav. (`/about`'s **Get started** now goes through `/login` to `/dashboard` and `/welcome`.)
 - **Auth:** Unsigned users go to `/login?callbackUrl=/onboarding`.
 - **Key elements:** Heading “Set up your Daily Dispatch”.
 - **Fed by:** `GET /api/sources/search`, `GET /api/juntos`, `POST /api/lists/preview`, `POST /api/v2/onboarding/complete`. Tables: `users`, `juntos`, `junto_sources`, `sources`, watchlists.
@@ -238,7 +238,7 @@ The owner has not decided to freeze any of these. This table is the full proposa
 - **Protected:** —
 - **Purpose:** Promo video and a sign-up link.
 - **URL:** `/demos`
-- **Reach:** More → **Demo** (desktop dropdown and mobile section).
+- **Reach:** Site footer → **Demo**.
 - **Auth:** Public.
 - **Key elements:** Video `src` `/demos/myjunto-promo.mp4`, link to `/login`.
 - **Fed by:** Static file. No cron, no table.
@@ -288,11 +288,11 @@ The owner has not decided to freeze any of these. This table is the full proposa
 - **Protected:** `credits`
 - **Purpose:** Signed-in home for Signal: today’s dispatch, primary junto, watchlist, subscriptions, created dispatches, credit balance, and the first-run generate button.
 - **URL:** `/dashboard`
-- **Reach:** Primary nav **Dashboard**, first item, session only. `/` and `/about` replace here when signed in.
+- **Reach:** Primary nav **Today**, first item, session only. `/` and `/about` replace here when signed in, and `/login` lands here by default.
 - **Auth:** Unsigned → `/login`. `isOnboarded === false` → `/welcome`.
-- **Key elements:** Heading “Dashboard”, **Today's Dispatch**, **+ New Dispatch**, junto and watchlist panels, subscriptions, **Generate my first dispatch now**.
+- **Key elements:** Heading “Today”, **Today's Dispatch**, **+ New Dispatch**, junto and watchlist panels, junto chat, **My Library** (folded), **Sent to you** (folded), **Generate my first dispatch now**.
 - **Fed by:** `GET /api/v2/account` (`users`), `GET /api/v2/primary-junto`, `GET /api/v2/dashboard/subscriptions`, `GET /api/v2/dashboard/created`, `GET /api/v2/personal-dispatch`, `GET /api/v2/dispatches/received`, `GET /api/positions`, `POST /api/quick-dispatch`. Crons: `generate-newsletters`, `personal-dispatch`, `pull-content`, `collect-twitter`. Tables: `newsletters_v2`, `newsletter_runs`, `subscriptions`, `personal_dispatches`, `juntos`, `watchlists`, `watchlist_tickers`, `credit_transactions`.
-- **Working means:** A signed-in onboarded user sees the heading `Dashboard`. `GET /api/v2/account` without a session returns 401 `{ error: "Unauthorized" }`.
+- **Working means:** A signed-in onboarded user sees the heading `Today`. `GET /api/v2/account` without a session returns 401 `{ error: "Unauthorized" }`.
 
 #### `/explore` — Dispatch directory
 
@@ -420,7 +420,7 @@ The owner has not decided to freeze any of these. This table is the full proposa
 - **Protected:** —
 - **Purpose:** In-app explanation of objects, schedule, credits, and FAQ.
 - **URL:** `/docs`
-- **Reach:** More → **Docs**.
+- **Reach:** Account menu → **Docs & API**, and the site footer.
 - **Auth:** Public.
 - **Key elements:** Prose sections, link to `/flows`, link to `/docs/api`, **Create a Dispatch** → `/create`.
 - **Fed by:** Static. Credit numbers in the prose are part of **Known broken** (subscriber price).
@@ -456,7 +456,7 @@ The owner has not decided to freeze any of these. This table is the full proposa
 - **Protected:** —
 - **Purpose:** SVG diagrams of the object model, onboarding, and the dispatch pipeline.
 - **URL:** `/flows`
-- **Reach:** Account menu **Flows**. Link from `/docs`. The page itself has no top nav.
+- **Reach:** Link from `/docs`. The page itself has no top nav.
 - **Auth:** Public.
 - **Key elements:** Diagrams, link back to `/docs`.
 - **Fed by:** Static.

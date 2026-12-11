@@ -60,7 +60,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const { data: userData } = await supabase.from('users').select('is_onboarded').eq('id', userId).single();
     if (!userData?.is_onboarded) {
       return NextResponse.json(
-        { error: 'Please complete onboarding first', redirect: '/onboarding' },
+        { error: 'Please complete onboarding first', redirect: '/welcome' },
         { status: 403 },
       );
     }

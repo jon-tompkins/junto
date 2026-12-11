@@ -8,12 +8,14 @@ import { ThemeToggle } from './theme-toggle';
 import { SearchBar } from './search-bar';
 
 interface NavItem { href: string; label: string; locked?: boolean }
+interface NavSection { heading?: string; items: NavItem[] }
+interface NavGroup { key: string; label: string; sections: NavSection[] }
 
 const ACCOUNT_LINKS: Array<{ href: string; label: string; brass?: boolean }> = [
   { href: '/history', label: 'History' },
-  { href: '/flows', label: 'Flows' },
   { href: '/settings', label: 'Settings' },
-  { href: '/pricing', label: 'Billing', brass: true },
+  { href: '/docs', label: 'Docs & API' },
+  { href: '/pricing', label: 'Plan & credits', brass: true },
 ];
 
 export function TopNav() {
@@ -22,13 +24,13 @@ export function TopNav() {
   const [creditBalance, setCreditBalance] = useState<number | null>(null);
   const [tier, setTier] = useState<'free' | 'pro' | 'operator' | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuPath, setMenuPath] = useState(pathname);
   if (menuPath !== pathname) {
     setMenuPath(pathname);
     setMenuOpen(false);
-    setMoreOpen(false);
+    setOpenGroup(null);
     setMobileOpen(false);
   }
 
@@ -51,32 +53,76 @@ export function TopNav() {
   // '/trade' is the hub — don't light it up on its sub-pages.
   const navActive = (path: string) => (path === '/trade' ? pathname === '/trade' : isActive(path));
 
-  const primary: NavItem[] = [
-    ...(session?.user ? [{ href: '/dashboard', label: 'Dashboard' }] : []),
-    { href: '/leaderboard', label: 'Leaderboard' },
-    { href: '/top-calls', label: 'Top Calls' },
-    { href: '/pulse', label: 'Markets' },
-    { href: '/pods', label: 'Pods' },
-    { href: '/explore', label: 'Dispatches' },
-    { href: '/pricing', label: 'Pricing' },
+  // Today is the signed-in home. Everything else lives in four menus, so a new
+  // visitor sees five choices instead of fifteen. Signals and mandates share the
+  // Trading menu: find the call, then act on it.
+  const today: NavItem | null = session?.user ? { href: '/dashboard', label: 'Today' } : null;
+
+  const groups: NavGroup[] = [
+    {
+      key: 'callers',
+      label: 'Callers',
+      sections: [{
+        items: [
+          { href: '/leaderboard', label: 'Leaderboard' },
+          { href: '/leaderboard#smart', label: 'Smart money' },
+          { href: '/pods', label: 'Pods' },
+          { href: '/sources', label: 'All sources' },
+        ],
+      }],
+    },
+    {
+      key: 'trading',
+      label: 'Trading',
+      sections: [
+        { items: [{ href: '/trade', label: 'Overview' }] },
+        {
+          heading: 'Signals',
+          items: [
+            { href: '/top-calls', label: 'Top calls' },
+            { href: '/trades', label: 'Best trades' },
+            { href: '/positions', label: 'Positions' },
+            { href: '/trade/top-traders', label: 'HL top traders' },
+          ],
+        },
+        {
+          heading: 'Act on them',
+          items: [
+            { href: '/trade/book', label: 'Your book' },
+            { href: '/trade/basket', label: 'Baskets' },
+            // Locked Mandates sends people to /pricing; it is never marked current there.
+            { href: tradingUnlocked ? '/trading' : '/pricing', label: 'Mandates', locked: !tradingUnlocked },
+          ],
+        },
+      ],
+    },
+    {
+      key: 'markets',
+      label: 'Markets',
+      sections: [{
+        items: [
+          { href: '/pulse', label: 'Market pulse' },
+          { href: '/sectors', label: 'Sectors' },
+        ],
+      }],
+    },
+    {
+      key: 'dispatches',
+      label: 'Dispatches',
+      sections: [{
+        items: [
+          { href: '/explore', label: 'Browse dispatches' },
+          { href: '/juntos', label: 'Juntos' },
+          { href: '/create', label: 'Create a dispatch' },
+        ],
+      }],
+    },
   ];
 
-  // Locked Mandates still sends people to /pricing. Don't mark it current there —
-  // the primary Pricing link is the match.
-  const moreLinks: NavItem[] = [
-    { href: '/sectors', label: 'Sectors' },
-    { href: '/sources', label: 'Sources' },
-    { href: '/juntos', label: 'Juntos' },
-    { href: '/trade', label: 'Trade hub' },
-    { href: '/positions', label: 'Positions' },
-    { href: tradingUnlocked ? '/trading' : '/pricing', label: 'Mandates', locked: !tradingUnlocked },
-    { href: '/about', label: 'How it works' },
-    { href: '/demos', label: 'Demo' },
-    { href: '/docs', label: 'Docs' },
-  ];
+  const pricing: NavItem | null = session?.user ? null : { href: '/pricing', label: 'Pricing' };
 
-  const linkActive = (item: NavItem) => (item.locked ? false : navActive(item.href));
-  const moreActive = moreLinks.some((item) => linkActive(item));
+  const linkActive = (item: NavItem) => (item.locked || item.href.includes('#') ? false : navActive(item.href));
+  const groupActive = (group: NavGroup) => group.sections.some((sec) => sec.items.some((item) => linkActive(item)));
 
   const creditColor =
     creditBalance !== null && creditBalance <= 50
@@ -108,61 +154,82 @@ export function TopNav() {
         <span style={{ color: 'rgb(var(--t-brass))' }}>junto</span>
       </Link>
 
-      <div className="hidden md:flex flex-nowrap items-center gap-x-2.5 lg:gap-x-3 xl:gap-x-5 min-w-0">
-        {primary.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            className="text-[13px] xl:text-sm whitespace-nowrap transition"
-            style={linkStyle(item)}
-          >
-            {item.label}
+      <div className="hidden md:flex flex-nowrap items-center gap-x-3 lg:gap-x-4 xl:gap-x-6 min-w-0">
+        {today && (
+          <Link href={today.href} className="text-[13px] xl:text-sm whitespace-nowrap transition" style={linkStyle(today)}>
+            {today.label}
           </Link>
-        ))}
+        )}
 
-        <div className="relative">
-          <button
-            type="button"
-            aria-expanded={moreOpen}
-            aria-haspopup="menu"
-            onClick={() => { setMoreOpen((open) => !open); setMenuOpen(false); }}
-            className="text-[13px] xl:text-sm whitespace-nowrap transition flex items-center gap-1 bg-transparent p-0"
-            style={{
-              color: moreOpen || moreActive ? 'rgb(var(--t-parchment))' : 'rgb(var(--t-parchment) / 0.5)',
-              fontWeight: moreActive ? 500 : undefined,
-            }}
-          >
-            More
-            <svg className={`w-3 h-3 transition ${moreOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2} aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
-          {moreOpen && (
-            <>
-              <div className="fixed inset-0 z-40" onClick={() => setMoreOpen(false)} />
-              <div
-                role="menu"
-                className="absolute left-0 mt-2 w-52 rounded-sm shadow-xl z-50 py-1"
-                style={{ background: 'rgb(var(--t-surface))', border: '1px solid rgb(var(--t-brass) / 0.28)' }}
+        {groups.map((group) => {
+          const open = openGroup === group.key;
+          const active = groupActive(group);
+          return (
+            <div key={group.key} className="relative">
+              <button
+                type="button"
+                aria-expanded={open}
+                aria-haspopup="menu"
+                onClick={() => { setOpenGroup(open ? null : group.key); setMenuOpen(false); }}
+                className="text-[13px] xl:text-sm whitespace-nowrap transition flex items-center gap-1 bg-transparent p-0"
+                style={{
+                  color: open || active ? 'rgb(var(--t-parchment))' : 'rgb(var(--t-parchment) / 0.5)',
+                  fontWeight: active ? 500 : undefined,
+                }}
               >
-                {moreLinks.map((item) => (
-                  <Link
-                    key={item.label}
-                    href={item.href}
-                    role="menuitem"
-                    title={item.locked ? 'Upgrade to Operator to unlock' : undefined}
-                    onClick={() => setMoreOpen(false)}
-                    className="flex items-center gap-2 px-3 py-2 text-sm transition hover:opacity-80"
-                    style={linkStyle(item)}
+                {group.label}
+                <svg className={`w-3 h-3 transition ${open ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2} aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+              </button>
+              {open && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setOpenGroup(null)} />
+                  <div
+                    role="menu"
+                    className="absolute left-0 mt-2 w-56 rounded-sm shadow-xl z-50 py-1"
+                    style={{ background: 'rgb(var(--t-surface))', border: '1px solid rgb(var(--t-brass) / 0.28)' }}
                   >
-                    {item.locked && <LockIcon cls="w-3 h-3 shrink-0" />}
-                    {item.label}
-                  </Link>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
+                    {group.sections.map((section, i) => (
+                      <div
+                        key={section.heading ?? `s${i}`}
+                        className={i > 0 ? 'mt-1 pt-1' : undefined}
+                        style={i > 0 ? { borderTop: '1px solid rgb(var(--t-brass) / 0.14)' } : undefined}
+                      >
+                        {section.heading && (
+                          <p className="px-3 pt-1.5 pb-0.5 text-[10px] uppercase tracking-[0.18em]" style={{ color: 'rgb(var(--t-brass))', fontFamily: 'var(--font-oswald)' }}>
+                            {section.heading}
+                          </p>
+                        )}
+                        {section.items.map((item) => (
+                          <Link
+                            key={item.label}
+                            href={item.href}
+                            role="menuitem"
+                            title={item.locked ? 'Mandates come with the Operator plan' : undefined}
+                            onClick={() => setOpenGroup(null)}
+                            className="flex items-center gap-2 px-3 py-2 text-sm transition hover:opacity-80"
+                            style={linkStyle(item)}
+                          >
+                            {item.locked && <LockIcon cls="w-3 h-3 shrink-0" />}
+                            {item.label}
+                            {item.locked && <span className="ml-auto text-[10px] uppercase tracking-wider" style={{ color: 'rgb(var(--t-brass) / 0.7)' }}>Operator</span>}
+                          </Link>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          );
+        })}
+
+        {pricing && (
+          <Link href={pricing.href} className="text-[13px] xl:text-sm whitespace-nowrap transition" style={linkStyle(pricing)}>
+            {pricing.label}
+          </Link>
+        )}
       </div>
 
       <div className="ml-auto flex flex-nowrap items-center gap-2 xl:gap-3 shrink-0">
@@ -182,7 +249,7 @@ export function TopNav() {
             <div className="relative">
               <button
                 type="button"
-                onClick={() => { setMenuOpen(!menuOpen); setMoreOpen(false); }}
+                onClick={() => { setMenuOpen(!menuOpen); setOpenGroup(null); }}
                 className="w-8 h-8 rounded-sm flex items-center justify-center text-sm transition"
                 style={{ background: 'rgb(var(--t-raised))', color: 'rgb(var(--t-parchment) / 0.7)', border: '1px solid rgb(var(--t-brass) / 0.28)' }}
               >
@@ -236,7 +303,7 @@ export function TopNav() {
               Sign in
             </Link>
             <Link
-              href="/login"
+              href="/login?callbackUrl=/dashboard"
               className="px-3 py-1.5 xl:px-4 xl:py-2 rounded-sm text-sm font-semibold transition tracking-wide whitespace-nowrap"
               style={{ background: 'rgb(var(--t-brass))', color: 'rgb(var(--t-ink))', fontFamily: 'var(--font-oswald)' }}
             >
@@ -283,27 +350,39 @@ export function TopNav() {
             <nav className="flex-1 overflow-y-auto px-2 py-3">
               <div className="px-1 pb-3"><SearchBar onNavigate={() => setMobileOpen(false)} /></div>
 
-              <div className="space-y-0.5">
-                {primary.map((item) => (
-                  <MobileNavLink key={item.href} href={item.href} label={item.label} active={linkActive(item)} onClick={() => setMobileOpen(false)} />
-                ))}
-              </div>
-
-              <div className="mt-4 pt-3" style={{ borderTop: '1px solid rgb(var(--t-brass) / 0.12)' }}>
-                <p className="px-3 pb-1 text-[10px] uppercase tracking-[0.18em]" style={{ color: 'rgb(var(--t-brass))', fontFamily: 'var(--font-oswald)' }}>More</p>
+              {today && (
                 <div className="space-y-0.5">
-                  {moreLinks.map((item) => (
-                    <MobileNavLink
-                      key={item.label}
-                      href={item.href}
-                      label={item.label}
-                      active={linkActive(item)}
-                      locked={item.locked}
-                      onClick={() => setMobileOpen(false)}
-                    />
-                  ))}
+                  <MobileNavLink href={today.href} label={today.label} active={linkActive(today)} onClick={() => setMobileOpen(false)} />
                 </div>
-              </div>
+              )}
+
+              {groups.map((group, gi) => (
+                <div
+                  key={group.key}
+                  className={gi > 0 || today ? 'mt-4 pt-3' : undefined}
+                  style={gi > 0 || today ? { borderTop: '1px solid rgb(var(--t-brass) / 0.12)' } : undefined}
+                >
+                  <p className="px-3 pb-1 text-[10px] uppercase tracking-[0.18em]" style={{ color: 'rgb(var(--t-brass))', fontFamily: 'var(--font-oswald)' }}>{group.label}</p>
+                  <div className="space-y-0.5">
+                    {group.sections.flatMap((section) => section.items).map((item) => (
+                      <MobileNavLink
+                        key={item.label}
+                        href={item.href}
+                        label={item.label}
+                        active={linkActive(item)}
+                        locked={item.locked}
+                        onClick={() => setMobileOpen(false)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ))}
+
+              {pricing && (
+                <div className="mt-4 pt-3 space-y-0.5" style={{ borderTop: '1px solid rgb(var(--t-brass) / 0.12)' }}>
+                  <MobileNavLink href={pricing.href} label={pricing.label} active={linkActive(pricing)} onClick={() => setMobileOpen(false)} />
+                </div>
+              )}
 
               {session?.user && (
                 <div className="mt-4 pt-3" style={{ borderTop: '1px solid rgb(var(--t-brass) / 0.12)' }}>

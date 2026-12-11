@@ -27,12 +27,13 @@
     "/explore",
     "/juntos",
     "/login",
-    "/onboarding",
     "/pulse",
     "/sources/[handle]"
    ],
    "redirectsTo": null,
-   "from": []
+   "from": [
+    "(shared) app/layout.tsx"
+   ]
   },
   {
    "route": "/account/open",
@@ -170,6 +171,7 @@
    ],
    "redirectsTo": null,
    "from": [
+    "(shared) components/top-nav.tsx",
     "/about",
     "/dashboard",
     "/docs",
@@ -193,13 +195,12 @@
   {
    "route": "/dashboard",
    "file": "src/app/dashboard/page.tsx",
-   "loc": 2372,
+   "loc": 1874,
    "linksTo": [
     "/create",
     "/explore",
     "/junto/[id]/edit",
     "/junto/new",
-    "/juntos",
     "/login",
     "/newsletter/[id]",
     "/newsletter/[id]/edit",
@@ -216,6 +217,7 @@
    ],
    "redirectsTo": null,
    "from": [
+    "(shared) components/home/home-page.tsx",
     "(shared) components/sidebar-layout.tsx",
     "(shared) components/top-nav.tsx",
     "/about",
@@ -223,6 +225,7 @@
     "/junto/[id]",
     "/junto/[id]/edit",
     "/junto/new",
+    "/login",
     "/newsletter/[id]",
     "/newsletter/[id]/edit",
     "/onboarding",
@@ -240,7 +243,7 @@
    ],
    "redirectsTo": null,
    "from": [
-    "(shared) components/top-nav.tsx"
+    "(shared) app/layout.tsx"
    ]
   },
   {
@@ -259,6 +262,7 @@
    ],
    "redirectsTo": null,
    "from": [
+    "(shared) app/layout.tsx",
     "(shared) components/top-nav.tsx",
     "/docs/api",
     "/docs/mcp",
@@ -353,7 +357,6 @@
    ],
    "redirectsTo": null,
    "from": [
-    "(shared) components/top-nav.tsx",
     "/docs"
    ]
   },
@@ -373,7 +376,7 @@
   {
    "route": "/junto/[id]",
    "file": "src/app/junto/[id]/page.tsx",
-   "loc": 602,
+   "loc": 624,
    "linksTo": [
     "/create",
     "/dashboard",
@@ -388,6 +391,7 @@
     "/junto/new",
     "/juntos",
     "/newsletter/[id]",
+    "/pods",
     "/sources/[handle]",
     "/trades/[sourceId]/[ticker]",
     "/trading/[mandateId]"
@@ -439,7 +443,6 @@
     "(shared) components/sidebar-layout.tsx",
     "(shared) components/top-nav.tsx",
     "/about",
-    "/dashboard",
     "/docs/flow",
     "/trading"
    ]
@@ -475,7 +478,7 @@
    "loc": 72,
    "linksTo": [
     "/",
-    "/pulse"
+    "/dashboard"
    ],
    "redirectsTo": null,
    "from": [
@@ -590,15 +593,15 @@
    ],
    "redirectsTo": null,
    "from": [
-    "/about",
     "/admin"
    ]
   },
   {
    "route": "/pods",
    "file": "src/app/pods/page.tsx",
-   "loc": 162,
+   "loc": 180,
    "linksTo": [
+    "/junto/[id]",
     "/sources/[handle]"
    ],
    "redirectsTo": null,
@@ -649,6 +652,7 @@
    ],
    "redirectsTo": null,
    "from": [
+    "(shared) app/layout.tsx",
     "(shared) components/home/home-page.tsx",
     "(shared) components/top-nav.tsx",
     "/dashboard",
@@ -708,11 +712,9 @@
    "linksTo": [],
    "redirectsTo": null,
    "from": [
-    "(shared) components/home/home-page.tsx",
     "(shared) components/pulse/PulseDashboard.tsx",
     "(shared) components/top-nav.tsx",
-    "/about",
-    "/login"
+    "/about"
    ]
   },
   {
@@ -866,7 +868,6 @@
    ],
    "redirectsTo": null,
    "from": [
-    "(shared) components/top-nav.tsx",
     "/docs/flow",
     "/theses/[id]",
     "/theses/new"
@@ -928,7 +929,7 @@
   {
    "route": "/top-calls",
    "file": "src/app/top-calls/page.tsx",
-   "loc": 156,
+   "loc": 159,
    "linksTo": [
     "/leaderboard",
     "/sources/[handle]",
@@ -970,6 +971,7 @@
    ],
    "redirectsTo": null,
    "from": [
+    "(shared) components/top-nav.tsx",
     "/trade",
     "/trade/book"
    ]
@@ -984,6 +986,7 @@
    ],
    "redirectsTo": null,
    "from": [
+    "(shared) components/top-nav.tsx",
     "/trade",
     "/trade/basket"
    ]
@@ -991,7 +994,7 @@
   {
    "route": "/trade/top-traders",
    "file": "src/app/trade/top-traders/page.tsx",
-   "loc": 328,
+   "loc": 331,
    "linksTo": [],
    "redirectsTo": null,
    "from": [
@@ -1003,7 +1006,7 @@
   {
    "route": "/trades",
    "file": "src/app/trades/page.tsx",
-   "loc": 371,
+   "loc": 374,
    "linksTo": [
     "/sources/[handle]"
    ],
@@ -1139,11 +1142,11 @@
  ],
  "sharedLinks": {
   "components/home/home-page.tsx": [
+   "/dashboard",
    "/explore",
    "/leaderboard",
    "/newsletter/[id]/[runId]",
    "/pricing",
-   "/pulse",
    "/top-calls"
   ],
   "components/page-chat-widget.tsx": [
@@ -1183,11 +1186,10 @@
   ],
   "components/top-nav.tsx": [
    "/",
+   "/create",
    "/dashboard",
-   "/demos",
    "/docs",
    "/explore",
-   "/flows",
    "/history",
    "/juntos",
    "/leaderboard",
@@ -1199,15 +1201,20 @@
    "/sectors",
    "/settings",
    "/sources",
-   "/theses",
    "/top-calls",
    "/trade",
+   "/trade/basket",
+   "/trade/book",
    "/trade/top-traders",
    "/trades",
    "/trading"
   ],
   "app/layout.tsx": [
-   "/"
+   "/",
+   "/about",
+   "/demos",
+   "/docs",
+   "/pricing"
   ]
  },
  "crons": [
@@ -1318,6 +1325,10 @@
   {
    "path": "/api/cron/basket-rebalance",
    "schedule": "*/30 * * * *"
+  },
+  {
+   "path": "/api/cron/lead-digest",
+   "schedule": "0 14 * * 1"
   }
  ],
  "apiGroups": {
@@ -1328,7 +1339,7 @@
   "/api/broker": 2,
   "/api/clubs": 1,
   "/api/credits": 1,
-  "/api/cron": 20,
+  "/api/cron": 21,
   "/api/email": 1,
   "/api/featured": 1,
   "/api/feed": 1,
