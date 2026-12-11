@@ -196,6 +196,18 @@ function buildConsensus(
 
 function PositionsSection({ items, consensus }: { items: HeatmapPosition[]; consensus: PortfolioPosition[] }) {
   const [view, setView] = useState<'heatmap' | 'list' | 'portfolio'>('heatmap');
+  // Big juntos (pods) carry 150+ stances; a treemap of all of them is a wall of
+  // unlabeled slivers, worst on phones. Show the most-covered names; List has the rest.
+  const [cap, setCap] = useState(60);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 639px)');
+    const apply = () => setCap(mq.matches ? 24 : 60);
+    apply();
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, []);
+  const heatItems = [...items].sort((a, b) => (b.fresh_count ?? b.count) - (a.fresh_count ?? a.count)).slice(0, cap);
+  const hidden = items.length - heatItems.length;
 
   const TAB_LABELS: Record<'heatmap' | 'list' | 'portfolio', string> = {
     heatmap: '⊞ Heatmap',
@@ -230,7 +242,17 @@ function PositionsSection({ items, consensus }: { items: HeatmapPosition[]; cons
       {items.length === 0 ? (
         <p className="text-parchment/60 text-sm">No tracked stances across this junto yet.</p>
       ) : view === 'heatmap' ? (
-        <PositionsHeatmap items={items} height={420} />
+        <>
+          <PositionsHeatmap items={heatItems} height={420} />
+          {hidden > 0 && (
+            <p className="mt-2 text-xs text-parchment/50">
+              Top {heatItems.length} of {items.length} by source count.{' '}
+              <button onClick={() => setView('list')} className="underline hover:text-brass transition">
+                See all in List
+              </button>
+            </p>
+          )}
+        </>
       ) : view === 'list' ? (
         <div className="bg-surface border border-[rgb(var(--t-brass) / 0.28)] rounded overflow-hidden">
           <table className="w-full text-sm">
