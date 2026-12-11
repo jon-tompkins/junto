@@ -57,6 +57,21 @@ import { requestApproval } from './approval';
 import { requestAmendmentApproval } from './amendment';
 import type { Mandate, TickWindow } from './types';
 
+// Claim today's position review for this mandate (atomic: only the first tick of
+// the UTC day wins). Without this the review re-ran on every hourly/ws tick on
+// days it proposed nothing (~30 Sonnet calls/day). If the claim errors, skip.
+async function claimDailyReview(mandateId: string): Promise<boolean> {
+  const today = new Date().toISOString().slice(0, 10);
+  try {
+    const { data, error } = await getSupabase().from('trading_mandates')
+      .update({ position_review_date: today })
+      .eq('id', mandateId)
+      .or(`position_review_date.is.null,position_review_date.lt.${today}`)
+      .select('id');
+    return !error && !!data?.length;
+  } catch { return false; }
+}
+
 export interface TickResult {
   mandateId: string;
   mandateName: string;
@@ -623,7 +638,7 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
       // Only run it if this mandate hasn't already had an amendment proposed
       // today — after the first proposal (whether the user applies or skips it),
       // no fresh review amendments stack on the same position that day.
-      if (window === 'midday' && !(await mandateHasAmendmentToday(openTrades.map((t) => t.id)))) {
+      if (window === 'midday' && !(await mandateHasAmendmentToday(openTrades.map((t) => t.id))) && (await claimDailyReview(mandate.id))) {
         try {
           const reviewAmendments = await reviewPositions({ mandate, openTrades, positions });
           result.position_review_suggested = reviewAmendments.length;
