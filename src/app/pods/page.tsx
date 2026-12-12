@@ -4,6 +4,24 @@ import { TopNav } from '@/components/top-nav';
 import { PodsExplorer } from '@/components/pods/pods-explorer';
 import { PodAvatar } from '@/components/pods/avatar';
 import { PODS, podColor, podSummary, signed, TIER_LABEL } from '@/lib/pods';
+import { getSupabase } from '@/lib/db/client';
+
+export const revalidate = 3600;
+
+/** Each pod junto has one public daily dispatch (scripts/intel/pod_juntos.py); map junto id -> dispatch id. */
+async function podDispatches(juntoIds: string[]): Promise<Record<string, string>> {
+  if (!juntoIds.length) return {};
+  try {
+    const { data } = await getSupabase()
+      .from('newsletters_v2')
+      .select('id, junto_id')
+      .in('junto_id', juntoIds)
+      .eq('is_personal', false);
+    return Object.fromEntries((data ?? []).map((r) => [r.junto_id as string, r.id as string]));
+  } catch {
+    return {};
+  }
+}
 
 export const metadata: Metadata = {
   title: 'Pods: who has been right, and who they talk to',
@@ -14,8 +32,9 @@ export const metadata: Metadata = {
 
 const H2 = 'text-[11px] uppercase tracking-wide text-brass/70 font-[var(--font-oswald)] mb-2';
 
-export default function PodsPage() {
+export default async function PodsPage() {
   const pods = podSummary();
+  const dispatchOf = await podDispatches(pods.map((p) => p.juntoId).filter((x): x is string => !!x));
   const ranked = PODS.nodes
     .filter((n) => n.kind === 'tracked' && n.tier && n.tier !== 'other')
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
@@ -79,9 +98,16 @@ export default function PodsPage() {
                 )}
                 <div className="text-[11px] font-mono text-parchment/50 truncate">{p.tickers.join(' · ')}</div>
                 {p.juntoId && (
-                  <Link href={`/junto/${p.juntoId}`} className="inline-block mt-2 text-[12px] text-brass hover:underline">
-                    Open the {p.label} junto →
-                  </Link>
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
+                    {dispatchOf[p.juntoId] && (
+                      <Link href={`/newsletter/${dispatchOf[p.juntoId]}`} className="text-brass hover:underline">
+                        Daily dispatch →
+                      </Link>
+                    )}
+                    <Link href={`/junto/${p.juntoId}`} className="text-parchment/60 hover:text-brass hover:underline">
+                      Members &amp; positions →
+                    </Link>
+                  </div>
                 )}
               </div>
             ))}
@@ -163,7 +189,7 @@ export default function PodsPage() {
           <p>
             <strong className="text-parchment/80">Pods.</strong> Pods come from who replies to, quotes and mentions whom, plus who talks to the same people. Accounts with a dashed ring
             aren&apos;t tracked yet. Several pod members talk to them, so they&apos;re next in line: each week we start tracking up to ten of them.
-            Every pod has its own junto with the full feed and positions for its members.
+            Every pod has its own junto with the full feed and positions for its members, and a daily dispatch on what the pod agrees on, argues about and changed.
           </p>
           <p>
             <strong className="text-parchment/80">Freshness.</strong> Scores are refreshed weekly. Anyone with no tweets for {PODS.silentDays} days is
