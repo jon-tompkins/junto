@@ -66,13 +66,23 @@ export async function consumeLinkCode(params: {
   return { success: true, userId: row.user_id };
 }
 
+/** Thrown when the users lookup fails (DB down / restricted), so callers don't
+ *  mistake an outage for "this chat isn't linked". */
+export class TelegramLinkLookupError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TelegramLinkLookupError';
+  }
+}
+
 export async function getUserIdByTelegramChatId(chatId: number | string): Promise<string | null> {
   const supabase = getSupabase();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('users')
     .select('id')
     .eq('telegram_chat_id', String(chatId))
     .maybeSingle();
+  if (error) throw new TelegramLinkLookupError(error.message || 'users lookup failed');
   return data?.id ?? null;
 }
 
