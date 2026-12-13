@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { consumeLinkCode, getUserIdByTelegramChatId } from '@/lib/telegram/link';
+import { consumeLinkCode, getUserIdByTelegramChatId, TelegramLinkLookupError } from '@/lib/telegram/link';
 import { sendTelegramMessage, sendTelegramPhoto, answerCallbackQuery, editMessageReplyMarkup } from '@/lib/telegram/client';
 import { handleApprovalCallback } from '@/lib/trading/approval';
 import { handleAmendmentCallback } from '@/lib/trading/amendment';
@@ -74,6 +74,23 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
+  try {
+    return await handleUpdate(update);
+  } catch (err) {
+    if (err instanceof TelegramLinkLookupError) {
+      console.error('[telegram webhook] db lookup failed', err.message);
+      const chatId = update.callback_query?.message?.chat?.id ?? update.message?.chat?.id;
+      if (update.callback_query) await answerCallbackQuery(update.callback_query.id, 'Database unavailable').catch(() => {});
+      if (chatId) {
+        await sendTelegramMessage(chatId, '⚠️ myJunto\'s database is temporarily unavailable, so I can\'t look up your account. Your link is fine — try again shortly.').catch(() => {});
+      }
+      return NextResponse.json({ ok: true });
+    }
+    throw err;
+  }
+}
+
+async function handleUpdate(update: TelegramUpdate): Promise<NextResponse> {
   // Callback queries — inline button presses (trade approvals, etc.)
   if (update.callback_query) {
     const cb = update.callback_query;
