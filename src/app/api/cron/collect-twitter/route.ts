@@ -207,23 +207,29 @@ async function cronGet(req: NextRequest) {
       }
     }
 
-    // Sweep for sources with no profile or a stale one (>48h), capped at 3 per cycle
-    try {
-      const missing = await getSourcesMissingOrStaleProfiles();
-      const toSeed = missing.slice(0, 3);
-      for (const src of toSeed) {
-        const recent = await getRecentContentForSources([src.id], 336);
-        const tweets = selectProfileSynthesisTweets(recent);
-        const mapped = mapProfileTweets(recent);
-        if (tweets.length > 0) {
-          console.log(`[collect-twitter] Seeding missing profile for @${src.handle_or_url} from ${tweets.length} stored tweets`);
-          await updateSourceProfile(src.id, src.handle_or_url, tweets, mapped);
-        } else {
-          await recordRetweetSupports(src.id, src.handle_or_url, mapped);
+    // Sweep for sources with no profile or a stale one (>48h), capped at 3 per run.
+    // Runs once an hour (the :05 tick), not every 10 minutes: each pick reads 14
+    // days of stored tweets, and a source whose window holds only retweets never
+    // moves last_updated, so it was picked and re-read on every tick.
+    const runProfileSweep = new Date().getUTCMinutes() < 10;
+    if (runProfileSweep) {
+      try {
+        const missing = await getSourcesMissingOrStaleProfiles();
+        const toSeed = missing.slice(0, 3);
+        for (const src of toSeed) {
+          const recent = await getRecentContentForSources([src.id], 336);
+          const tweets = selectProfileSynthesisTweets(recent);
+          const mapped = mapProfileTweets(recent);
+          if (tweets.length > 0) {
+            console.log(`[collect-twitter] Seeding missing profile for @${src.handle_or_url} from ${tweets.length} stored tweets`);
+            await updateSourceProfile(src.id, src.handle_or_url, tweets, mapped);
+          } else {
+            await recordRetweetSupports(src.id, src.handle_or_url, mapped);
+          }
         }
+      } catch (err) {
+        console.warn('[collect-twitter] Missing-profile sweep error:', err instanceof Error ? err.message : err);
       }
-    } catch (err) {
-      console.warn('[collect-twitter] Missing-profile sweep error:', err instanceof Error ? err.message : err);
     }
 
     console.log(

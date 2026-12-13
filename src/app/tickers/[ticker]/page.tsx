@@ -12,6 +12,7 @@ import { getTechnicals } from '@/lib/technicals/read';
 import { TickerChat } from '@/components/ticker-chat';
 import { ResearchReports } from '@/components/research-reports';
 import { canonicalTicker } from '@/lib/instruments';
+import { sharedCacheByArg } from '@/lib/shared-cache';
 import { classifyTicker } from '@/lib/prices';
 
 const BASE = 'https://www.myjunto.xyz';
@@ -31,8 +32,17 @@ const STANCE_TEXT: Record<string, string> = {
 };
 const MAX_ANALYSTS = 8;
 
+// Ticker pages are crawled heavily and are dynamic (searchParams), so every
+// view used to hit the database. Stances and dispatch runs change a few times a
+// day; a short shared cache keeps crawler traffic off Supabase. getTickerSupporters
+// has its own cache. The loaders return [] on a failed query, and that empty
+// result is cached for the TTL like any other.
+const TICKER_CACHE_TTL_S = 900;
+const cachedStances = sharedCacheByArg('ticker-stances-v1', TICKER_CACHE_TTL_S, (t) => getTickerStances(t));
+const cachedRuns = sharedCacheByArg('ticker-runs-v1', TICKER_CACHE_TTL_S, (t) => getPublicRunsByTicker(t, 60));
+
 // Shared by generateMetadata and the page so the stance lookup runs once per request.
-const loadStances = cache((t: string) => getTickerStances(t));
+const loadStances = cache((t: string) => cachedStances(t));
 
 export async function generateMetadata({
   params,
@@ -71,7 +81,7 @@ export default async function TickerCoveragePage({
   const { page: pageParam } = await searchParams;
   const t = canonicalTicker(decodeURIComponent(ticker));
   const [runs, stances, tech, supporters] = await Promise.all([
-    getPublicRunsByTicker(t, 60),
+    cachedRuns(t),
     loadStances(t),
     getTechnicals([t]),
     getTickerSupporters(t),

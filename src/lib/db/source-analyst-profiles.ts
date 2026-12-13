@@ -1,10 +1,12 @@
 import { getSupabase } from './client';
+import { sharedCache } from '@/lib/shared-cache';
 import { activePositions, isPositionActive } from '@/lib/position-freshness';
 import { isAlwaysPrivateKey, isScoredInstrument, summarizeHitRate, tickerIlikeFilter } from '@/lib/instruments';
 import { collapseThemePositions, collapseThemeRows } from '../positions/theme-keys';
 import {
   attachSupports,
   positionRecords,
+  pruneSupports,
   splitProfileBlob,
   supportsForSubject,
   type SupportEntry,
@@ -472,29 +474,61 @@ export interface TickerSupporter {
  * Accounts that recently retweeted a post about this subject.
  * Unscored: not a stance count, not a hit-rate input.
  *
- * TODO: this scans every profile JSON. Fine at the current corpus; replace
- * with a targeted lookup if supports are queried often.
+ * Supports live inside each profile's positions JSON, so finding them means
+ * reading every profile. That full read used to run on every /tickers/[ticker]
+ * view (crawlers walk hundreds of tickers), and it was a large share of the
+ * database egress that got the project restricted in Dec 2026. The scan now
+ * runs at most once per SUPPORTERS_TTL_S per cache layer, and each view filters
+ * the cached, compact index in memory.
  */
-export async function getTickerSupporters(subject: string): Promise<TickerSupporter[]> {
+const SUPPORTERS_TTL_S = 1800;
+
+interface SupportIndexRow {
+  handle: string;
+  display_name: string | null;
+  supports: SupportEntry[];
+}
+
+async function loadSupportIndex(): Promise<SupportIndexRow[]> {
   const supabase = getSupabase();
   const { data, error } = await supabase
     .from('source_analyst_profiles')
     .select('positions, source:sources(handle_or_url, display_name)');
-  if (error || !data?.length) {
-    if (error) console.error('[source-analyst-profiles] getTickerSupporters failed:', error);
-    return [];
+  if (error) {
+    console.error('[source-analyst-profiles] getTickerSupporters failed:', error);
+    throw error;
   }
-  const out: TickerSupporter[] = [];
-  for (const row of data) {
-    const matched = supportsForSubject(splitProfileBlob(row.positions).supports, subject);
-    if (!matched.length) continue;
-    const latest = matched[0];
+  const out: SupportIndexRow[] = [];
+  for (const row of data ?? []) {
+    // Drop expired entries now so the cached index stays small (data-cache
+    // entries cap at 2MB). supportsForSubject prunes again at read time.
+    const supports = pruneSupports(splitProfileBlob(row.positions).supports);
+    if (!supports.length) continue;
     const src = row.source as { handle_or_url?: string | null; display_name?: string | null } | null;
     const handle = src?.handle_or_url?.replace(/^@/, '');
     if (!handle || handle.includes('/')) continue;
+    out.push({ handle, display_name: src?.display_name ?? null, supports });
+  }
+  return out;
+}
+
+const getSupportIndex = sharedCache('ticker-support-index-v1', SUPPORTERS_TTL_S, loadSupportIndex);
+
+export async function getTickerSupporters(subject: string): Promise<TickerSupporter[]> {
+  let index: SupportIndexRow[];
+  try {
+    index = await getSupportIndex();
+  } catch {
+    return [];
+  }
+  const out: TickerSupporter[] = [];
+  for (const row of index) {
+    const matched = supportsForSubject(row.supports, subject);
+    if (!matched.length) continue;
+    const latest = matched[0];
     out.push({
-      handle,
-      display_name: src?.display_name ?? null,
+      handle: row.handle,
+      display_name: row.display_name,
       original_stance: latest.original_stance ?? null,
       original_author: latest.original_author,
       retweeted_at: latest.retweeted_at,

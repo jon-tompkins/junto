@@ -1,6 +1,7 @@
 import { getSupabase } from './client';
 import type { ContentTwitter, GroupedTweets } from '@/types';
 import { isPureRetweet, quoteFromRaw, replyFlagFromRaw } from '../twitter/tweet-flags';
+import { slimRawTweet } from '../twitter/slim-raw';
 
 const supabase = () => getSupabase();
 
@@ -32,7 +33,9 @@ export async function storeTwitterContent(
     is_retweet: t.is_retweet ?? false,
     is_reply: t.is_reply ?? false,
     thread_id: t.thread_id ?? null,
-    raw_data: sanitizeJson(t.raw_data ?? {}),
+    // Only the fields the app reads back (see slim-raw.ts). The full scraper
+    // payload was most of this table's size and egress.
+    raw_data: sanitizeJson(slimRawTweet(t.raw_data ?? {})),
     fetched_at: new Date().toISOString(),
   }));
 
