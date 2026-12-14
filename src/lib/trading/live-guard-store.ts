@@ -50,6 +50,7 @@ export function envKillSwitch(env: NodeJS.ProcessEnv = process.env): boolean {
 
 export type AuditAction =
   | 'arm' | 'disarm' | 'kill_switch_on' | 'kill_switch_off' | 'set_limits' | 'set_user_limits'
+  | 'playbook_change'
   | 'order_allowed' | 'order_blocked';
 
 export async function audit(entry: {

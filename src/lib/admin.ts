@@ -53,3 +53,13 @@ export async function isAdminSession(): Promise<boolean> {
 
   return email ? adminEmails.has(email) : false;
 }
+
+/** Same check for callers without a web session (the Telegram bot), by user id. */
+export async function isAdminUser(userId: string): Promise<boolean> {
+  const adminEmails = getAdminEmails();
+  if (adminEmails.size === 0) return false;
+  const { data, error } = await getSupabase().from('users').select('email').eq('id', userId).maybeSingle();
+  if (error) return false;
+  const email = (data?.email || '').toLowerCase();
+  return email ? adminEmails.has(email) : false;
+}
