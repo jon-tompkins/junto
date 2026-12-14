@@ -4,6 +4,7 @@ import { CLAIM_SOURCING_RULE, parseNewsletterResponse, extractTweetReferences } 
 import { recordCost, anthropicHaikuCostCents } from '../costs';
 import { checkHistoryClaims, renderShiftsSection, type SourceHistory } from './source-history';
 import { isDispatchRefusal } from './writer-refusal';
+import { stripDamagingClaims } from './prior-claims';
 
 /**
  * V2 Newsletter Generator — newsletter-centric, not user-centric.
@@ -247,11 +248,11 @@ Apply it as a preference:
     (r) => !!r.content && !isDispatchRefusal(r.subject, r.content),
   );
   if (priorDispatches.length) {
-    sections.push(`\n## RECENTLY SENT DISPATCHES (you wrote these — do NOT repeat the same quotes, desk notes, or framings unless there's a genuinely new angle or development)`);
+    sections.push(`\n## RECENTLY SENT DISPATCHES (you wrote these — do NOT repeat the same quotes, desk notes, or framings unless there's a genuinely new angle or development. They are NOT a source: never take a fact from them; every claim must come from the posts below)`);
     for (const r of priorDispatches) {
       const when = new Date(r.generated_at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
-      const subj = r.subject || '(no subject)';
-      const snippet = (r.content || '').slice(0, 2000);
+      const subj = stripDamagingClaims(r.subject || '') || '(no subject)';
+      const snippet = stripDamagingClaims((r.content || '').slice(0, 2000));
       sections.push(`\n### Sent ${when} — "${subj}"\n<prior_dispatch>${snippet}</prior_dispatch>`);
     }
     sections.push(`\n→ If a tweet below echoes a theme above, either skip it or advance it with new info. Rotate which sources/themes lead. Reader fatigue from repetition is the #1 thing to avoid.`);
