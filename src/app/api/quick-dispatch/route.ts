@@ -3,7 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { synthesisLimiter } from '@/lib/rate-limit';
 import { getSupabase } from '@/lib/db/client';
-import { getRecentContentForSources, groupContentByHandle } from '@/lib/db/content-twitter';
+import { getRecentContentForSources, getUsualEngagement, groupContentByHandle } from '@/lib/db/content-twitter';
 import { getSourcesByIds } from '@/lib/db/sources';
 import { deductCredits } from '@/lib/db/credits';
 import { getAnthropic, HAIKU_MODEL } from '@/lib/synthesis/client';
@@ -134,7 +134,7 @@ function computeConsensusPositions(
 
 function buildUserPrompt(
   selectedSources: Source[],
-  groupedTweets: Record<string, { content: string; likes: number; retweets: number; posted_at: string }[]>,
+  groupedTweets: Record<string, { content: string; likes: number; retweets: number; posted_at: string; signal?: number }[]>,
   profilesByHandle: Record<string, { summary: string | null; positions: Record<string, PositionEntry> | null }>,
 ): string {
   const sections: string[] = [];
@@ -162,8 +162,9 @@ function buildUserPrompt(
       continue;
     }
 
+    const score = (t: (typeof tweets)[number]) => t.signal ?? t.likes + t.retweets * 1.5;
     const top = [...tweets]
-      .sort((a, b) => (b.likes + b.retweets * 1.5) - (a.likes + a.retweets * 1.5))
+      .sort((a, b) => score(b) - score(a))
       .slice(0, 15);
 
     sections.push('Recent tweets:');
@@ -304,8 +305,11 @@ export async function POST(req: NextRequest) {
     }
 
     const resolvedIds = sources.map((s) => s.id);
-    const recentContent = await getRecentContentForSources(resolvedIds, 48);
-    const groupedTweets = groupContentByHandle(recentContent, sourceHandleMap);
+    const [recentContent, usual] = await Promise.all([
+      getRecentContentForSources(resolvedIds, 48),
+      getUsualEngagement(resolvedIds),
+    ]);
+    const groupedTweets = groupContentByHandle(recentContent, sourceHandleMap, usual);
 
     const supabase = getSupabase();
     const { data: profilesData, error: profilesError } = await supabase

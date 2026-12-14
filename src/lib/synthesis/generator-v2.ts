@@ -67,8 +67,7 @@ export async function generateNewsletterV2({
   // CC Research input — the combination of defense-tech tweets, not any single one),
   // retry without the background sections, then with only each account's top tweets,
   // rather than skipping the dispatch.
-  const engagementOrder = (x: { likes: number; retweets: number }, y: { likes: number; retweets: number }) =>
-    engagementScore(y.likes, y.retweets) - engagementScore(x.likes, x.retweets);
+  const engagementOrder = (x: Rankable, y: Rankable) => engagementScore(y) - engagementScore(x);
   const trimmed = (g: GroupedTweets): GroupedTweets =>
     Object.fromEntries(Object.entries(g).map(([h, ts]) => [h, [...ts].sort(engagementOrder).slice(0, 4)])) as GroupedTweets;
   const promptAt = (level: number) =>
@@ -186,8 +185,11 @@ export async function generateNewsletterV2({
   }
 }
 
-function engagementScore(likes: number, retweets: number, content?: string, tickers?: string[]): number {
-  const base = (likes || 0) + (retweets || 0) * 1.5;
+type Rankable = { likes: number; retweets: number; content: string; signal?: number };
+
+// `signal` is set on every tweet of a prompt or on none, so the two scales never mix.
+function engagementScore({ likes, retweets, content, signal }: Rankable, tickers?: string[]): number {
+  const base = signal ?? (likes || 0) + (retweets || 0) * 1.5;
   if (!tickers?.length || !content) return base;
   // Uprank tweets that mention any watchlist ticker (e.g. $OXY or plain OXY)
   const tickerPattern = new RegExp(
@@ -255,8 +257,8 @@ Apply it as a preference:
   for (const handle of handles) {
     if (recentTweets[handle]?.length) {
       recentTweets[handle].sort((a, b) =>
-        engagementScore(b.likes, b.retweets, b.content, watchlistTickers) -
-        engagementScore(a.likes, a.retweets, a.content, watchlistTickers)
+        engagementScore(b, watchlistTickers) -
+        engagementScore(a, watchlistTickers)
       );
     }
   }
@@ -265,13 +267,13 @@ Apply it as a preference:
   const topSignals = handles
     .flatMap(h => (recentTweets[h] || []).map(t => ({ handle: h, ...t })))
     .sort((a, b) =>
-      engagementScore(b.likes, b.retweets, b.content, watchlistTickers) -
-      engagementScore(a.likes, a.retweets, a.content, watchlistTickers)
+      engagementScore(b, watchlistTickers) -
+      engagementScore(a, watchlistTickers)
     )
     .slice(0, 4);
 
   if (topSignals.length > 0) {
-    sections.push('\n## TOP SIGNALS (highest conviction by engagement — weight these most)');
+    sections.push('\n## TOP SIGNALS (strongest engagement for that account — weight these most)\nCounts below are early snapshots taken soon after posting. Do not read a low count as low interest, and do not compare counts between accounts.');
     for (const t of topSignals) {
       const safeContent = t.content.slice(0, 500);
       sections.push(`- @${t.handle} [${t.likes} likes, ${t.retweets} RTs]: <tweet>${safeContent}</tweet>`);
@@ -307,7 +309,7 @@ Apply it as a preference:
       if (!tweets || tweets.length === 0) continue;
 
       const top = tweets
-        .sort((a, b) => engagementScore(b.likes, b.retweets) - engagementScore(a.likes, a.retweets))
+        .sort((a, b) => engagementScore(b) - engagementScore(a))
         .slice(0, 5);
 
       sections.push(`\n### @${handle} (historical highlights)`);

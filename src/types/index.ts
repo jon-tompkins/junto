@@ -79,6 +79,8 @@ export interface GroupedTweets {
     likes: number;
     retweets: number;
     posted_at: string;
+    /** Engagement vs this account's usual at the same age (lib/twitter/engagement.ts). */
+    signal?: number;
     quoted_tweet_content?: string;
     thread_id?: string;
     thread_position?: number;

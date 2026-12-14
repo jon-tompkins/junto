@@ -1,6 +1,7 @@
 import { getSupabase } from './client';
 import type { ContentTwitter, GroupedTweets } from '@/types';
 import { isPureRetweet, quoteFromRaw, replyFlagFromRaw } from '../twitter/tweet-flags';
+import { relativeEngagement, usualEngagement, type EngagementRow } from '../twitter/engagement';
 
 const supabase = () => getSupabase();
 
@@ -139,11 +140,16 @@ export function selectProfileSynthesisTweets(
 ): ProfileSynthesisTweet[] {
   const recentCount = opts.recent ?? 25;
   const topCount = opts.topEngagement ?? 15;
-  const eng = (r: ContentTwitter) => (r.likes ?? 0) + (r.retweets ?? 0) * 2;
 
   // Drop pure retweets before sampling. They are not this account's words, and
   // a viral retweet must not take a recency or engagement slot from an original post.
   const ownPosts = rows.filter((r) => !isPureRetweet(r));
+
+  // Age-adjusted, so a post pulled minutes after it went up isn't outranked by one
+  // that simply had longer to collect likes before its pull.
+  const usual = usualEngagement(ownPosts);
+  const eng = (r: ContentTwitter) =>
+    usual == null ? (r.likes ?? 0) + (r.retweets ?? 0) * 1.5 : relativeEngagement(r, usual);
 
   const byRecency = [...ownPosts].sort(
     (a, b) => new Date(b.posted_at).getTime() - new Date(a.posted_at).getTime()
@@ -195,13 +201,48 @@ export async function getContextContentForSources(
   return data || [];
 }
 
+const USUAL_DAYS = 14;
+const USUAL_PAGE = 1000; // PostgREST caps a response at 1000 rows
+const USUAL_MAX_PAGES = 5;
+
+/**
+ * Each source's usual engagement over the last two weeks, for ranking tweets against
+ * their own account. Best-effort: returns null on failure and callers rank on raw counts.
+ */
+export async function getUsualEngagement(sourceIds: string[]): Promise<Record<string, number | null> | null> {
+  if (sourceIds.length === 0) return {};
+  try {
+    const since = new Date(Date.now() - USUAL_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    const bySource: Record<string, EngagementRow[]> = {};
+    for (let page = 0; page < USUAL_MAX_PAGES; page++) {
+      const { data, error } = await supabase()
+        .from('content_twitter')
+        .select('source_id, posted_at, fetched_at, likes, retweets, is_retweet, is_reply')
+        .in('source_id', sourceIds)
+        .gte('posted_at', since)
+        .order('posted_at', { ascending: false })
+        .order('id')
+        .range(page * USUAL_PAGE, (page + 1) * USUAL_PAGE - 1);
+      if (error) throw error;
+      for (const r of data ?? []) (bySource[r.source_id] ??= []).push(r);
+      if ((data?.length ?? 0) < USUAL_PAGE) break;
+    }
+    return Object.fromEntries(sourceIds.map((id) => [id, usualEngagement(bySource[id] ?? [])]));
+  } catch (e) {
+    console.warn('[content_twitter] usual engagement unavailable, ranking on raw counts', e);
+    return null;
+  }
+}
+
 /**
  * Group content by source handle for the synthesis pipeline.
  * Requires a sourceMap of { source_id: handle } to group by.
+ * With `usual` (getUsualEngagement), each tweet also gets a `signal` for ranking.
  */
 export function groupContentByHandle(
   content: ContentTwitter[],
-  sourceMap: Record<string, string>
+  sourceMap: Record<string, string>,
+  usual?: Record<string, number | null> | null,
 ): GroupedTweets {
   const grouped: GroupedTweets = {};
 
@@ -217,6 +258,7 @@ export function groupContentByHandle(
       retweets: item.retweets,
       posted_at: item.posted_at,
       thread_id: item.thread_id ?? undefined,
+      ...(usual ? { signal: relativeEngagement(item, usual[item.source_id]) } : {}),
     });
   }
 

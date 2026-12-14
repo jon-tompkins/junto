@@ -11,7 +11,7 @@ import {
   CATCHUP_NO_CONTENT_MESSAGE,
   type CatchupDispatch,
 } from '@/lib/db/newsletters-v2';
-import { getRecentContentForSources, getContextContentForSources, groupContentByHandle } from '@/lib/db/content-twitter';
+import { getRecentContentForSources, getContextContentForSources, getUsualEngagement, groupContentByHandle } from '@/lib/db/content-twitter';
 import { getRecentContentForNewsletterSources, getContextContentForNewsletterSources, groupNewsletterContentBySlug } from '@/lib/db/content-newsletter';
 import { getNewsletterSubscribers } from '@/lib/db/subscriptions';
 import { getSupabase } from '@/lib/db/client';
@@ -133,11 +133,12 @@ async function cronGet(req: NextRequest) {
 
         // 2. Fetch recent content (last 48h) and context (last 7d, not 180d)
         // Context is limited to 7 days to avoid stale data polluting the briefing
-        const [recentContent, contextContent, recentNewsletterContent, contextNewsletterContent] = await Promise.all([
+        const [recentContent, contextContent, recentNewsletterContent, contextNewsletterContent, usual] = await Promise.all([
           getRecentContentForSources(twitterSourceIds, 48),
           getContextContentForSources(twitterSourceIds, 7, 48),
           getRecentContentForNewsletterSources(newsletterSourceIds, 48),
           getContextContentForNewsletterSources(newsletterSourceIds, 7, 48),
+          getUsualEngagement(twitterSourceIds),
         ]);
 
         if (recentContent.length === 0 && recentNewsletterContent.length === 0) {
@@ -176,8 +177,8 @@ async function cronGet(req: NextRequest) {
         );
 
         // 3. Group content by handle for the synthesis pipeline
-        const recentGrouped = groupContentByHandle(recentContent, sourceMap);
-        const contextGrouped = groupContentByHandle(contextContent, sourceMap);
+        const recentGrouped = groupContentByHandle(recentContent, sourceMap, usual);
+        const contextGrouped = groupContentByHandle(contextContent, sourceMap, usual);
         const recentNewsletterGrouped = groupNewsletterContentBySlug(recentNewsletterContent, sourceMap);
         const contextNewsletterGrouped = groupNewsletterContentBySlug(contextNewsletterContent, sourceMap);
 
