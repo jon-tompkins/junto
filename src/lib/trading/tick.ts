@@ -13,9 +13,7 @@ import {
   mandateHasAmendmentToday,
   markTweetsProcessed,
 } from './db';
-import { loadJuntoSnapshot, extractSignals } from './extract';
-import { isWalletJunto, loadWalletSignals } from './extract-wallets';
-import { isWebhookJunto, loadWebhookSignals } from './extract-webhooks';
+import { resolveFeed } from './feeds';
 import { getHyperliquidMeta } from './hyperliquid';
 import { decideTrades } from './decide';
 import { suggestPortfolioAdjustments } from './adjustments';
@@ -25,7 +23,7 @@ import { monitorMandate } from './monitor';
 import { protectMandate } from './protection';
 import { rebalanceMandate } from './rebalance';
 import { enforceStaleExits } from './stale-exit';
-import { loadCatchUpSignals, CATCH_UP_TAG } from './catch-up';
+import { CATCH_UP_TAG } from './catch-up';
 
 // A catch-up signal already has its candidate row (catch-up.ts) — stamp the
 // decide outcome onto it instead of adding a second row (the shadow ledger
@@ -299,38 +297,15 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
   let signals;
   let reviewedTwitterIds: string[] = [];
   try {
-    // One junto TYPE per mandate: a wallet junto (HL whale addresses) yields
-    // structured position-diff signals; a twitter junto yields tweet-extracted
-    // signals. Both feed the same decide step.
-    if (await isWalletJunto(mandate.junto_id)) {
-      const ws = await loadWalletSignals(mandate);
-      result.tweetsReviewed = ws.eventCount;
-      reviewedTwitterIds = ws.reviewedEventIds;
-      signals = ws.signals;
-      // Consensus-based catch-up entries for coins we're flat on (see catch-up.ts).
-      // Only when new entries are possible this tick.
-      // Take-all sleeve trades only fresh roster events (catch-ups are scored in the shadow ledger).
-      if (window !== 'close' && mandate.decide_mode !== 'take_all' && !(mandate.broker === 'hyperliquid' && entriesPaused(mandate))) {
-        try {
-          const freshCoins = new Set(signals.map((x) => x.ticker.toUpperCase()));
-          const cu = (await loadCatchUpSignals(mandate, ownTickers)).filter((x) => !freshCoins.has(x.ticker.toUpperCase()));
-          signals = [...signals, ...cu];
-        } catch (err: any) { result.errors.push(`catch_up: ${err.message}`); }
-      }
-      result.signals = signals.length;
-    } else if (await isWebhookJunto(mandate.junto_id)) {
-      const ws = await loadWebhookSignals(mandate);
-      result.tweetsReviewed = ws.eventCount;
-      reviewedTwitterIds = ws.reviewedEventIds;
-      signals = ws.signals;
-      result.signals = signals.length;
-    } else {
-      const snapshot = await loadJuntoSnapshot(mandate.junto_id, mandate.id);
-      result.tweetsReviewed = snapshot.tweetCount;
-      reviewedTwitterIds = snapshot.reviewedTwitterIds;
-      signals = await extractSignals(mandate, snapshot);
-      result.signals = signals.length;
-    }
+    // resolveFeed is null only without a junto, which returned above.
+    const feed = (await resolveFeed(mandate))!;
+    const loaded = await feed.load(mandate, {
+      window, ownTickers, onReviewed: (n) => { result.tweetsReviewed = n; },
+    });
+    signals = loaded.signals;
+    reviewedTwitterIds = loaded.reviewedIds;
+    result.errors.push(...loaded.errors);
+    result.signals = signals.length;
   } catch (err: any) {
     result.errors.push(`extract: ${err.message}`);
     await persist();
