@@ -131,12 +131,19 @@ export async function getStack(ticker: string): Promise<{
 export async function getBoard() {
   const supabase = getSupabase();
   const bench = await getTechnicals(BENCHMARKS.map((b) => b.ticker));
-  const { data: names } = await supabase
-    .from('ticker_technicals')
-    .select(COLS)
-    .eq('kind', 'name')
-    .order('ticker')
-    .limit(5000);
+  // PostgREST returns at most 1000 rows per request whatever the limit says, so page.
+  const names: TechRow[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .from('ticker_technicals')
+      .select(COLS)
+      .eq('kind', 'name')
+      .order('ticker')
+      .range(from, from + 999);
+    if (error) throw new Error(error.message);
+    names.push(...((data ?? []) as TechRow[]));
+    if ((data ?? []).length < 1000) break;
+  }
   const since = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
   const { data: changes } = await supabase
     .from('ticker_phase_changes')
@@ -144,7 +151,7 @@ export async function getBoard() {
     .gte('as_of', since)
     .order('as_of', { ascending: false })
     .limit(500);
-  const nameRows = ((names ?? []) as TechRow[]).filter((r) => !technicalsMismatch(r.ticker, r));
+  const nameRows = names.filter((r) => !technicalsMismatch(r.ticker, r));
   return { bench, names: nameRows, changes: (changes ?? []) as Array<{ ticker: string; from_phase: Phase | null; to_phase: Phase; as_of: string }> };
 }
 

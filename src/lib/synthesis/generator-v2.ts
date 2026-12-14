@@ -23,6 +23,7 @@ interface GenerateV2Params {
   watchlistTickers?: string[];  // Tickers to uprank in synthesis
   recentDispatches?: { subject: string | null; content: string | null; generated_at: string }[]; // Anti-repeat context
   history?: SourceHistory | null; // History-aware dispatches: tracked call-log facts (source-history.ts)
+  tape?: { block: string; section: string } | null; // Pod / sector-junto dispatches: trend phases (technicals/group-tape.ts)
   onPrompt?: (system: string, user: string) => void; // debug hook (dry runs): sees the exact prompt sent
 }
 
@@ -58,6 +59,7 @@ export async function generateNewsletterV2({
   watchlistTickers,
   recentDispatches,
   history,
+  tape,
   onPrompt,
 }: GenerateV2Params): Promise<GenerateV2Result> {
   const client = getAnthropic();
@@ -71,7 +73,7 @@ export async function generateNewsletterV2({
   const trimmed = (g: GroupedTweets): GroupedTweets =>
     Object.fromEntries(Object.entries(g).map(([h, ts]) => [h, [...ts].sort(engagementOrder).slice(0, 4)])) as GroupedTweets;
   const promptAt = (level: number) =>
-    buildSourceContentPrompt(
+    (tape ? `${tape.block}\n\n` : '') + buildSourceContentPrompt(
       level >= 2 ? trimmed(recentTweets) : recentTweets,
       level >= 1 ? undefined : contextTweets,
       secondaryPrompt,
@@ -89,7 +91,9 @@ export async function generateNewsletterV2({
     try {
       const r = await generateFrom(promptAt(level));
       if (level > 0) console.warn(`[generator-v2] ${newsletterName}: generated after refusal fallback level ${level}`);
-      return { ...r, refusal_fallback_level: level || undefined };
+      // Built from price data, not by the model, so its numbers are always right.
+      const content = tape && !isDispatchRefusal(r.subject, r.content) ? `${r.content.trimEnd()}\n\n---\n\n${tape.section}` : r.content;
+      return { ...r, content, refusal_fallback_level: level || undefined };
     } catch (e) {
       const refused = e instanceof Error && e.message.includes('stop_reason=refusal');
       if (!refused || level >= 2) throw e;
