@@ -5,6 +5,7 @@ import { recordCost, anthropicHaikuCostCents } from '../costs';
 import { checkHistoryClaims, renderShiftsSection, type SourceHistory } from './source-history';
 import { isDispatchRefusal } from './writer-refusal';
 import { stripDamagingClaims } from './prior-claims';
+import { tickerNamesBlock } from './ticker-names';
 
 /**
  * V2 Newsletter Generator — newsletter-centric, not user-centric.
@@ -103,7 +104,9 @@ export async function generateNewsletterV2({
   }
 
   async function generateFrom(userPrompt: string): Promise<GenerateV2Result> {
-    async function write(prompt_: string) {
+    async function write(body: string) {
+      // Last, so it covers tickers from the tape and history blocks and sits next to the writing.
+      const prompt_ = `${body}\n\n${tickerNamesBlock(body)}`;
       onPrompt?.(prompt, prompt_);
       const response = await client.messages.create({
         model: HAIKU_MODEL,
