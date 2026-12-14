@@ -20,6 +20,11 @@ export const maxDuration = 300; // 5 minutes
 // analyst stances don't move minute-to-minute, so daily keeps cost flat.
 const PROFILE_RESYNTH_MS = 24 * 60 * 60 * 1000; // 24 hours
 
+// The actor sometimes "succeeds" with no or almost no tweets for the whole roster.
+// For batches this large, zero tweets = failed; under 5% of handles = re-read next pull.
+const EMPTY_RUN_MIN_HANDLES = 50;
+const SPARSE_RUN_RATIO = 0.05;
+
 // GET /api/cron/collect-twitter — poll Apify for pending batch runs and ingest
 // any that have finished. Pairs with /api/cron/pull-content which only kicks
 // off the Apify run; this endpoint does the storage half asynchronously so we
@@ -91,6 +96,17 @@ async function cronGet(req: NextRequest) {
           continue;
         }
 
+        // A full roster returning nothing is an upstream glitch, not a quiet hour.
+        // Fail it so the next pull reaches back over this window (pull-window.ts).
+        if (result.tweetCount === 0 && handles.length >= EMPTY_RUN_MIN_HANDLES) {
+          const reason = `empty result for ${handles.length} handles`;
+          await markRunFailed(run.id, reason);
+          console.warn(`[collect-twitter] Run ${run.run_id}: ${reason}`);
+          summary.push({ run_id: run.run_id, status: 'failed', handles: handles.length, error: reason });
+          processedCount += 1;
+          continue;
+        }
+
         // SUCCEEDED — ingest per-source
         let runStored = 0;
         const storeErrors: string[] = [];
@@ -141,7 +157,14 @@ async function cronGet(req: NextRequest) {
           }
         }
 
-        await markRunCompleted(run.id, storeErrors.length ? `${storeErrors.length}/${handles.length} handles failed to store — ${storeErrors.slice(0, 5).join(' | ')}` : undefined);
+        // Either note makes the next pull re-read this window (pull-window.ts).
+        const sparse = handles.length >= EMPTY_RUN_MIN_HANDLES && result.tweetCount < handles.length * SPARSE_RUN_RATIO;
+        const note = storeErrors.length
+          ? `${storeErrors.length}/${handles.length} handles failed to store — ${storeErrors.slice(0, 5).join(' | ')}`
+          : sparse
+            ? `sparse result: ${result.tweetCount} tweets for ${handles.length} handles`
+            : undefined;
+        await markRunCompleted(run.id, note);
         totalStored += runStored;
         totalFetched += result.tweetCount;
         processedCount += 1;

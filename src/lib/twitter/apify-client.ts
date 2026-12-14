@@ -1,7 +1,7 @@
 /**
  * Apify Twitter Scraper Client
  * Uses kaitoeasyapi/twitter-x-data-tweet-scraper-pay-per-result-cheapest
- * $0.25 per 1000 tweets
+ * Rate: see APIFY_COST_PER_TWEET in ../costs
  */
 
 export interface ApifyTweet {
@@ -175,7 +175,8 @@ export async function fetchTweetsFromProfile(
 export async function startBatchRun(
   handles: string[],
   maxTweetsPerHandle = 30,
-  sinceDate?: string,
+  /** One ISO date for every handle, or a map keyed by lowercase handle. */
+  since?: string | Record<string, string>,
   alertRoute = 'src/lib/twitter/apify-client.ts',
 ): Promise<{ runId: string; cleanHandles: string[] }> {
   const token = await requireApifyToken(alertRoute);
@@ -184,15 +185,15 @@ export async function startBatchRun(
   }
 
   const cleanHandles = handles.map((h) => h.replace('@', ''));
-  const sinceUnix = sinceDate ? Math.floor(new Date(sinceDate).getTime() / 1000) : null;
-  const searchTerms = cleanHandles.map((h) =>
-    sinceUnix ? `from:${h} since_time:${sinceUnix}` : `from:${h}`,
-  );
+  const searchTerms = cleanHandles.map((h) => {
+    const iso = typeof since === 'string' ? since : since?.[h.toLowerCase()];
+    return iso ? `from:${h} since_time:${Math.floor(new Date(iso).getTime() / 1000)}` : `from:${h}`;
+  });
 
   const totalDesired = handles.length * maxTweetsPerHandle;
 
   console.log(
-    `[Apify BATCH] Starting async run for ${handles.length} handles${sinceDate ? ` since ${sinceDate}` : ''} (up to ${totalDesired} tweets)...`,
+    `[Apify BATCH] Starting async run for ${handles.length} handles${typeof since === 'string' ? ` since ${since}` : since ? ' (per-handle since)' : ''} (up to ${totalDesired} tweets)...`,
   );
 
   const runRes = await fetch(
