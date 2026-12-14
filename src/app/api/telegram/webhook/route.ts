@@ -1,8 +1,9 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { consumeLinkCode, getUserIdByTelegramChatId, TelegramLinkLookupError } from '@/lib/telegram/link';
 import { sendTelegramMessage, sendTelegramPhoto, answerCallbackQuery, editMessageReplyMarkup } from '@/lib/telegram/client';
 import { handleApprovalCallback } from '@/lib/trading/approval';
 import { handleAmendmentCallback } from '@/lib/trading/amendment';
+import { handleTraderCallback, handleTraderMessage, traderQuestion } from '@/lib/trading/trader/telegram';
 import { buildPositionsMessage } from '@/lib/trading/positions-command';
 import { buildPositionsCard } from '@/lib/trading/positions-card';
 import { buildPnlCard } from '@/lib/trading/pnl-card';
@@ -49,8 +50,9 @@ import {
 } from '@/lib/trading/telegram-commands';
 
 export const dynamic = 'force-dynamic';
-// Trade approval polls fill for ~30s + protection retry — needs room above default 10s.
-export const maxDuration = 60;
+// Trade approval polls fill for ~30s + protection retry; trader chat replies run
+// after the response and can take a minute or two.
+export const maxDuration = 300;
 
 // Telegram webhook. Configured via setWebhook during deploy (see
 // scripts/setup-telegram-webhook.ts). Handles /start <code> for account linking.
@@ -126,6 +128,18 @@ async function handleUpdate(update: TelegramUpdate): Promise<NextResponse> {
       } catch (err: any) {
         await answerCallbackQuery(cb.id, 'Error processing.');
         console.error('[amend approval]', err);
+      }
+    } else if (cb.data?.startsWith('trader_')) {
+      try {
+        const result = await handleTraderCallback(cb.data, cb.from?.id);
+        await answerCallbackQuery(cb.id, result.message).catch(() => {});
+        if (cb.message && result.done) {
+          await editMessageReplyMarkup(cb.message.chat.id, cb.message.message_id).catch(() => {});
+          await sendTelegramMessage(cb.message.chat.id, result.message.replace(/&/g, '&amp;').replace(/</g, '&lt;'));
+        }
+      } catch (err) {
+        console.error('[trader callback]', err);
+        await answerCallbackQuery(cb.id, 'Error processing. Check the playbook on the site.').catch(() => {});
       }
     } else if (cb.data?.startsWith('menu_')) {
       await answerCallbackQuery(cb.id, 'Loading…').catch(() => {});
@@ -233,6 +247,7 @@ async function handleUpdate(update: TelegramUpdate): Promise<NextResponse> {
     await sendTelegramMessage(
       chatId,
       `<b>Junto bot commands</b>\n\n` +
+      `/ask &lt;question&gt; — talk strategy with the trader (or just type here in a DM)\n` +
       `/menu — action buttons for common tasks\n` +
       `/positions — open positions + unrealized P&amp;L (image; <code>/positions text</code> for detail)\n` +
       `/portfolio — allocation: equity, exposure %, margin, position weights (image)\n` +
@@ -333,14 +348,23 @@ async function handleUpdate(update: TelegramUpdate): Promise<NextResponse> {
     return NextResponse.json({ ok: true });
   }
 
+  // Everything else may be a question for the trader. Answer Telegram right away
+  // (it resends updates that take too long) and reply when the answer is ready.
+  const question = traderQuestion(msg, process.env.TELEGRAM_BOT_TOKEN?.split(':')[0]);
+  if (question) {
+    after(() => handleTraderMessage(msg, question).catch((err) => console.error('[trader chat]', err)));
+  }
+
   return NextResponse.json({ ok: true });
 }
 
 interface TelegramUpdate {
   message?: {
+    message_id?: number;
     text?: string;
-    chat?: { id: number; title?: string };
+    chat?: { id: number; title?: string; type?: string };
     from?: { id?: number; username?: string };
+    reply_to_message?: { text?: string; caption?: string; from?: { id?: number } };
   };
   callback_query?: {
     id: string;

@@ -72,6 +72,11 @@ export async function sendTelegramMessage(
   return tgCall<TgMessage>('sendMessage', body);
 }
 
+/** "typing…" under the bot's name. Lasts about 5 seconds, so repeat it for slow replies. */
+export async function sendChatAction(chatId: string | number, action = 'typing'): Promise<void> {
+  await tgCall<boolean>('sendChatAction', { chat_id: chatId, action });
+}
+
 export async function answerCallbackQuery(
   callbackQueryId: string,
   text?: string,

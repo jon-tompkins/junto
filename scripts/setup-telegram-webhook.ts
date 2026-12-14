@@ -32,6 +32,7 @@ async function main() {
   // Slash-command autocomplete + menu button. Keep in sync with the handler in
   // src/app/api/telegram/webhook/route.ts.
   const commands = [
+    { command: 'ask', description: 'Talk strategy with the trader (/ask <question>)' },
     { command: 'menu', description: 'Action buttons for common tasks' },
     { command: 'positions', description: 'Open positions + unrealized P&L' },
     { command: 'pnl', description: 'Realized today / 7d / all-time + equity' },
