@@ -23,7 +23,7 @@ interface GenerateV2Params {
   watchlistTickers?: string[];  // Tickers to uprank in synthesis
   recentDispatches?: { subject: string | null; content: string | null; generated_at: string }[]; // Anti-repeat context
   history?: SourceHistory | null; // History-aware dispatches: tracked call-log facts (source-history.ts)
-  tape?: { block: string; section: string } | null; // Pod / sector-junto dispatches: trend phases (technicals/group-tape.ts)
+  tape?: { block: string; reminder: string; section: string } | null; // Pod / sector-junto dispatches: trend phases (technicals/group-tape.ts)
   onPrompt?: (system: string, user: string) => void; // debug hook (dry runs): sees the exact prompt sent
 }
 
@@ -82,7 +82,7 @@ export async function generateNewsletterV2({
       level >= 1 ? undefined : contextNewsletterContent,
       watchlistTickers,
       level >= 1 ? undefined : recentDispatches,
-    );
+    ) + (tape ? `\n\n${tape.reminder}` : '');
 
   let inputTokens = 0;
   let outputTokens = 0;
