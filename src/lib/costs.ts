@@ -25,9 +25,10 @@ export const ANTHROPIC_HAIKU_OUTPUT_COST_PER_TOKEN = 5.0 / 1_000_000;  // USD
 export const ANTHROPIC_SONNET_INPUT_COST_PER_TOKEN = 3.0 / 1_000_000;   // USD
 export const ANTHROPIC_SONNET_OUTPUT_COST_PER_TOKEN = 15.0 / 1_000_000;  // USD
 
-// Apify kaitoeasyapi Tweet Scraper: $0.25 per 1000 tweets = $0.00025/tweet
+// Apify kaitoeasyapi Tweet Scraper: $0.14 per 1000 tweets on Free-Silver plans
+// ($0.10 on Gold+), checked 2026-12-14. Rows logged before then used $0.25.
 // Ref: https://apify.com/kaitoeasyapi/twitter-x-data-tweet-scraper-pay-per-result-cheapest
-export const APIFY_COST_PER_TWEET = 0.25 / 1000; // USD
+export const APIFY_COST_PER_TWEET = 0.14 / 1000; // USD
 
 // Resend: $0.0004/email on Pro, $0 on free tier (up to 3k/mo)
 // Use Pro rate as default — conservative estimate.

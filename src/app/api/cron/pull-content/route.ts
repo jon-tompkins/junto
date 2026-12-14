@@ -4,7 +4,8 @@ import { withCronAlert } from '@/lib/cron-alert';
 import { getSourcesWithActiveNewsletters } from '@/lib/db/sources';
 import { storeNewsletterContent } from '@/lib/db/content-newsletter';
 import { startBatchRun } from '@/lib/twitter/apify-client';
-import { createPendingRun } from '@/lib/db/apify-runs';
+import { createPendingRun, listCompletedRunsSince } from '@/lib/db/apify-runs';
+import { FIRST_PULL_LOOKBACK_MS, MAX_LOOKBACK_MS, pullSinceByHandle } from '@/lib/twitter/pull-window';
 import { fetchChannelInsights } from '@/lib/youtube/client';
 import { storeTwitterContent } from '@/lib/db/content-twitter';
 import { getSupabase } from '@/lib/db/client';
@@ -17,12 +18,8 @@ export const maxDuration = 300; // 5 minutes
 // collapsed pulls to ~2/day because collect-twitter bumps sources.updated_at on
 // every ingest, leaving every source "fresh" within the 6h gate.
 const FRESHNESS_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
-// since_time window for the Apify query. Decoupled from the skip window and kept
-// wider than the pull cadence so a missed or hourly off-hours run can't drop
-// tweets in the gap. Overlap is free: storeTwitterContent dedupes by twitter_id.
-const PULL_LOOKBACK_MS = 2 * 60 * 60 * 1000; // 2 hours
-// First-time pull lookback when a source has never been fetched.
-const FIRST_PULL_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+// Look-back for email-newsletter sources (free, stored idempotently). Tweets use pull-window.ts.
+const NEWSLETTER_LOOKBACK_MS = 2 * 60 * 60 * 1000; // 2 hours
 
 // GET /api/cron/pull-content — pull fresh content from all source types
 async function cronGet(req: NextRequest) {
@@ -45,9 +42,6 @@ async function cronGet(req: NextRequest) {
     // ─── Twitter Sources (per-handle) ───────────────
     const twitterSources = await getSourcesWithActiveNewsletters('twitter');
     const now = Date.now();
-    // Shared since_time for all sources in this run — covers the full freshness
-    // window plus a buffer. First-ever pulls use FIRST_PULL_LOOKBACK_MS instead.
-    const defaultSinceDate = new Date(now - PULL_LOOKBACK_MS).toISOString();
 
     // pull-content is fire-and-forget (it starts an async Apify run and returns
     // in ~seconds), and crons are spaced >=30 min apart, so concurrent pulls
@@ -69,28 +63,16 @@ async function cronGet(req: NextRequest) {
       // ingest results once Apify finishes. This keeps us under Vercel's
       // function timeout when Apify needs > 1-2 minutes for the batch.
       const staleHandles = stale.map((s) => s.handle_or_url);
-      // First-time sources need a longer lookback; use the oldest applicable window
-      const hasFirstTimeSources = stale.some((s) => !s.updated_at);
-      const batchSinceDate = hasFirstTimeSources
-        ? new Date(now - FIRST_PULL_LOOKBACK_MS).toISOString()
-        : (() => {
-            // Outage catch-up: if sources haven't ingested for longer than the
-            // normal lookback (e.g. Apify upstream down), reach back to the
-            // most recent success across ALL sources (so one dormant account
-            // can't force a permanent 48h lookback) and the gap backfills. Capped at 48h; storing
-            // is idempotent on twitter_id.
-            const lastOk = Math.max(0, ...twitterSources.map((s) => (s.updated_at ? new Date(s.updated_at).getTime() : 0)));
-            const oldest = lastOk || now;
-            const reach = Math.min(Math.max(now - oldest + 30 * 60 * 1000, PULL_LOOKBACK_MS), 48 * 60 * 60 * 1000);
-            return new Date(now - reach).toISOString();
-          })();
-
       if (stale.length > 0) {
         try {
+          // Each handle resumes from its last collected run (see pull-window.ts):
+          // Apify bills per tweet returned, so re-reading a fixed window costs money.
+          const recentRuns = await listCompletedRunsSince(new Date(now - MAX_LOOKBACK_MS).toISOString());
+          const sinceByHandle = pullSinceByHandle(stale, recentRuns, now);
           const { runId } = await startBatchRun(
             staleHandles,
             30,
-            batchSinceDate,
+            sinceByHandle,
             '/api/cron/pull-content',
           );
 
@@ -106,7 +88,8 @@ async function cronGet(req: NextRequest) {
           await createPendingRun({
             runId,
             handleSourceMap,
-            sinceDate: batchSinceDate,
+            // Earliest window in the batch; individual handles may start later.
+            sinceDate: Object.values(sinceByHandle).sort()[0],
           });
 
           for (const source of stale) {
@@ -220,7 +203,7 @@ async function cronGet(req: NextRequest) {
           }
 
           const since = source.updated_at
-            ? defaultSinceDate
+            ? new Date(now - NEWSLETTER_LOOKBACK_MS).toISOString()
             : new Date(now - FIRST_PULL_LOOKBACK_MS).toISOString();
 
           const { data: issues, error: issuesError } = await supabase

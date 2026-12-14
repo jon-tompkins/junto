@@ -43,6 +43,21 @@ export async function listPendingRuns(): Promise<ApifyPendingRun[]> {
   return data || [];
 }
 
+/** Collected runs started since `sinceIso`, for working out where each handle's next pull begins. */
+export async function listCompletedRunsSince(
+  sinceIso: string,
+): Promise<Pick<ApifyPendingRun, 'started_at' | 'error' | 'handle_source_map'>[]> {
+  const { data, error } = await supabase()
+    .from('apify_pending_runs')
+    .select('started_at, error, handle_source_map')
+    .eq('status', 'completed')
+    .gte('started_at', sinceIso)
+    .order('started_at', { ascending: false });
+
+  if (error) throw error;
+  return data || [];
+}
+
 export async function markRunCompleted(id: string, storeErrors?: string): Promise<void> {
   const { error } = await supabase()
     .from('apify_pending_runs')
