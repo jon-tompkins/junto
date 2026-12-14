@@ -4,6 +4,8 @@ import { notFound } from 'next/navigation';
 import { TopNav } from '@/components/top-nav';
 import { PhaseChip, PHASE_TEXT } from '@/components/technicals/phase-chip';
 import { getBenchmarkPage, getSeries, type TechRow } from '@/lib/technicals/read';
+import { LeanText, NameLink, VerdictTag } from '@/components/technicals/group-tape';
+import { groupsOnEtf } from '@/lib/technicals/group-tape-load';
 import { PhaseChart } from '@/components/technicals/phase-chart';
 import { PHASES, PHASE_LABEL, PHASE_BLURB, type Phase } from '@/lib/technicals/phase';
 import { BENCHMARKS, BENCHMARK_BY_TICKER, type Benchmark } from '@/lib/technicals/universe';
@@ -70,7 +72,11 @@ export default async function BenchmarkPage({ params }: { params: Promise<{ etf:
   const { etf } = await params;
   const b = lookup(etf);
   if (!b) notFound();
-  const [page, series] = await Promise.all([getBenchmarkPage(b.ticker).catch(() => null), getSeries(b.ticker)]);
+  const [page, series, groups] = await Promise.all([
+    getBenchmarkPage(b.ticker).catch(() => null),
+    getSeries(b.ticker),
+    groupsOnEtf(b.ticker).catch(() => []),
+  ]);
   if (!page) notFound();
   const { self, members, membersAreEtfs, changes } = page;
 
@@ -146,6 +152,38 @@ export default async function BenchmarkPage({ params }: { params: Promise<{ etf:
             </div>
           )}
         </section>
+
+        {groups.length > 0 && (
+          <section className="mb-8">
+            <h2 className="text-[11px] uppercase tracking-wide text-brass/70 font-[var(--font-oswald)] mb-1">Smart money here</h2>
+            <p className="text-xs text-parchment/55 mb-2">
+              How our{' '}
+              <Link href="/pods" className="text-brass hover:underline">
+                pods and smart-money juntos
+              </Link>{' '}
+              lean on {b.label}, bulls–bears, one vote per account on calls from the last 30 days.
+            </p>
+            <ul className="rounded-lg border border-[rgb(var(--t-brass)/0.12)] divide-y divide-[rgb(var(--t-brass)/0.12)]">
+              {groups.map((g) => (
+                <li key={g.juntoId} className="grid sm:grid-cols-[13rem_15rem_1fr] gap-x-3 gap-y-1 items-baseline px-3 py-2 text-xs">
+                  <Link href={`/junto/${g.juntoId}`} className={`hover:text-brass ${g.read.home ? 'text-parchment font-medium' : 'text-parchment/80'}`}>
+                    {g.label}
+                    {g.kind === 'pod' ? ' pod' : ''}
+                  </Link>
+                  <span className="flex items-baseline gap-2">
+                    <LeanText read={g.read} />
+                    <VerdictTag verdict={g.read.verdict} />
+                  </span>
+                  <span className="flex flex-wrap gap-x-2.5 gap-y-0.5 font-mono text-[11px] min-w-0">
+                    {g.read.names.slice(0, 6).map((n) => (
+                      <NameLink key={n.t} n={n} />
+                    ))}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {changes.length > 0 && (
           <section className="mb-8">

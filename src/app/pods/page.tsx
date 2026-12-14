@@ -5,6 +5,9 @@ import { PodsExplorer } from '@/components/pods/pods-explorer';
 import { PodAvatar } from '@/components/pods/avatar';
 import { PODS, podColor, podSummary, signed, TIER_LABEL } from '@/lib/pods';
 import { getSupabase } from '@/lib/db/client';
+import { TapeRows } from '@/components/technicals/group-tape';
+import { homeEtfs, LIVE_DAYS, readGroup, type TapeRead } from '@/lib/technicals/group-tape';
+import { DYNAMIC_GROUPS, getDynamicGroupTape } from '@/lib/technicals/group-tape-load';
 
 export const revalidate = 3600;
 
@@ -23,6 +26,23 @@ async function podDispatches(juntoIds: string[]): Promise<Record<string, string>
   }
 }
 
+/** Per dynamic junto: its home sectors, then the sector most members are fighting or trading. */
+async function groupTapes(): Promise<Record<string, TapeRead[]>> {
+  try {
+    const data = await getDynamicGroupTape();
+    return Object.fromEntries(
+      DYNAMIC_GROUPS.map((g) => [
+        g.juntoId,
+        readGroup(data.calls[g.juntoId] ?? [], data.tech, homeEtfs(g.label)).filter((r) => r.lean).slice(0, 3),
+      ]),
+    );
+  } catch {
+    return {};
+  }
+}
+
+const SMART_MONEY = DYNAMIC_GROUPS.filter((g) => g.kind === 'sector');
+
 export const metadata: Metadata = {
   title: 'Pods: who has been right, and who they talk to',
   description:
@@ -34,7 +54,7 @@ const H2 = 'text-[11px] uppercase tracking-wide text-brass/70 font-[var(--font-o
 
 export default async function PodsPage() {
   const pods = podSummary();
-  const dispatchOf = await podDispatches(pods.map((p) => p.juntoId).filter((x): x is string => !!x));
+  const [dispatchOf, tapes] = await Promise.all([podDispatches(DYNAMIC_GROUPS.map((g) => g.juntoId)), groupTapes()]);
   const ranked = PODS.nodes
     .filter((n) => n.kind === 'tracked' && n.tier && n.tier !== 'other')
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
@@ -60,6 +80,10 @@ export default async function PodsPage() {
 
         <section className="mt-10">
           <h2 className={H2}>The pods</h2>
+          <p className="text-[12px] text-parchment/55 mb-3 max-w-3xl">
+            Under each pod: the sectors its members are trading, where that sector&apos;s chart is, and which way they lean (bulls–bears, one vote per account).{' '}
+            <Link href="/sectors" className="text-brass hover:underline">All sectors →</Link>
+          </p>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {pods.map((p) => (
               <div key={p.id} className="min-w-0 rounded-lg border border-[rgb(var(--t-brass)/0.18)] bg-surface p-3">
@@ -97,6 +121,11 @@ export default async function PodsPage() {
                   <div className="text-[12px] text-parchment/45 mb-1.5">No one here has passed the bar yet.</div>
                 )}
                 <div className="text-[11px] font-mono text-parchment/50 truncate">{p.tickers.join(' · ')}</div>
+                {p.juntoId && (tapes[p.juntoId]?.length ?? 0) > 0 && (
+                  <div className="mt-2 border-t border-[rgb(var(--t-brass)/0.1)]">
+                    <TapeRows reads={tapes[p.juntoId]} />
+                  </div>
+                )}
                 {p.juntoId && (
                   <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
                     {dispatchOf[p.juntoId] && (
@@ -108,6 +137,28 @@ export default async function PodsPage() {
                       Members &amp; positions →
                     </Link>
                   </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="mt-10">
+          <h2 className={H2}>Sector smart money</h2>
+          <p className="text-[12px] text-parchment/55 mb-3 max-w-3xl">
+            The accounts with the best record inside one sector, re-picked every Sunday, read against that sector&apos;s chart.
+          </p>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {SMART_MONEY.map((g) => (
+              <div key={g.juntoId} className="min-w-0 rounded-lg border border-[rgb(var(--t-brass)/0.18)] bg-surface p-3">
+                <Link href={`/junto/${g.juntoId}`} className="font-medium hover:text-brass">{g.label}</Link>
+                <div className="mt-1.5">
+                  {tapes[g.juntoId]?.length ? <TapeRows reads={tapes[g.juntoId]} /> : <p className="text-[12px] text-parchment/45">No live calls right now.</p>}
+                </div>
+                {dispatchOf[g.juntoId] && (
+                  <Link href={`/newsletter/${dispatchOf[g.juntoId]}`} className="mt-2 inline-block text-[12px] text-brass hover:underline">
+                    Daily dispatch →
+                  </Link>
                 )}
               </div>
             ))}
@@ -190,6 +241,11 @@ export default async function PodsPage() {
             <strong className="text-parchment/80">Pods.</strong> Pods come from who replies to, quotes and mentions whom, plus who talks to the same people. Accounts with a dashed ring
             aren&apos;t tracked yet. Several pod members talk to them, so they&apos;re next in line: each week we start tracking up to ten of them.
             Every pod has its own junto with the full feed and positions for its members, and a daily dispatch on what the pod agrees on, argues about and changed.
+          </p>
+          <p>
+            <strong className="text-parchment/80">Versus the trend.</strong> Each live call is filed under the sector or industry ETF that name trades with. A pod leans bullish or
+            bearish when its accounts, one vote each, tilt that way on calls restated in the last {LIVE_DAYS} days. &ldquo;Fighting the trend&rdquo; means that lean
+            runs against the ETF&apos;s own price trend.
           </p>
           <p>
             <strong className="text-parchment/80">Freshness.</strong> Scores are refreshed weekly. Anyone with no tweets for {PODS.silentDays} days is

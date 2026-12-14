@@ -19,6 +19,7 @@ import { storeRun, storeSkippedRun, updateRunStatus, getRecentDeliveredRuns } fr
 import { recordBulkDeliveries } from '@/lib/db/newsletter-deliveries';
 import { generateNewsletterV2 } from '@/lib/synthesis/generator-v2';
 import { isDispatchRefusal, WRITER_REFUSAL_REASON } from '@/lib/synthesis/writer-refusal';
+import { tapeForDispatch } from '@/lib/technicals/group-tape-load';
 import { buildSourceHistory } from '@/lib/synthesis/source-history';
 import { sendNewsletter } from '@/lib/email/sender';
 import { sendTelegramNewsletter, sendTelegramAudio } from '@/lib/telegram/client';
@@ -228,6 +229,11 @@ async function cronGet(req: NextRequest) {
             ).catch((e) => { console.warn(`[generate] ${newsletter.name}: history build failed`, e); return null; })
           : null;
 
+        // Pods and sector smart-money juntos: what the charts are doing in the sectors
+        // these accounts trade. Best-effort, same as history.
+        const tape = await tapeForDispatch(newsletter.junto_id)
+          .catch((e) => { console.warn(`[generate] ${newsletter.name}: tape build failed`, e); return null; });
+
         const result = await generateNewsletterV2({
           prompt: resolvedPrompt,
           secondaryPrompt: newsletter.secondary_prompt,
@@ -241,6 +247,7 @@ async function cronGet(req: NextRequest) {
           watchlistTickers,
           recentDispatches,
           history,
+          tape,
           onPrompt: debugPrompt ? (system, user) => { lastPrompt = { system, user }; } : undefined,
         });
 

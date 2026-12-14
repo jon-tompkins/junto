@@ -7,6 +7,7 @@ import { TopNav } from '@/components/top-nav';
 import { PositionsHeatmap, HeatmapPosition } from '@/components/positions-heatmap';
 import { PortfolioView, PortfolioPosition, PortfolioMember } from '@/components/portfolio-view';
 import { JuntoChat } from '@/components/junto-chat';
+import { JuntoTapeSection, type JuntoTape } from '@/components/technicals/group-tape';
 
 interface PositionEntry {
   stance: 'bullish' | 'bearish' | 'neutral' | 'cautious';
@@ -306,6 +307,16 @@ export default function JuntoViewPage() {
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
 
+  const [tape, setTape] = useState<JuntoTape | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetch(`/api/juntos/${id}/tape`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((t) => { if (live && t) setTape(t); })
+      .catch(() => {}); // the page stands on its own without it
+    return () => { live = false; };
+  }, [id]);
+
   useEffect(() => {
     Promise.all([
       fetch(`/api/juntos/${id}`).then((r) => {
@@ -497,6 +508,8 @@ export default function JuntoViewPage() {
         <section className="mb-10">
           <JuntoChat juntoId={junto.id} juntoName={junto.name} />
         </section>
+
+        {tape && <JuntoTapeSection tape={tape} />}
 
         {/* Members section */}
         <section className="mb-10">
