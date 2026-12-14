@@ -138,7 +138,8 @@ function ShareButton({ url, title }: { url: string; title: string }) {
 
 export default function NewsletterDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { data: session } = useSession();
+  const { data: session, status: sessionStatus } = useSession();
+  const signedOut = sessionStatus === 'unauthenticated';
   const [newsletter, setNewsletter] = useState<NewsletterDetail | null>(null);
   const [latestRun, setLatestRun] = useState<Run | null>(null);
   const [olderRuns, setOlderRuns] = useState<Run[]>([]);
@@ -151,7 +152,9 @@ export default function NewsletterDetailPage() {
   const [showOlderRuns, setShowOlderRuns] = useState(false);
   const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
   const [showSubscribeModal, setShowSubscribeModal] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(true);
+  // null = not toggled yet. Signed-out visitors came to read the issue, so settings start closed for them.
+  const [settingsToggled, setSettingsToggled] = useState<boolean | null>(null);
+  const settingsOpen = settingsToggled ?? !signedOut;
   const [subEmail, setSubEmail] = useState('');
   const [subViaEmail, setSubViaEmail] = useState(true);
   const [subViaTelegram, setSubViaTelegram] = useState(false);
@@ -321,8 +324,8 @@ export default function NewsletterDetailPage() {
       <TopNav />
 
       <div className="container mx-auto px-4 py-8 max-w-5xl">
-        <Link href="/dashboard" className="inline-flex items-center gap-1.5 text-sm mb-4 text-brass hover:text-parchment transition">
-          ← Back to dashboard
+        <Link href={signedOut ? '/explore' : '/dashboard'} className="inline-flex items-center gap-1.5 text-sm mb-4 text-brass hover:text-parchment transition">
+          {signedOut ? '← All dispatches' : '← Back to dashboard'}
         </Link>
 
         {/* Header card */}
@@ -355,7 +358,7 @@ export default function NewsletterDetailPage() {
               <div className="flex items-center gap-3 text-sm text-parchment/60 flex-wrap">
                 <span className="flex items-center gap-1.5">
                   <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
-                  {newsletter.subscriber_count} subscribers
+                  {newsletter.subscriber_count} {newsletter.subscriber_count === 1 ? 'subscriber' : 'subscribers'}
                 </span>
                 <span>·</span>
                 <span>2 credits/delivery</span>
@@ -413,7 +416,7 @@ export default function NewsletterDetailPage() {
         {/* Settings (collapsible) — sources moved here + configuration for cohesive detail view structure */}
         <div className="mb-8 border border-[rgb(var(--t-brass) / 0.28)] rounded overflow-hidden">
           <button
-            onClick={() => setSettingsOpen(!settingsOpen)}
+            onClick={() => setSettingsToggled(!settingsOpen)}
             className="flex w-full items-center justify-between px-4 py-3 text-left bg-surface"
           >
             <span className="text-sm font-semibold text-parchment/60 uppercase tracking-wider font-[var(--font-oswald)]">Settings</span>
