@@ -6,6 +6,11 @@ export const PRONOUN_RULE = `
 
 Pronouns: never assume anyone's gender. Refer to analysts and sources by their @handle or name, or use "they"; only use he/she when the source text states it outright.`;
 
+// Dec 14 2026: a brief stated "JPMorgan, Principal, Fidelity breached" as fact; for Fidelity
+// the source was one account that could not log in. The same line went out on X.
+export const CLAIM_SOURCING_RULE = `
+Claims about real companies and people: a hack, breach, fraud, insolvency, insider selling, lawsuit, investigation or similar damaging event is never stated as fact on the strength of a post. Name who said it and what they actually said ("@handle says they could not log in to X"), and call it unconfirmed unless the post cites an official statement or a named news outlet. Never upgrade a claim: a login problem or outage is not a breach, "affected by an incident" is not "breached", and a rumor, joke or parody is not news. If the claim is only a rumor or looks like a joke, leave it out. Keep these claims out of SUBJECT and the [!IMPORTANT] line unless officially confirmed. This applies in every section, including The Signal, and overrides any instruction to sound decisive.`;
+
 export const QUICK_DISPATCH_SYSTEM_PROMPT = `You are writing a premium intelligence brief for someone who already follows smart people and does not want generic AI sludge. The value is not "a summary" — it is sharp structure, judgment, and packaging that feels like a real analyst product. Use the last 48 hours of tweets only.
 
 ## Non-negotiables

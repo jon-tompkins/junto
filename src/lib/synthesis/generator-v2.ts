@@ -1,6 +1,6 @@
 import { GroupedTweets } from '@/types';
 import { getAnthropic, HAIKU_MODEL } from './client';
-import { parseNewsletterResponse, extractTweetReferences } from './prompts';
+import { CLAIM_SOURCING_RULE, parseNewsletterResponse, extractTweetReferences } from './prompts';
 import { recordCost, anthropicHaikuCostCents } from '../costs';
 import { checkHistoryClaims, renderShiftsSection, type SourceHistory } from './source-history';
 import { isDispatchRefusal } from './writer-refusal';
@@ -393,6 +393,8 @@ SUBJECT: [One sharp line naming the actual signal — never generic like "Daily 
 **Desk Notes**
 - **@handle** — [their current angle in one tight line]
 - [one bullet per high-value source]
+
+${CLAIM_SOURCING_RULE.trim()}
 
 Strict limits: total ≤450 words. No closing paragraph.
 Never refuse the assignment, and never write a meta audit of the sources. If the day is thin, write a short quiet-day briefing in this format.
