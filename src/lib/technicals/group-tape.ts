@@ -294,6 +294,8 @@ const LEAN_VERB: Record<Lean, string> = {
 export interface DispatchTape {
   /** Context for the writer. No dates: the history checker pins dates to accounts. */
   block: string;
+  /** Goes last in the prompt: buried mid-prompt, the writer ignores the block. */
+  reminder: string;
   /** Appended verbatim after the writer is done, so the numbers are always right. */
   section: string;
 }
@@ -323,6 +325,9 @@ export function dispatchTape(
     'Only state a trend phase that is listed here, in these words. Do not write a separate section about trends or technicals; one is added automatically.',
   ].filter(Boolean).join('\n');
 
+  const reminder =
+    'Trend check: for each $TICKER in "What\'s Moving", look it up under TREND PHASES. If the call is bullish and the phase is dropping or rolling over, or the call is bearish and the phase is running or breaking out, add a short clause to that bullet saying so, e.g. "(chart still dropping)". If the ticker is not listed there, say nothing about its trend.';
+
   const lines = reads.map((r) => {
     const head = `**${r.label} (${r.etf})** ${r.since ? `has been ${low(r.phase!)} since ${shortDate(r.since)}` : `is ${low(r.phase!)}`}.`;
     if (!r.voices) return `- ${head}`;
@@ -339,5 +344,5 @@ export function dispatchTape(
   const section =
     `**Versus the Tape**\n${lines.join('\n')}\n\n` +
     `*Trend phases come from price alone${opts.asOf ? `, as of the ${shortDate(opts.asOf)} close` : ''}. The ${opts.noun}'s lean counts each account once, on calls restated in the last ${LIVE_DAYS} days. See [all sectors](https://www.myjunto.xyz/sectors).*`;
-  return { block, section };
+  return { block, reminder, section };
 }
