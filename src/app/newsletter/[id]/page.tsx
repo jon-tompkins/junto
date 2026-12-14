@@ -542,9 +542,9 @@ export default function NewsletterDetailPage() {
         {/* Latest Run — full content */}
         {latestRun && (
           <div className="mb-8">
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex flex-col gap-1 mb-4 sm:flex-row sm:items-center sm:justify-between">
               <h2 className="text-sm font-semibold text-parchment/60 uppercase tracking-wider font-[var(--font-oswald)]">Latest Issue</h2>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center justify-between gap-3 whitespace-nowrap">
                 <span className="text-xs text-parchment/60">
                   {new Date(latestRun.generated_at).toLocaleDateString('en-US', {
                     weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
