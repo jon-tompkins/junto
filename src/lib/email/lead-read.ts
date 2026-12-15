@@ -5,7 +5,7 @@
 import type { ChangeEvent } from '@/lib/connector/changes';
 import { PHASE_LABEL, type Phase } from '@/lib/technicals/phase';
 
-export const LEAD_SOURCES = ['analyst', 'ticker', 'pulse', 'calls'] as const;
+export const LEAD_SOURCES = ['analyst', 'ticker', 'pulse', 'calls', 'dispatch'] as const;
 export type LeadSource = (typeof LEAD_SOURCES)[number];
 
 const BASE = 'https://www.myjunto.xyz';
@@ -112,4 +112,36 @@ function weekLines(w: WeekChanges): string[] {
 
 export function leadUnsubUrl(token: string): string {
   return `${BASE}/api/email/unsubscribe?token=${encodeURIComponent(token)}`;
+}
+
+/** Markdown → plain paragraphs, trimmed to roughly `max` chars on a paragraph boundary. */
+export function dispatchExcerpt(md: string, max = 900): string[] {
+  const paras = md
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .split(/\n\s*\n/)
+    .map((p) => p.replace(/^#+\s*/gm, '').replace(/[*_`~]+/g, '').replace(/^\s*[-•]\s+/gm, '• ').replace(/[ \t]+/g, ' ').trim())
+    .filter(Boolean);
+  const out: string[] = [];
+  let n = 0;
+  for (const p of paras) {
+    if (n && n + p.length > max) break;
+    out.push(p.length > max ? `${p.slice(0, max).replace(/\s+\S*$/, '')}…` : p);
+    n += p.length;
+  }
+  return out;
+}
+
+/** The newest issue of a public dispatch: opening paragraphs + a link to the full issue. */
+export function dispatchReadEmail(
+  d: { name: string; newsletterId: string; runId: string; subject: string | null; content: string; date: string | null },
+  unsubUrl?: string,
+  weekly = false,
+): LeadEmail {
+  const lines: string[] = [];
+  if (d.subject) lines.push(d.subject, '');
+  lines.push(...dispatchExcerpt(d.content));
+  lines.push('', `Sign in free to get every ${d.name} issue as it comes out, and build one from the accounts you follow.`);
+  const subject = `${d.name}${weekly ? ': this week\'s latest issue' : ': the latest issue'}`;
+  return render(subject, lines, { label: 'Read the full issue', href: `${BASE}/newsletter/${d.newsletterId}/${d.runId}` }, unsubUrl);
 }

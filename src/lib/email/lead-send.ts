@@ -3,7 +3,7 @@
 // waitlist row id), handled by /api/email/unsubscribe.
 import { tickerMatchPatterns } from '@/lib/instruments';
 import { signUnsubscribeToken } from '@/lib/email/unsubscribe-token';
-import { leadUnsubUrl, marketReadEmail, tickerReadEmail, type LeadEmail, type LeadSource } from '@/lib/email/lead-read';
+import { dispatchReadEmail, leadUnsubUrl, marketReadEmail, tickerReadEmail, type LeadEmail, type LeadSource } from '@/lib/email/lead-read';
 
 export interface LeadRow { id?: string | null; email: string; source: LeadSource | string | null; subject: string | null }
 
@@ -25,6 +25,20 @@ export async function buildLeadEmail(lead: LeadRow, weekly = false, now = new Da
   if (lead.source === 'pulse') {
     const { GET } = await import('@/app/api/public/v1/macro/route');
     return marketReadEmail(await (await GET()).json(), unsub, weekly);
+  }
+  if (lead.source === 'dispatch' && lead.subject) {
+    const { getNewsletterById } = await import('@/lib/db/newsletters-v2');
+    const { getRunsByNewsletter } = await import('@/lib/db/newsletter-runs');
+    const nl = await getNewsletterById(lead.subject).catch(() => null);
+    if (!nl?.is_public) return null;
+    const run = (await getRunsByNewsletter(nl.id, 10)).find((r) => r.status === 'delivered' && r.content);
+    if (!run?.content) return null;
+    // Weekly: only when there's an issue the lead hasn't been sent yet (newer than ~a week).
+    if (weekly && run.generated_at && Date.parse(run.generated_at) < now.getTime() - 7 * 864e5) return null;
+    return dispatchReadEmail(
+      { name: nl.name, newsletterId: nl.id, runId: run.id, subject: run.subject ?? null, content: run.content, date: run.generated_at ?? null },
+      unsub, weekly,
+    );
   }
   return null;
 }

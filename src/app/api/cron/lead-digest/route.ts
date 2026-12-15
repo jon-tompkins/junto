@@ -5,7 +5,7 @@ import { sendLeadRead } from '@/lib/email/lead-send';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
-// Weekly (Mon 14:00 UTC): a short update for each ticker/pulse email lead that hasn't unsubscribed.
+// Weekly (Mon 14:00 UTC): a short update for each ticker/pulse/dispatch email lead that hasn't unsubscribed.
 // Skips leads younger than 5 days (they just got the initial read) and anyone sent in the last 6.
 export async function GET(req: NextRequest) {
   const secret = process.env.CRON_SECRET;
@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
   const sb = getSupabase();
   const now = Date.now();
   const { data, error } = await sb.from('waitlist').select('id, email, source, subject, created_at, last_digest_at')
-    .in('source', ['ticker', 'pulse']).is('unsubscribed_at', null)
+    .in('source', ['ticker', 'pulse', 'dispatch']).is('unsubscribed_at', null)
     .lte('created_at', new Date(now - 5 * 864e5).toISOString()).limit(500);
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
   const due = (data ?? []).filter((r) => !r.last_digest_at || Date.parse(r.last_digest_at) < now - 6 * 864e5);

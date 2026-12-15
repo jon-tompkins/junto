@@ -8,18 +8,22 @@ import { useSession } from 'next-auth/react';
 // organic traffic lands, and they had no way in). Only shown to signed-out visitors.
 // Clicks are logged as a virtual page view at /cta/<context>/<subject> through the
 // existing first-party tracker, so conversion = those rows ÷ views of the host pages.
-export function SignupCTA({ context, subject, compact = false, narrow = false }: {
-  context: 'ticker' | 'analyst' | 'calls' | 'pulse';
+export function SignupCTA({ context, subject, label, compact = false, narrow = false, fallback = null }: {
+  context: 'ticker' | 'analyst' | 'calls' | 'pulse' | 'dispatch';
   subject: string;
+  /** Display name when `subject` is an id (dispatch: subject = newsletter id, label = its name). */
+  label?: string;
   /** One-line version for placement near the top of a page (title + field + button, no blurb). */
   compact?: boolean;
   /** Compact in a narrow column (home hero): title above the field instead of beside it. */
   narrow?: boolean;
+  /** Rendered instead for signed-in visitors (default: nothing). */
+  fallback?: React.ReactNode;
 }) {
   const { status } = useSession();
   const [email, setEmail] = useState('');
   const [state, setState] = useState<'idle' | 'sending' | 'done' | 'error'>('idle');
-  if (status !== 'unauthenticated') return null;
+  if (status !== 'unauthenticated') return status === 'authenticated' ? <>{fallback}</> : null;
 
   const copy =
     context === 'calls'
@@ -31,6 +35,11 @@ export function SignupCTA({ context, subject, compact = false, narrow = false }:
       ? {
           title: `Get the $${subject} read by email`,
           blurb: `We'll send the current read on $${subject} now: trend phase, how tracked voices lean, and the most reliable voices on it. Sign in free to get it every morning.`,
+        }
+      : context === 'dispatch'
+      ? {
+          title: `Get ${label || 'this dispatch'} by email`,
+          blurb: "We'll send the latest issue now, then the newest one each week. Sign in free to get every issue as it comes out.",
         }
       : context === 'pulse'
       ? {
@@ -59,7 +68,7 @@ export function SignupCTA({ context, subject, compact = false, narrow = false }:
   // A full login wall converts nobody, so analyst, ticker and pulse pages get a one-field email
   // capture first. The email lands in `waitlist` tagged with the page; ticker and pulse signups are
   // sent the current read once (api/waitlist). Google sign-in stays one link away.
-  if (context === 'analyst' || context === 'ticker' || context === 'pulse') {
+  if (context === 'analyst' || context === 'ticker' || context === 'pulse' || context === 'dispatch') {
     async function submit(e: React.FormEvent) {
       e.preventDefault();
       setState('sending');
@@ -84,7 +93,7 @@ export function SignupCTA({ context, subject, compact = false, narrow = false }:
         <p className={`${gap} text-sm text-bull`}>
           {context === 'analyst'
             ? <>You&rsquo;re on the list. We&rsquo;ll email you when your brief is ready.</>
-            : <>Sent. Check your inbox for the read (and spam, just in case).</>}
+            : <>Sent. Check your inbox for the {context === 'dispatch' ? 'latest issue' : 'read'} (and spam, just in case).</>}
         </p>
       ) : (
         <form onSubmit={submit} className={`${gap} flex flex-col gap-2 sm:flex-row`}>
@@ -104,7 +113,7 @@ export function SignupCTA({ context, subject, compact = false, narrow = false }:
             disabled={state === 'sending'}
             className="shrink-0 rounded bg-brass px-4 py-2.5 text-sm font-semibold uppercase tracking-wide text-ink font-[var(--font-oswald)] disabled:opacity-60"
           >
-            {state === 'sending' ? 'Sending…' : context === 'analyst' ? 'Email me the brief' : 'Email me the read'}
+            {state === 'sending' ? 'Sending…' : context === 'analyst' ? 'Email me the brief' : context === 'dispatch' ? 'Email me the latest' : 'Email me the read'}
           </button>
         </form>
       );
