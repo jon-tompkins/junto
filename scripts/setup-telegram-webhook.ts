@@ -36,6 +36,7 @@ async function main() {
     { command: 'menu', description: 'Action buttons for common tasks' },
     { command: 'positions', description: 'Open positions + unrealized P&L' },
     { command: 'pnl', description: 'Realized today / 7d / all-time + equity' },
+    { command: 'balance', description: 'Balance, deposits/withdrawals, account P&L + trade stats' },
     { command: 'mandates', description: 'List your trading mandates' },
     { command: 'ticks', description: 'Recent tick-run activity' },
     { command: 'pause', description: 'Pause a mandate (/pause <name>)' },

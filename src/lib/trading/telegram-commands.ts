@@ -32,7 +32,7 @@ export function scopeToChat<T extends { telegram_chat_id?: string | null; status
   return active.length ? active : bound;
 }
 
-async function loadUserMandates(userId: string, opts: { activeOnly?: boolean; chatId?: number | string | null } = {}): Promise<Mandate[]> {
+export async function loadUserMandates(userId: string, opts: { activeOnly?: boolean; chatId?: number | string | null } = {}): Promise<Mandate[]> {
   const q = getSupabase().from('trading_mandates').select('*').eq('user_id', userId);
   if (opts.activeOnly) q.eq('status', 'active');
   const { data } = await q;
