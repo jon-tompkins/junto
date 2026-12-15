@@ -2,6 +2,7 @@ import { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { TopNav } from '@/components/top-nav';
+import { SignupCTA } from '@/components/signup-cta';
 import { markdownToHtml } from '@/lib/utils/markdown-client';
 import { getRunById } from '@/lib/db/newsletter-runs';
 import { getNewsletterById } from '@/lib/db/newsletters-v2';
@@ -111,16 +112,27 @@ export default async function DispatchIssuePage({
           dangerouslySetInnerHTML={{ __html: markdownToHtml(run.content || '') }}
         />
 
-        <div className="mt-10 p-5 rounded bg-surface border border-[rgb(var(--t-brass) / 0.28)]">
-          <p className="text-sm text-parchment/80 mb-3">
-            Get <span className="text-brass">{newsletter.name}</span> delivered — AI-synthesized from curated sources, daily.
-          </p>
-          <Link
-            href={`/newsletter/${id}`}
-            className="inline-block text-sm font-medium px-4 py-2 rounded bg-brass text-ink hover:bg-brasslit"
-          >
-            🔔 Subscribe
-          </Link>
+        {/* Signed-out readers get a one-field email capture (a login wall converts nobody);
+            signed-in readers keep the subscribe link. */}
+        <div className="mt-10">
+          <SignupCTA
+            context="dispatch"
+            subject={id}
+            label={newsletter.name}
+            fallback={
+              <div className="p-5 rounded bg-surface border border-[rgb(var(--t-brass) / 0.28)]">
+                <p className="text-sm text-parchment/80 mb-3">
+                  Get <span className="text-brass">{newsletter.name}</span> delivered — AI-synthesized from curated sources, daily.
+                </p>
+                <Link
+                  href={`/newsletter/${id}`}
+                  className="inline-block text-sm font-medium px-4 py-2 rounded bg-brass text-ink hover:bg-brasslit"
+                >
+                  🔔 Subscribe
+                </Link>
+              </div>
+            }
+          />
         </div>
       </main>
     </div>

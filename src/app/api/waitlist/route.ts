@@ -7,7 +7,7 @@ import { LEAD_SOURCES, type LeadSource } from '@/lib/email/lead-read';
 import { sendLeadRead } from '@/lib/email/lead-send';
 
 // Email capture from the signed-out signup block (ticker / analyst / calls pages, /pulse).
-// Ticker and pulse signups get the current read emailed right away (only on a fresh insert: a
+// Ticker, pulse and dispatch signups get the current read emailed right away (only on a fresh insert: a
 // repeat address gets nothing, so the form can't be used to mail-bomb someone), then a weekly
 // update from /api/cron/lead-digest until they unsubscribe.
 // Ops gets a Telegram ping per new lead (source + subject only, never the address).
@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
       await sendLeadRead({ id: row?.id, email: address, source: src, subject: subj }).catch((e) => console.error('[waitlist] read email failed', e instanceof Error ? e.message : e));
     });
 
-    return NextResponse.json({ success: true, emailed: src === 'ticker' || src === 'pulse' });
+    return NextResponse.json({ success: true, emailed: src === 'ticker' || src === 'pulse' || src === 'dispatch' });
   } catch (error) {
     console.error('Waitlist error:', error);
     return NextResponse.json({ error: 'Something went wrong' }, { status: 500 });
