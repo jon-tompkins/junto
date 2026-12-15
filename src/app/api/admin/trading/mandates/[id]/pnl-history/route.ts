@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getTradingAccess, getAccessibleMandate } from '@/lib/trading/access';
 import { getSupabase } from '@/lib/db/client';
+import { getHlAccount } from '@/lib/trading/hl-account';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +27,9 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
         body: JSON.stringify({ type: 'portfolio', user: mandate.hl_wallet_address }),
       });
       if (!r.ok) throw new Error(`HL ${r.status}`);
+      // Balance view (account value + money in/out) is optional: its failure
+      // must not take down the P/L chart.
+      const acct = await getHlAccount(mandate.hl_wallet_address, mandate.mode).catch(() => null);
       const byKey = new Map<string, any>(await r.json());
       const pick = (k: string): Series => {
         const h: Array<[number, string]> = byKey.get(k)?.pnlHistory || [];
@@ -35,6 +39,13 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
       return NextResponse.json({
         source: 'hl',
         ranges: { '1D': pick('perpDay'), '7D': pick('perpWeek'), '30D': pick('perpMonth'), All: pick('perpAllTime') },
+        balance: acct && {
+          ranges: acct.ranges,
+          balance: acct.balance, pnl: acct.pnl,
+          deposited: acct.deposited, withdrawn: acct.withdrawn, netDeposited: acct.netDeposited,
+          transfers: acct.transfers,
+          firstActivity: acct.firstActivity,
+        },
       });
     } catch (e: any) {
       return NextResponse.json({ error: String(e?.message || e) }, { status: 502 });

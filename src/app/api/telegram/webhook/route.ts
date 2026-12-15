@@ -8,6 +8,7 @@ import { buildPositionsMessage } from '@/lib/trading/positions-command';
 import { buildPositionsCard } from '@/lib/trading/positions-card';
 import { buildPnlCard } from '@/lib/trading/pnl-card';
 import { buildRosterCard } from '@/lib/trading/roster-card';
+import { buildBalanceMessage } from '@/lib/trading/balance-command';
 import { buildPortfolioCard } from '@/lib/trading/portfolio-card';
 
 async function sendPnl(userId: string, chatId: number | string, asText = false): Promise<void> {
@@ -161,6 +162,7 @@ async function handleUpdate(update: TelegramUpdate): Promise<NextResponse> {
               case 'positions': body = ''; break;
               case 'pnl':       body = await buildPnlMessage(userId, chatId); break;
               case 'mandates':  body = await buildMandatesMessage(userId, chatId); break;
+              case 'balance':   body = await buildBalanceMessage(userId, chatId); break;
               case 'ticks':     body = await buildTicksMessage(userId, chatId); break;
               default:          body = 'Unknown menu action.';
             }
@@ -221,6 +223,7 @@ async function handleUpdate(update: TelegramUpdate): Promise<NextResponse> {
             [
               { text: '🎯 Mandates',  callback_data: 'menu_mandates' },
               { text: '⚡ Ticks',      callback_data: 'menu_ticks' },
+              { text: '🏦 Balance',    callback_data: 'menu_balance' },
             ],
             [
               { text: '🌐 Open dashboard', url: 'https://myjunto.xyz/trading' },
@@ -252,6 +255,7 @@ async function handleUpdate(update: TelegramUpdate): Promise<NextResponse> {
       `/positions — open positions + unrealized P&amp;L (image; <code>/positions text</code> for detail)\n` +
       `/portfolio — allocation: equity, exposure %, margin, position weights (image)\n` +
       `/pnl — realized today/7d/all-time + equity\n` +
+      `/balance — balance, deposits/withdrawals, account P&amp;L + trade stats (also /history)\n` +
       `/roster — followed HL traders heat map (positions by coin)\n` +
       `/mandates — list your mandates\n` +
       `/ticks — recent tick-run activity\n` +
@@ -294,7 +298,7 @@ async function handleUpdate(update: TelegramUpdate): Promise<NextResponse> {
     return NextResponse.json({ ok: true });
   }
 
-  const tradingCmdMatch = /^\/(positions|pnl|portfolio|roster|mandates|ticks|pause|resume|close|kill)(?:@\w+)?(?:\s+(.+))?$/i.exec(text);
+  const tradingCmdMatch = /^\/(positions|pnl|balances?|history|portfolio|roster|mandates|ticks|pause|resume|close|kill)(?:@\w+)?(?:\s+(.+))?$/i.exec(text);
   if (tradingCmdMatch) {
     const cmd = tradingCmdMatch[1].toLowerCase();
     const arg = (tradingCmdMatch[2] || '').trim();
@@ -325,6 +329,8 @@ async function handleUpdate(update: TelegramUpdate): Promise<NextResponse> {
         case 'positions': body = ''; break;
         case 'pnl':       body = ''; break;
         case 'mandates':  body = await buildMandatesMessage(userId, chatId); break;
+        case 'balance': case 'balances': case 'history':
+                          body = await buildBalanceMessage(userId, chatId); break;
         case 'ticks':     body = await buildTicksMessage(userId, chatId); break;
         case 'pause':     body = await setMandateStatus(userId, arg, 'paused', chatId); break;
         case 'resume':    body = await setMandateStatus(userId, arg, 'active', chatId); break;
