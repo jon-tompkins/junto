@@ -1519,6 +1519,7 @@ function fmtHeld(from: string | null, to: string | null): string {
 // Closed perps trades: collateral committed (notional ÷ leverage) and PnL as a
 // return on that collateral, which is what the trade actually risked.
 function PerpsClosedTable({ trades, mandate }: { trades: Trade[]; mandate: any }) {
+  const [showAll, setShowAll] = useState(false);
   let totCollateral = 0;
   let totPnl = 0;
   const rows = trades.map(t => {
@@ -1533,32 +1534,33 @@ function PerpsClosedTable({ trades, mandate }: { trades: Trade[]; mandate: any }
   const totRoe = totCollateral ? (totPnl / totCollateral) * 100 : null;
   const pctStr = (n: number | null) => (n == null ? '—' : `${n >= 0 ? '+' : ''}${n.toFixed(1)}%`);
   return (
-    <table className="w-full text-xs font-mono min-w-[760px]">
+    <>
+    <table className="w-full text-xs font-mono sm:min-w-[760px]">
       <thead>
         <tr className="text-[10px] uppercase tracking-wider text-parchment/50 text-left border-b border-brass/28">
           <th className="px-1 py-1.5 font-normal">Coin</th>
-          <th className="px-1 py-1.5 font-normal text-right">Notional</th>
-          <th className="px-1 py-1.5 font-normal text-right">Lev</th>
-          <th className="px-1 py-1.5 font-normal text-right" title="Margin committed: notional ÷ leverage">Collateral</th>
-          <th className="px-1 py-1.5 font-normal text-right">Entry → Exit</th>
-          <th className="px-1 py-1.5 font-normal text-right">Held</th>
+          <th className="px-1 py-1.5 font-normal text-right hidden sm:table-cell">Notional</th>
+          <th className="px-1 py-1.5 font-normal text-right hidden sm:table-cell">Lev</th>
+          <th className="px-1 py-1.5 font-normal text-right hidden sm:table-cell" title="Margin committed: notional ÷ leverage">Collateral</th>
+          <th className="px-1 py-1.5 font-normal text-right hidden sm:table-cell">Entry → Exit</th>
+          <th className="px-1 py-1.5 font-normal text-right hidden sm:table-cell">Held</th>
           <th className="px-1 py-1.5 font-normal text-right">PnL</th>
           <th className="px-1 py-1.5 font-normal text-right" title="PnL ÷ collateral">ROE</th>
           <th className="px-1 py-1.5 font-normal text-right">Closed</th>
         </tr>
       </thead>
       <tbody>
-        {rows.map(({ t, notional, lev, levKnown, collateral, pnl, roe }) => (
+        {(showAll ? rows : rows.slice(0, 15)).map(({ t, notional, lev, levKnown, collateral, pnl, roe }) => (
           <tr key={t.id} className="border-t border-brass/14">
             <td className="px-1 py-2">
               <Link href={`/trading/trades/${t.id}`} className="text-brass hover:underline">{t.ticker}</Link>{' '}
               <span className={t.side === 'long' ? 'text-bull' : 'text-bear'}>{t.side === 'long' ? 'LONG' : 'SHORT'}</span>
             </td>
-            <td className="px-1 py-2 text-right text-parchment/70">{notional != null ? fmtUsd(notional) : '—'}<div className="text-[10px] text-parchment/45">{t.qty} {t.ticker}</div></td>
-            <td className="px-1 py-2 text-right text-parchment/70" title={levKnown ? undefined : 'Not recorded at entry; assumed mandate cap'}>{levKnown ? '' : '~'}{lev}x</td>
-            <td className="px-1 py-2 text-right text-parchment">{collateral != null ? fmtUsd(collateral) : '—'}</td>
-            <td className="px-1 py-2 text-right text-parchment/70">{px(t.entry_price)} → {px(t.exit_price)}</td>
-            <td className="px-1 py-2 text-right text-parchment/60">{fmtHeld(t.entry_at, t.exit_at)}</td>
+            <td className="px-1 py-2 text-right hidden sm:table-cell text-parchment/70">{notional != null ? fmtUsd(notional) : '—'}<div className="text-[10px] text-parchment/45">{t.qty} {t.ticker}</div></td>
+            <td className="px-1 py-2 text-right hidden sm:table-cell text-parchment/70" title={levKnown ? undefined : 'Not recorded at entry; assumed mandate cap'}>{levKnown ? '' : '~'}{lev}x</td>
+            <td className="px-1 py-2 text-right hidden sm:table-cell text-parchment">{collateral != null ? fmtUsd(collateral) : '—'}</td>
+            <td className="px-1 py-2 text-right hidden sm:table-cell text-parchment/70">{px(t.entry_price)} → {px(t.exit_price)}</td>
+            <td className="px-1 py-2 text-right hidden sm:table-cell text-parchment/60">{fmtHeld(t.entry_at, t.exit_at)}</td>
             <td className="px-1 py-2 text-right" style={{ color: plColor(pnl) }}>{pnl != null ? fmtUsd(pnl) : '—'}</td>
             <td className="px-1 py-2 text-right" style={{ color: plColor(roe) }}>{pctStr(roe)}</td>
             <td className="px-1 py-2 text-right text-parchment/50 whitespace-nowrap">{t.exit_at ? new Date(t.exit_at).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '—'}</td>
@@ -1568,17 +1570,25 @@ function PerpsClosedTable({ trades, mandate }: { trades: Trade[]; mandate: any }
       <tfoot>
         <tr className="border-t border-brass/28 text-parchment/70">
           <td className="px-1 py-2 uppercase text-[10px] tracking-wider">Total</td>
-          <td />
-          <td />
-          <td className="px-1 py-2 text-right">{fmtUsd(totCollateral)}</td>
-          <td />
-          <td />
+          <td className="hidden sm:table-cell" />
+          <td className="hidden sm:table-cell" />
+          <td className="px-1 py-2 text-right hidden sm:table-cell">{fmtUsd(totCollateral)}</td>
+          <td className="hidden sm:table-cell" />
+          <td className="hidden sm:table-cell" />
           <td className="px-1 py-2 text-right" style={{ color: plColor(totPnl) }}>{fmtUsd(totPnl)}</td>
           <td className="px-1 py-2 text-right" style={{ color: plColor(totRoe) }}>{pctStr(totRoe)}</td>
           <td />
         </tr>
       </tfoot>
     </table>
+    {rows.length > 15 && (
+      <button type="button" onClick={() => setShowAll(v => !v)}
+        className="mt-3 text-[11px] font-mono text-brass hover:underline">
+        {showAll ? 'Show fewer' : `Show all ${rows.length}`}
+      </button>
+    )}
+    <p className="sm:hidden mt-2 text-[10px] text-parchment/45 font-mono">Tap a coin for entry, exit, size and leverage.</p>
+    </>
   );
 }
 

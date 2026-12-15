@@ -101,7 +101,7 @@ export function PnlChart({ mandateId, sourceNote }: { mandateId: string; sourceN
               {series.length ? usd(hp ? hp[1] : last) : '—'}
             </div>
           )}
-          <div className="text-[10px] text-parchment/50 font-mono h-3">
+          <div className="text-[10px] text-parchment/50 font-mono min-h-3 leading-tight">
             {showBal
               ? (hb ? `${fmtTime(hb[0], range)} · start + deposits ${money(hb[2])} · gain ${usd(hb[1] - hb[2])}` : `dashed = ${range === 'All' ? 'net deposited' : 'start + deposits'} ${money(lastNet)} · gain ${usd(last - lastNet)}`)
               : hp ? fmtTime(hp[0], range) : (sourceNote || (data?.source === 'hl' ? 'perps P/L incl. unrealized, fees + funding · deposits excluded' : 'cumulative realized P/L'))}
