@@ -103,7 +103,7 @@ export function PnlChart({ mandateId, sourceNote }: { mandateId: string; sourceN
           )}
           <div className="text-[10px] text-parchment/50 font-mono h-3">
             {showBal
-              ? (hb ? `${fmtTime(hb[0], range)} · net in ${money(hb[2])} · P/L ${usd(hb[1] - hb[2])}` : `net in ${money(lastNet)} (dashed) · P/L ${usd(last - lastNet)} this range`)
+              ? (hb ? `${fmtTime(hb[0], range)} · start + deposits ${money(hb[2])} · gain ${usd(hb[1] - hb[2])}` : `dashed = ${range === 'All' ? 'net deposited' : 'start + deposits'} ${money(lastNet)} · gain ${usd(last - lastNet)}`)
               : hp ? fmtTime(hp[0], range) : (sourceNote || (data?.source === 'hl' ? 'perps P/L incl. unrealized, fees + funding · deposits excluded' : 'cumulative realized P/L'))}
           </div>
         </div>
@@ -144,7 +144,7 @@ export function PnlChart({ mandateId, sourceNote }: { mandateId: string; sourceN
             {[geo.hi - (geo.hi - geo.lo) * 0.08, geo.lo + (geo.hi - geo.lo) * 0.08].map((v, i) => (
               <g key={i}>
                 <line x1={padL} x2={width - padR} y1={geo.y(v)} y2={geo.y(v)} stroke="rgb(var(--t-parchment))" strokeOpacity={0.06} />
-                <text x={padL - 6} y={geo.y(v) + 3} textAnchor="end" fontSize={10} fill="rgb(var(--t-parchment))" fillOpacity={0.45} fontFamily="monospace">{usd(v)}</text>
+                <text x={padL - 6} y={geo.y(v) + 3} textAnchor="end" fontSize={10} fill="rgb(var(--t-parchment))" fillOpacity={0.45} fontFamily="monospace">{showBal ? money(v) : usd(v)}</text>
               </g>
             ))}
             {!showBal && (<>
