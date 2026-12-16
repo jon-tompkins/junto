@@ -9,6 +9,7 @@ import { buildPositionsCard } from '@/lib/trading/positions-card';
 import { buildPnlCard } from '@/lib/trading/pnl-card';
 import { buildRosterCard } from '@/lib/trading/roster-card';
 import { buildBalanceMessage } from '@/lib/trading/balance-command';
+import { buildBalanceCard } from '@/lib/trading/balance-card';
 import { buildPortfolioCard } from '@/lib/trading/portfolio-card';
 
 async function sendPnl(userId: string, chatId: number | string, asText = false): Promise<void> {
@@ -19,6 +20,17 @@ async function sendPnl(userId: string, chatId: number | string, asText = false):
     } catch (err) { console.error('[pnl card]', err); }
   }
   await sendTelegramMessage(chatId, await buildPnlMessage(userId, chatId));
+}
+
+// Image first; text fallback on render failure or `/balance text`.
+async function sendBalance(userId: string, chatId: number | string, asText = false): Promise<void> {
+  if (!asText) {
+    try {
+      const card = await buildBalanceCard(userId, chatId);
+      if (card) { await sendTelegramPhoto(chatId, card.png, card.caption); return; }
+    } catch (err) { console.error('[balance card]', err); }
+  }
+  await sendTelegramMessage(chatId, await buildBalanceMessage(userId, chatId));
 }
 
 async function sendPortfolio(userId: string, chatId: number | string): Promise<void> {
@@ -158,6 +170,7 @@ async function handleUpdate(update: TelegramUpdate): Promise<NextResponse> {
             if (action === 'positions') { await sendPositions(userId, chatId); return NextResponse.json({ ok: true }); }
             if (action === 'pnl') { await sendPnl(userId, chatId); return NextResponse.json({ ok: true }); }
             if (action === 'portfolio') { await sendPortfolio(userId, chatId); return NextResponse.json({ ok: true }); }
+            if (action === 'balance') { await sendBalance(userId, chatId); return NextResponse.json({ ok: true }); }
             switch (action) {
               case 'positions': body = ''; break;
               case 'pnl':       body = await buildPnlMessage(userId, chatId); break;
@@ -255,7 +268,7 @@ async function handleUpdate(update: TelegramUpdate): Promise<NextResponse> {
       `/positions — open positions + unrealized P&amp;L (image; <code>/positions text</code> for detail)\n` +
       `/portfolio — allocation: equity, exposure %, margin, position weights (image)\n` +
       `/pnl — realized today/7d/all-time + equity\n` +
-      `/balance — balance, deposits/withdrawals, account P&amp;L + trade stats (also /history)\n` +
+      `/balance — balance card: deposits/withdrawals, account P&amp;L, trade stats (<code>/balance text</code> for text; also /history)\n` +
       `/roster — followed HL traders heat map (positions by coin)\n` +
       `/mandates — list your mandates\n` +
       `/ticks — recent tick-run activity\n` +
@@ -325,6 +338,7 @@ async function handleUpdate(update: TelegramUpdate): Promise<NextResponse> {
         return NextResponse.json({ ok: true });
       }
       if (cmd === 'pnl') { await sendPnl(userId, chatId, /^text$/i.test(arg)); return NextResponse.json({ ok: true }); }
+      if (cmd === 'balance' || cmd === 'balances' || cmd === 'history') { await sendBalance(userId, chatId, /^text$/i.test(arg)); return NextResponse.json({ ok: true }); }
       switch (cmd) {
         case 'positions': body = ''; break;
         case 'pnl':       body = ''; break;

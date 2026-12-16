@@ -74,9 +74,19 @@ export function hlLines(a: HlAccount, mandateCreatedAt?: string | null): string[
   return lines;
 }
 
-export async function buildBalanceMessage(userId: string, chatId?: number | string | null): Promise<string> {
+export interface BalanceGroup {
+  mandates: Mandate[];
+  broker: string; mode: string;
+  hl: HlAccount | null;           // Hyperliquid account history (null for Alpaca)
+  equity: number | null;          // Alpaca balance when hl is null
+  error: string | null;
+  stats: Array<{ name: string; stats: TradeStats }>;
+}
+
+/** Everything /balance shows, one entry per broker account (shared accounts grouped). */
+export async function loadBalanceGroups(userId: string, chatId?: number | string | null): Promise<BalanceGroup[]> {
   const mandates = (await loadUserMandates(userId, { chatId })).filter((m) => m.status !== 'archived');
-  if (!mandates.length) return '<b>No mandates.</b>';
+  if (!mandates.length) return [];
 
   const { data: rows } = await getSupabase()
     .from('trades')
@@ -90,27 +100,39 @@ export async function buildBalanceMessage(userId: string, chatId?: number | stri
   const groups = new Map<string, Mandate[]>();
   for (const m of mandates) groups.set(acctKey(m), [...(groups.get(acctKey(m)) || []), m]);
 
-  const blocks = await Promise.all([...groups.values()].map(async (ms) => {
+  return Promise.all([...groups.values()].map(async (ms) => {
     const m = ms[0];
-    const head = `<b>💼 ${ms.map((x) => esc(x.name)).join(' + ')}</b>  <i>${m.broker} · ${m.mode}</i>`;
-    const out = [head];
+    const g: BalanceGroup = {
+      mandates: ms, broker: m.broker, mode: m.mode, hl: null, equity: null, error: null,
+      stats: ms.map((x) => ({ name: x.name, stats: tradeStats(byMandate.get(x.id) || []) })),
+    };
     try {
-      if (m.broker === 'hyperliquid' && m.hl_wallet_address) {
-        out.push(...hlLines(await getHlAccount(m.hl_wallet_address, m.mode), (m as any).created_at));
-      } else {
-        const acct = await alpacaForMandate(m).getAccount();
-        out.push(`Balance  <b>${money(Number(acct.equity) || 0)}</b>${ms.length > 1 ? ' <i>(shared account)</i>' : ''}`);
-        out.push(`<i>Deposit/withdrawal history is Hyperliquid-only for now${m.mode === 'paper' ? ' (paper account)' : ''}.</i>`);
-      }
+      if (m.broker === 'hyperliquid' && m.hl_wallet_address) g.hl = await getHlAccount(m.hl_wallet_address, m.mode);
+      else g.equity = Number((await alpacaForMandate(m).getAccount()).equity) || 0;
     } catch (e: any) {
-      out.push(`⚠️ Account data unavailable: ${esc(String(e?.message || e).slice(0, 120))}`);
+      g.error = String(e?.message || e).slice(0, 120);
     }
-    for (const x of ms) {
+    return g;
+  }));
+}
+
+export async function buildBalanceMessage(userId: string, chatId?: number | string | null): Promise<string> {
+  const groups = await loadBalanceGroups(userId, chatId);
+  if (!groups.length) return '<b>No mandates.</b>';
+  const blocks = groups.map((g) => {
+    const ms = g.mandates, m = ms[0];
+    const out = [`<b>💼 ${ms.map((x) => esc(x.name)).join(' + ')}</b>  <i>${m.broker} · ${m.mode}</i>`];
+    if (g.error) out.push(`⚠️ Account data unavailable: ${esc(g.error)}`);
+    else if (g.hl) out.push(...hlLines(g.hl, (m as any).created_at));
+    else {
+      out.push(`Balance  <b>${money(g.equity || 0)}</b>${ms.length > 1 ? ' <i>(shared account)</i>' : ''}`);
+      out.push(`<i>Deposit/withdrawal history is Hyperliquid-only for now${m.mode === 'paper' ? ' (paper account)' : ''}.</i>`);
+    }
+    for (const x of g.stats) {
       if (ms.length > 1) out.push(`<u>${esc(x.name)}</u>`);
-      out.push(...statsLines(tradeStats(byMandate.get(x.id) || [])));
+      out.push(...statsLines(x.stats));
     }
     return out.join('\n');
-  }));
-
+  });
   return blocks.join('\n\n') + '\n\n<i>Account P&amp;L is the exchange\'s number (incl. unrealized, fees, funding). Bot trades = closed trades this app placed.</i>';
 }
