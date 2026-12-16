@@ -174,6 +174,8 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
   const [perfRefs, setPerfRefs] = useState<Record<string, { d1: number | null; w1: number | null; y1: number | null }>>({});
   const [signals, setSignals] = useState<Signal[]>([]);
   const [ticks, setTicks] = useState<TickRun[]>([]);
+  // Phones: signals list was ~8k px (2/3 of the page); show 15, expand on tap.
+  const [showAllSignals, setShowAllSignals] = useState(false);
   const [loading, setLoading] = useState(true);
   const [plPct, setPlPct] = useState(false); // header P/L stats: false = $, true = % of cost basis
   const [editing, setEditing] = useState(false);
@@ -1329,7 +1331,7 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
             <>
             {/* Phones: card stack — the 6-col table squeezed Reason into a ~40px column (≈200px-tall rows, Decision clipped) */}
             <ul className="sm:hidden divide-y divide-brass/18">
-              {signals.map(s => (
+              {(showAllSignals ? signals : signals.slice(0, 15)).map(s => (
                 <li key={s.id} className="py-3">
                   <div className="flex items-baseline gap-2 text-sm">
                     <span className="font-mono text-parchment">{s.ticker}</span>
@@ -1346,6 +1348,12 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
                 </li>
               ))}
             </ul>
+            {signals.length > 15 && (
+              <button type="button" onClick={() => setShowAllSignals(v => !v)}
+                className="sm:hidden mt-3 text-[11px] font-mono text-brass hover:underline">
+                {showAllSignals ? 'Show fewer' : `Show all ${signals.length}`}
+              </button>
+            )}
             <div className="hidden sm:block overflow-x-auto -mx-5 px-5">
             <table className="w-full text-sm min-w-[560px]">
               <thead className="text-left text-xs uppercase text-parchment/45 border-b border-brass/28 font-[var(--font-oswald)]">
