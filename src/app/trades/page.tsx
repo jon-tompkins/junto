@@ -26,6 +26,20 @@ interface Trade {
   junto_ids: string[];
 }
 
+// CVX/CAKE are both a stock and a coin. The batch returns the token price under
+// `<T>~CRYPTO`; mark each call on whichever series its entry came from (token
+// ~$2 vs stock ~$200), otherwise a Convex call shows +10,000% against Chevron.
+function markFor(t: Trade, prices: Record<string, number | null>): number | null {
+  const key = t.ticker.toUpperCase();
+  const stock = prices[key] ?? prices[t.ticker] ?? null;
+  const token = prices[key + '~CRYPTO'] ?? null;
+  if (token == null) return stock;
+  if (stock == null) return t.asset_class === 'crypto' ? token : null;
+  const e = t.entry_price;
+  if (!e || !(e > 0)) return t.asset_class === 'crypto' ? token : stock;
+  return Math.abs(Math.log(e / token)) < Math.abs(Math.log(e / stock)) ? token : stock;
+}
+
 type AssetFilter = 'all' | 'equity' | 'crypto' | 'sector';
 type SortKey = 'return' | 'conviction' | 'days' | 'ticker' | 'source';
 
@@ -114,7 +128,7 @@ export default function TradesPage() {
     () =>
       trades.map((t) => {
         if (t.status === 'closed') return { ...t, ret: t.return_pct };
-        const px = prices[t.ticker.toUpperCase()] ?? prices[t.ticker] ?? null;
+        const px = markFor(t, prices);
         const sign = t.stance === 'bearish' ? -1 : 1;
         const ret = px != null && t.entry_price ? ((px - t.entry_price) / t.entry_price) * 100 * sign : null;
         return { ...t, ret, current: px };
