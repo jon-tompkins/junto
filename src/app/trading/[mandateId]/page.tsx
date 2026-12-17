@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, use } from 'react';
+import { useEffect, useMemo, useState, use } from 'react';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -74,6 +74,36 @@ interface Signal {
   decision_reason: string | null;
   tick_at: string;
 }
+
+// Display row for Recent signals: the log is append-only, so one idea can land
+// as several rows. Catch-up writes a "candidate" row (stored as skipped_guideline,
+// really "sent to decide") seconds before the outcome row, and back-to-back
+// event ticks can log the same skip twice. Fold both so each idea reads once.
+type SignalRow = Signal & { count: number; viaCatchUp: boolean };
+const isCatchUpCandidate = (s: Signal) => /^catch-up candidate/i.test(s.decision_reason || '');
+function collapseSignals(signals: Signal[]): SignalRow[] {
+  const sorted = [...signals].sort((a, b) => Date.parse(b.tick_at) - Date.parse(a.tick_at));
+  const out: SignalRow[] = [];
+  const oldest = new Map<SignalRow, number>(); // oldest tick folded into each row
+  for (const s of sorted) {
+    const t = Date.parse(s.tick_at);
+    if (isCatchUpCandidate(s)) {
+      // Outcome rows are newer, so they're already in `out`.
+      const outcome = out.find(r => !isCatchUpCandidate(r) && r.ticker === s.ticker && r.direction === s.direction
+        && (oldest.get(r) ?? 0) - t >= 0 && (oldest.get(r) ?? 0) - t <= 10 * 60_000);
+      if (outcome) { outcome.viaCatchUp = true; continue; }
+    }
+    const dup = out.find(r => r.ticker === s.ticker && r.direction === s.direction && r.decision === s.decision
+      && r.decision_reason === s.decision_reason && r.conviction === s.conviction
+      && (oldest.get(r) ?? 0) - t <= 2 * 60_000);
+    if (dup) { dup.count += 1; oldest.set(dup, t); continue; }
+    const row: SignalRow = { ...s, count: 1, viaCatchUp: false };
+    oldest.set(row, t);
+    out.push(row);
+  }
+  return out;
+}
+const signalDecisionLabel = (s: Signal) => (isCatchUpCandidate(s) ? 'sent to decide' : s.decision);
 
 interface TickRun {
   id: string;
@@ -174,6 +204,7 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
   const [perfRefs, setPerfRefs] = useState<Record<string, { d1: number | null; w1: number | null; y1: number | null }>>({});
   const [signals, setSignals] = useState<Signal[]>([]);
   const [ticks, setTicks] = useState<TickRun[]>([]);
+  const signalRows = useMemo(() => collapseSignals(signals), [signals]);
   // Phones: signals list was ~8k px (2/3 of the page); show 15, expand on tap.
   const [showAllSignals, setShowAllSignals] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -1331,7 +1362,7 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
             <>
             {/* Phones: card stack — the 6-col table squeezed Reason into a ~40px column (≈200px-tall rows, Decision clipped) */}
             <ul className="sm:hidden divide-y divide-brass/18">
-              {(showAllSignals ? signals : signals.slice(0, 15)).map(s => (
+              {(showAllSignals ? signalRows : signalRows.slice(0, 15)).map(s => (
                 <li key={s.id} className="py-3">
                   <div className="flex items-baseline gap-2 text-sm">
                     <span className="font-mono text-parchment">{s.ticker}</span>
@@ -1342,16 +1373,18 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
                     <span className="ml-auto text-[11px] text-parchment/45 whitespace-nowrap">{new Date(s.tick_at).toLocaleString([], { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
                   </div>
                   <div className="mt-1 text-xs text-parchment/70 [overflow-wrap:anywhere]">
-                    <span className="uppercase tracking-wider text-[10px] text-brass/80 mr-1.5">{s.decision}</span>
+                    <span className="uppercase tracking-wider text-[10px] text-brass/80 mr-1.5">{signalDecisionLabel(s)}</span>
+                    {s.count > 1 && <span className="font-mono text-[10px] text-parchment/45 mr-1.5">×{s.count}</span>}
+                    {s.viaCatchUp && <span className="text-[10px] text-parchment/45 mr-1.5">via catch-up</span>}
                     {s.decision_reason && <span className="text-parchment/60">{s.decision_reason}</span>}
                   </div>
                 </li>
               ))}
             </ul>
-            {signals.length > 15 && (
+            {signalRows.length > 15 && (
               <button type="button" onClick={() => setShowAllSignals(v => !v)}
                 className="sm:hidden mt-3 text-[11px] font-mono text-brass hover:underline">
-                {showAllSignals ? 'Show fewer' : `Show all ${signals.length}`}
+                {showAllSignals ? 'Show fewer' : `Show all ${signalRows.length}`}
               </button>
             )}
             <div className="hidden sm:block overflow-x-auto -mx-5 px-5">
@@ -1367,13 +1400,17 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
                 </tr>
               </thead>
               <tbody>
-                {signals.map(s => (
+                {signalRows.map(s => (
                   <tr key={s.id} className="border-b border-brass/18 last:border-0">
                     <td className="py-2 pr-4 text-xs text-parchment/60 whitespace-nowrap">{new Date(s.tick_at).toLocaleString()}</td>
                     <td className="py-2 pr-4 font-mono text-parchment">{s.ticker}</td>
                     <td className="py-2 pr-4 text-parchment/60">{s.direction || '—'}</td>
                     <td className="py-2 pr-4 text-parchment/60">{s.conviction ?? '—'}</td>
-                    <td className="py-2 pr-4 text-xs text-parchment/70">{s.decision}</td>
+                    <td className="py-2 pr-4 text-xs text-parchment/70">
+                      {signalDecisionLabel(s)}
+                      {s.count > 1 && <span className="ml-1.5 font-mono text-parchment/45">×{s.count}</span>}
+                      {s.viaCatchUp && <span className="block text-[10px] text-parchment/45">via catch-up</span>}
+                    </td>
                     <td className="py-2 text-xs text-parchment/60">{s.decision_reason || ''}</td>
                   </tr>
                 ))}
