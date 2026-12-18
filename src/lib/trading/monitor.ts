@@ -149,7 +149,7 @@ export async function monitorMandate(mandate: Mandate): Promise<{
       await getSupabase().from('trade_amendments').update({ status: 'skipped' }).eq('trade_id', trade.id).eq('status', 'pending');
       try {
         const pnl = realized != null ? `${realized >= 0 ? '+' : '-'}$${Math.abs(realized).toFixed(2)}` : 'n/a';
-        await notifyClose(mandate, trade, { exitPrice: exitPrice ?? null, pnl: realized, closedAt: hlFill?.at ?? null, caption: `🔔 <b>${mandate.name}</b>: ${trade.ticker} ${String(trade.side).toUpperCase()} closed${exitPrice ? ` @ ${Number(exitPrice) >= 1000 ? Number(exitPrice).toFixed(1) : Number(exitPrice) >= 1 ? Number(exitPrice).toFixed(2) : Number(exitPrice).toPrecision(4)}` : ''} · P&amp;L <b>${pnl}</b>\n<i>stop / exit filled on the exchange</i>` });
+        await notifyClose(mandate, trade, { exitPrice: exitPrice ?? null, pnl: realized, closedAt: hlFill?.at ?? null, closedQty: hlFill?.sz ?? null, caption: `🔔 <b>${mandate.name}</b>: ${trade.ticker} ${String(trade.side).toUpperCase()} closed${exitPrice ? ` @ ${Number(exitPrice) >= 1000 ? Number(exitPrice).toFixed(1) : Number(exitPrice) >= 1 ? Number(exitPrice).toFixed(2) : Number(exitPrice).toPrecision(4)}` : ''} · P&amp;L <b>${pnl}</b>\n<i>stop / exit filled on the exchange</i>` });
       } catch { /* notification is best-effort */ }
       continue;
     }
@@ -215,7 +215,7 @@ async function writeDailyEntry(
 
 // Actual closing fills for a Hyperliquid trade since entry: size-weighted avg
 // price, last fill time, and closedPnl net of fees. Null if unavailable.
-async function hlCloseFill(mandate: any, trade: any): Promise<{ price: number; at: string; pnl: number; fees: number } | null> {
+async function hlCloseFill(mandate: any, trade: any): Promise<{ price: number; at: string; pnl: number; fees: number; sz: number } | null> {
   if (mandate.broker !== 'hyperliquid' || !mandate.hl_wallet_address) return null;
   try {
     const url = mandate.mode === 'live' ? 'https://api.hyperliquid.xyz/info' : 'https://api.hyperliquid-testnet.xyz/info';
@@ -236,6 +236,6 @@ async function hlCloseFill(mandate: any, trade: any): Promise<{ price: number; a
     const fees = mine.reduce((a: number, f: any) => a + Number(f.fee || 0), 0);
     const pnl = mine.reduce((a: number, f: any) => a + Number(f.closedPnl || 0), 0) - fees;
     const at = new Date(Math.max(...closes.map((f: any) => Number(f.time)))).toISOString();
-    return { price, at, pnl, fees };
+    return { price, at, pnl, fees, sz };
   } catch { return null; }
 }

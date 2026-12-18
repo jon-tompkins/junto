@@ -17,3 +17,9 @@ test('closeStats: no pnl falls back to levered move; losses are negative', () =>
   assert.ok(Math.abs(s.roe! + 0.5) < 1e-9);
   assert.equal(fmtPct(s.roe!), '−50.0%');
 });
+
+test('closeStats: trims count toward margin via closedQty (no ROE inflation)', () => {
+  const t = { ticker: 'BTC', side: 'short', qty: 0.00795, leverage: 10, execution_price: 46210 };
+  const s = closeStats(t, 45000, 20, null, 0.02223);
+  assert.ok(Math.abs(s.roe! - 20 / ((46210 * 0.02223) / 10)) < 1e-9);
+});

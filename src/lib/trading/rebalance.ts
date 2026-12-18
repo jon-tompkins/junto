@@ -27,7 +27,21 @@ const MIN_ORDER_NOTIONAL = 10;
 const MIN_GAP_MS = 2 * 3_600_000;
 const FLOOR_OF_BASELINE = 0.25;
 
-export interface RebalanceResult { ticker: string; action: string; detail?: string }
+export interface RebalanceResult { ticker: string; action: string; detail?: string; realized?: number }
+
+const TAKER_FEE = 0.00045;
+
+// P&L locked in by a reduce-only trim: gross on the closed slice minus the exit taker fee,
+// plus return on the margin that slice used.
+export function trimPnl(a: { side: string; avgEntry: number; exitPx: number; qty: number; leverage: number; remainingMargin: number | null }): { pnl: number; roe: number; text: string } | null {
+  if (!(a.avgEntry > 0) || !(a.exitPx > 0) || !(a.qty > 0)) return null;
+  const dir = a.side === 'short' ? -1 : 1;
+  const pnl = (a.exitPx - a.avgEntry) * a.qty * dir - a.exitPx * a.qty * TAKER_FEE;
+  const roe = pnl / ((a.avgEntry * a.qty) / Math.max(1, a.leverage));
+  const sign = pnl >= 0 ? '+' : '−';
+  const text = `locked ${sign}$${Math.abs(pnl).toFixed(2)} (${sign}${Math.abs(roe * 100).toFixed(0)}% on trimmed margin)${a.remainingMargin != null ? ` · $${a.remainingMargin.toFixed(0)} margin still open` : ''}`;
+  return { pnl, roe, text };
+}
 
 interface AggState { alignedN: number; conflictN: number; netNotional: number }
 
@@ -164,12 +178,18 @@ export async function rebalanceMandate(mandate: Mandate, accountEquity: number, 
       if (adding) patch.stop_order_id = null;
       if (Object.keys(patch).length) await supabase.from('trades').update(patch).eq('id', t.id);
 
+      // A trim realizes P&L on the slice it closes; report it so the scale-down
+      // reads like a partial close (the final close card sums all closing fills).
+      const trim = adding ? null : trimPnl({
+        side: t.side, avgEntry: Number(pos.avg_entry_price) || Number(t.entry_price), exitPx: Number(order.filled_avg_price),
+        qty: Number(order.filled_qty), leverage, remainingMargin: np ? (Number(np.qty) * mark) / leverage : null,
+      });
       await addJournalEntry({
         tradeId: t.id,
         kind: 'note',
-        content: `${RESIZE_TAG} ${adding ? 'Scaled UP' : 'Scaled DOWN'} ${coin} margin $${curMargin.toFixed(0)} → ~$${target.toFixed(0)} (${why}); filled ${Number(order.filled_qty)} @ ${order.filled_avg_price ?? 'n/a'}.`,
+        content: `${RESIZE_TAG} ${adding ? 'Scaled UP' : 'Scaled DOWN'} ${coin} margin $${curMargin.toFixed(0)} → ~$${target.toFixed(0)} (${why}); filled ${Number(order.filled_qty)} @ ${order.filled_avg_price ?? 'n/a'}${trim ? `; ${trim.text}` : ''}.`,
       });
-      out.push({ ticker: coin, action: adding ? 'scaled_up' : 'scaled_down', detail: why });
+      out.push({ ticker: coin, action: adding ? 'scaled_up' : 'scaled_down', detail: trim ? `${trim.text}\n${why}` : why, realized: trim?.pnl });
     } catch (e) {
       out.push({ ticker: coin, action: 'error', detail: e instanceof Error ? e.message.slice(0, 160) : String(e) });
     }

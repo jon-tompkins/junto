@@ -16,12 +16,14 @@ export interface CloseStats {
   closedAt: string | null;
 }
 
-export function closeStats(trade: any, exitPrice: number | null, pnl: number | null, closedAt?: string | null): CloseStats {
+// closedQty = total size closed over the trade's life (trims + final exit). When it is larger
+// than the row's qty (scale-downs shrink the row), ROE uses it so trims aren't counted twice.
+export function closeStats(trade: any, exitPrice: number | null, pnl: number | null, closedAt?: string | null, closedQty?: number | null): CloseStats {
   const side: 'long' | 'short' = trade.side === 'short' ? 'short' : 'long';
   // entry_price is stored rounded; the fill price is more precise when we have it.
   const entry = Number(trade.execution_price) || Number(trade.entry_price) || null;
   const exit = exitPrice != null && Number(exitPrice) > 0 ? Number(exitPrice) : null;
-  const qty = Math.abs(Number(trade.qty) || 0);
+  const qty = Math.max(Math.abs(Number(trade.qty) || 0), Number(closedQty) || 0);
   const lev = Number(trade.leverage) > 0 ? Number(trade.leverage) : null;
   const notional = entry && qty ? entry * qty : null;
   const margin = notional ? notional / (lev || 1) : null;
@@ -101,11 +103,11 @@ export async function renderCloseCard(s: CloseStats, mandateName: string): Promi
 
 // Post the close as a card with the usual text as its caption; falls back to
 // the plain text message if rendering or the photo upload fails.
-export async function notifyClose(mandate: Mandate, trade: any, opts: { exitPrice: number | null; pnl: number | null; closedAt?: string | null; caption: string }): Promise<void> {
+export async function notifyClose(mandate: Mandate, trade: any, opts: { exitPrice: number | null; pnl: number | null; closedAt?: string | null; closedQty?: number | null; caption: string }): Promise<void> {
   const chat = mandate.telegram_chat_id || (await getUserTelegramChatId(mandate.user_id));
   if (!chat) return;
   try {
-    const s = closeStats(trade, opts.exitPrice, opts.pnl, opts.closedAt);
+    const s = closeStats(trade, opts.exitPrice, opts.pnl, opts.closedAt, opts.closedQty);
     const caption = s.roe != null ? `${opts.caption}\nReturn on margin <b>${fmtPct(s.roe)}</b>${s.heldMs != null ? ` · held ${fmtHeld(s.heldMs)}` : ''}` : opts.caption;
     await sendTelegramPhoto(chat, await renderCloseCard(s, mandate.name), caption);
   } catch (e) {
