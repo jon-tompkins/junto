@@ -693,7 +693,7 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
       for (const r of rb) {
         if (r.action === 'error') result.errors.push(`rebalance ${r.ticker}: ${r.detail}`);
         else if (r.action === 'scaled_up' || r.action === 'scaled_down') {
-          await notifyMandate(mandate, `📐 ${r.action === 'scaled_up' ? 'Scaled up' : 'Scaled down'} ${r.ticker} — ${r.detail}`).catch(() => {});
+          await notifyMandate(mandate, r.action === 'scaled_up' ? `📐 Scaled up ${r.ticker} — ${r.detail}` : `📐 Trimmed ${r.ticker} — ${r.detail}`).catch(() => {});
         }
       }
     }
