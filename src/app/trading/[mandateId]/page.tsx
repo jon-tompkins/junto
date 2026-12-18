@@ -1497,17 +1497,17 @@ function PerpsPanel({ perps, mandate, tradeIdByCoin }: { perps: PerpsSnapshot | 
           </div>
           {perps.positions.length > 0 && (
             <div className="overflow-x-auto mt-5 -mx-1">
-              <table className="w-full text-xs font-mono min-w-[720px]">
+              <table className="w-full text-xs font-mono min-w-0 sm:min-w-[720px]">
                 <thead>
                   <tr className="text-[10px] uppercase tracking-wider text-parchment/50 text-left">
                     <th className="px-1 py-1.5 font-normal">Coin</th>
-                    <th className="px-1 py-1.5 font-normal text-right">Size</th>
-                    <th className="px-1 py-1.5 font-normal text-right">Entry → Mark</th>
-                    <th className="px-1 py-1.5 font-normal text-right">Lev · Margin</th>
+                    <th className="px-1 py-1.5 font-normal text-right hidden sm:table-cell">Size</th>
+                    <th className="px-1 py-1.5 font-normal text-right hidden sm:table-cell">Entry → Mark</th>
+                    <th className="px-1 py-1.5 font-normal text-right hidden sm:table-cell">Lev · Margin</th>
                     <th className="px-1 py-1.5 font-normal text-right">uPnL · ROE</th>
-                    <th className="px-1 py-1.5 font-normal text-right">Funding</th>
+                    <th className="px-1 py-1.5 font-normal text-right hidden sm:table-cell">Funding</th>
                     <th className="px-1 py-1.5 font-normal text-right">Stop</th>
-                    <th className="px-1 py-1.5 font-normal text-right">Liq</th>
+                    <th className="px-1 py-1.5 font-normal text-right hidden sm:table-cell">Liq</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1518,14 +1518,15 @@ function PerpsPanel({ perps, mandate, tradeIdByCoin }: { perps: PerpsSnapshot | 
                           ? <Link href={`/trading/trades/${tradeIdByCoin[p.coin.toUpperCase()]}`} className="text-brass hover:underline">{p.coin}</Link>
                           : <span className="text-parchment">{p.coin}</span>}{' '}
                         <span className={p.side === 'long' ? 'text-bull' : 'text-bear'}>{p.side === 'long' ? 'LONG' : 'SHORT'}</span>
+                        <div className="sm:hidden text-[10px] text-parchment/45">{fmtUsd(p.value)} · {p.leverage}x · {px(p.entry)} → {px(p.mark)}</div>
                       </td>
-                      <td className="px-1 py-2 text-right text-parchment/80">{fmtUsd(p.value)}<div className="text-[10px] text-parchment/45">{p.size} {p.coin}</div></td>
-                      <td className="px-1 py-2 text-right text-parchment/80">{px(p.entry)} → {px(p.mark)}</td>
-                      <td className="px-1 py-2 text-right text-parchment/80">{p.leverage}x {p.leverage_type}<div className="text-[10px] text-parchment/45">{fmtUsd(p.margin_used)}</div></td>
+                      <td className="px-1 py-2 text-right hidden sm:table-cell text-parchment/80">{fmtUsd(p.value)}<div className="text-[10px] text-parchment/45">{p.size} {p.coin}</div></td>
+                      <td className="px-1 py-2 text-right hidden sm:table-cell text-parchment/80">{px(p.entry)} → {px(p.mark)}</td>
+                      <td className="px-1 py-2 text-right hidden sm:table-cell text-parchment/80">{p.leverage}x {p.leverage_type}<div className="text-[10px] text-parchment/45">{fmtUsd(p.margin_used)}</div></td>
                       <td className="px-1 py-2 text-right" style={{ color: plColor(p.unrealized_pnl) }}>
                         {fmtUsd(p.unrealized_pnl)}<div className="text-[10px]">{p.roe_pct >= 0 ? '+' : ''}{p.roe_pct.toFixed(1)}%</div>
                       </td>
-                      <td className="px-1 py-2 text-right text-parchment/70">{p.funding_since_open >= 0 ? '+' : ''}{p.funding_since_open.toFixed(3)}</td>
+                      <td className="px-1 py-2 text-right hidden sm:table-cell text-parchment/70">{p.funding_since_open >= 0 ? '+' : ''}{p.funding_since_open.toFixed(3)}</td>
                       <td className="px-1 py-2 text-right">
                         {p.stop_px == null ? <span className="text-bear">none</span> : (
                           <span className="text-parchment/80" title={p.stop_detail || undefined}>
@@ -1534,7 +1535,7 @@ function PerpsPanel({ perps, mandate, tradeIdByCoin }: { perps: PerpsSnapshot | 
                           </span>
                         )}
                       </td>
-                      <td className="px-1 py-2 text-right text-parchment/70">{px(p.liq_px)}<div className="text-[10px] text-parchment/45">{p.liq_away_pct == null ? '' : `${p.liq_away_pct.toFixed(0)}% away`}</div></td>
+                      <td className="px-1 py-2 text-right hidden sm:table-cell text-parchment/70">{px(p.liq_px)}<div className="text-[10px] text-parchment/45">{p.liq_away_pct == null ? '' : `${p.liq_away_pct.toFixed(0)}% away`}</div></td>
                     </tr>
                   ))}
                 </tbody>
