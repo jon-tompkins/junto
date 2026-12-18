@@ -57,7 +57,8 @@ export default async function PodsPage() {
   const [dispatchOf, tapes] = await Promise.all([podDispatches(DYNAMIC_GROUPS.map((g) => g.juntoId)), groupTapes()]);
   const ranked = PODS.nodes
     .filter((n) => n.kind === 'tracked' && n.tier && n.tier !== 'other')
-    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+    // silent analysts (no tweets in silentDays+) sink below active ones until they drop off
+    .sort((a, b) => Number(!!a.quiet) - Number(!!b.quiet) || (b.score ?? 0) - (a.score ?? 0));
   const rest = PODS.nodes
     .filter((n) => n.kind === 'tracked' && n.tier === 'other')
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));

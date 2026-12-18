@@ -12,7 +12,7 @@ export function PodsExplorer({ data }: { data: PodsData }) {
   const [pod, setPod] = useState<number | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [sel, setSel] = useState<string | null>(
-    () => [...data.nodes].filter((n) => n.tier === 'right').sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0]?.id ?? null,
+    () => [...data.nodes].filter((n) => n.tier === 'right').sort((a, b) => Number(!!a.quiet) - Number(!!b.quiet) || (b.score ?? 0) - (a.score ?? 0))[0]?.id ?? null,
   );
   // The default pick fills the side panel but doesn't dim the map until someone clicks.
   const [picked, setPicked] = useState(false);
