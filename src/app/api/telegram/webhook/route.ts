@@ -11,6 +11,7 @@ import { buildRosterCard } from '@/lib/trading/roster-card';
 import { buildBalanceMessage } from '@/lib/trading/balance-command';
 import { buildBalanceCard } from '@/lib/trading/balance-card';
 import { buildPortfolioCard } from '@/lib/trading/portfolio-card';
+import { buildHistoryCard, historyLimit } from '@/lib/trading/history-card';
 
 async function sendPnl(userId: string, chatId: number | string, asText = false): Promise<void> {
   if (!asText) {
@@ -30,6 +31,16 @@ async function sendBalance(userId: string, chatId: number | string, asText = fal
       if (card) { await sendTelegramPhoto(chatId, card.png, card.caption); return; }
     } catch (err) { console.error('[balance card]', err); }
   }
+  await sendTelegramMessage(chatId, await buildBalanceMessage(userId, chatId));
+}
+
+async function sendHistory(userId: string, chatId: number | string, arg: string): Promise<void> {
+  try {
+    const card = await buildHistoryCard(userId, chatId, historyLimit(arg));
+    if (card) { await sendTelegramPhoto(chatId, card.png, card.caption); return; }
+    await sendTelegramMessage(chatId, 'No closed trades yet.');
+    return;
+  } catch (err) { console.error('[history card]', err); }
   await sendTelegramMessage(chatId, await buildBalanceMessage(userId, chatId));
 }
 
@@ -171,6 +182,7 @@ async function handleUpdate(update: TelegramUpdate): Promise<NextResponse> {
             if (action === 'pnl') { await sendPnl(userId, chatId); return NextResponse.json({ ok: true }); }
             if (action === 'portfolio') { await sendPortfolio(userId, chatId); return NextResponse.json({ ok: true }); }
             if (action === 'balance') { await sendBalance(userId, chatId); return NextResponse.json({ ok: true }); }
+            if (action === 'history') { await sendHistory(userId, chatId, ''); return NextResponse.json({ ok: true }); }
             switch (action) {
               case 'positions': body = ''; break;
               case 'pnl':       body = await buildPnlMessage(userId, chatId); break;
@@ -239,6 +251,9 @@ async function handleUpdate(update: TelegramUpdate): Promise<NextResponse> {
               { text: '🏦 Balance',    callback_data: 'menu_balance' },
             ],
             [
+              { text: '📜 History',   callback_data: 'menu_history' },
+            ],
+            [
               { text: '🌐 Open dashboard', url: 'https://myjunto.xyz/trading' },
             ],
           ],
@@ -267,8 +282,9 @@ async function handleUpdate(update: TelegramUpdate): Promise<NextResponse> {
       `/menu — action buttons for common tasks\n` +
       `/positions — open positions + unrealized P&amp;L (image; <code>/positions text</code> for detail)\n` +
       `/portfolio — allocation: equity, exposure %, margin, position weights (image)\n` +
-      `/pnl — realized today/7d/all-time + equity\n` +
-      `/balance — balance card: deposits/withdrawals, account P&amp;L, trade stats (<code>/balance text</code> for text; also /history)\n` +
+      `/pnl — P&amp;L card: realized today/7d/all-time, equity + open positions\n` +
+      `/balance — balance card: deposits/withdrawals, account P&amp;L, trade stats (<code>/balance text</code> for text)\n` +
+      `/history — closed trades card, newest first (<code>/history 100</code> for more)\n` +
       `/roster — followed HL traders heat map (positions by coin)\n` +
       `/mandates — list your mandates\n` +
       `/ticks — recent tick-run activity\n` +
@@ -338,7 +354,8 @@ async function handleUpdate(update: TelegramUpdate): Promise<NextResponse> {
         return NextResponse.json({ ok: true });
       }
       if (cmd === 'pnl') { await sendPnl(userId, chatId, /^text$/i.test(arg)); return NextResponse.json({ ok: true }); }
-      if (cmd === 'balance' || cmd === 'balances' || cmd === 'history') { await sendBalance(userId, chatId, /^text$/i.test(arg)); return NextResponse.json({ ok: true }); }
+      if (cmd === 'history') { await sendHistory(userId, chatId, arg); return NextResponse.json({ ok: true }); }
+      if (cmd === 'balance' || cmd === 'balances') { await sendBalance(userId, chatId, /^text$/i.test(arg)); return NextResponse.json({ ok: true }); }
       switch (cmd) {
         case 'positions': body = ''; break;
         case 'pnl':       body = ''; break;
