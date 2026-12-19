@@ -1,6 +1,6 @@
 /**
  * Apify Twitter Scraper Client
- * Uses kaitoeasyapi/twitter-x-data-tweet-scraper-pay-per-result-cheapest
+ * Uses xquik/x-tweet-scraper (kaitoeasyapi's cheapest scraper was discontinued Dec 19 2026)
  * Rate: see APIFY_COST_PER_TWEET in ../costs
  */
 
@@ -48,7 +48,15 @@ import { recordCost, apifyCostCents } from '../costs';
 import { sendAlert } from '../alerts';
 import { mapActorTweet } from './tweet-flags';
 
-const APIFY_ACTOR_ID = 'kaitoeasyapi~twitter-x-data-tweet-scraper-pay-per-result-cheapest';
+// Dec 19 2026: kaitoeasyapi's "cheapest" scraper was permanently discontinued
+// (runs FAILED 410 Gone). xquik's actor takes the same X search syntax
+// (from:/since_time:/list:) and its legacy output mirrors the old shape, at
+// ~$0.15/1k results. Result cap is maxItems on this actor.
+export const APIFY_ACTOR_ID = 'xquik~x-tweet-scraper';
+/** Common input for search-style runs on the tweet actor. */
+export function tweetSearchInput(searchTerms: string[], maxItems: number) {
+  return { searchTerms, maxItems, queryType: 'Latest', outputVariant: 'legacy' };
+}
 const APIFY_BASE_URL = 'https://api.apify.com/v2';
 
 async function requireApifyToken(route: string): Promise<string> {
@@ -139,10 +147,7 @@ export async function fetchTweetsFromProfile(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        searchTerms: [searchQuery],
-        tweetsDesired: maxTweets
-      })
+      body: JSON.stringify(tweetSearchInput([searchQuery], maxTweets))
     }
   );
   
@@ -201,10 +206,7 @@ export async function startBatchRun(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        searchTerms,
-        tweetsDesired: totalDesired,
-      }),
+      body: JSON.stringify(tweetSearchInput(searchTerms, totalDesired)),
     },
   );
 
@@ -406,10 +408,7 @@ export async function searchTweets(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        searchTerms: [searchQuery],
-        tweetsDesired: maxTweets,
-      })
+      body: JSON.stringify(tweetSearchInput([searchQuery], maxTweets))
     }
   );
   

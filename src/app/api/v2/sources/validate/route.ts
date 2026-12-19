@@ -1,3 +1,4 @@
+import { APIFY_ACTOR_ID, tweetSearchInput } from '@/lib/twitter/apify-client';
 import { NextRequest, NextResponse } from 'next/server';
 import { searchLimiter } from '@/lib/rate-limit';
 import { getSupabase } from '@/lib/db/client';
@@ -110,14 +111,11 @@ export async function GET(req: NextRequest) {
 
     // Use Apify to do a minimal fetch (1 tweet) to verify the handle exists
     const runRes = await fetch(
-      `https://api.apify.com/v2/acts/kaitoeasyapi~twitter-x-data-tweet-scraper-pay-per-result-cheapest/runs?token=${token}`,
+      `https://api.apify.com/v2/acts/${APIFY_ACTOR_ID}/runs?token=${token}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          searchTerms: [`from:${handle}`],
-          tweetsDesired: 1,
-        }),
+        body: JSON.stringify(tweetSearchInput([`from:${handle}`], 1)),
       }
     );
 

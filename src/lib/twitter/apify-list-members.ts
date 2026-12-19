@@ -1,4 +1,4 @@
-// Twitter list-members fetch via the same kaitoeasyapi tweet scraper we already
+// Twitter list-members fetch via the same Apify tweet scraper we already
 // use for tweet pulls ($0.25 per 1k tweets, per-result billing).
 //
 // Strategy: run a search for `list:<id>` and deduplicate authors from the
@@ -11,9 +11,9 @@
 // Apify credits on retries because each failed run still incurred CU charges.
 
 import { recordCost, apifyCostCents } from '../costs';
+import { APIFY_ACTOR_ID as APIFY_TWEET_ACTOR_ID, tweetSearchInput } from './apify-client';
 
 const APIFY_BASE_URL = 'https://api.apify.com/v2';
-const APIFY_TWEET_ACTOR_ID = 'kaitoeasyapi~twitter-x-data-tweet-scraper-pay-per-result-cheapest';
 
 // Cap the tweet pull tight: 100 tweets across an active list surfaces every
 // account that's posted in the last day or two, which is what we want anyway.
@@ -61,10 +61,7 @@ export async function fetchListMembers(listId: string): Promise<ListMember[]> {
   const token = process.env.APIFY_API_KEY;
   if (!token) throw new Error('APIFY_API_KEY not configured');
 
-  const input = {
-    searchTerms: [`list:${listId}`],
-    tweetsDesired: TWEETS_PER_LIST_SCRAPE,
-  };
+  const input = tweetSearchInput([`list:${listId}`], TWEETS_PER_LIST_SCRAPE);
 
   const runRes = await fetch(
     `${APIFY_BASE_URL}/acts/${APIFY_TWEET_ACTOR_ID}/runs?token=${token}`,
