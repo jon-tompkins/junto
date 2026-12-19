@@ -4,12 +4,13 @@ import { alpacaForMandate } from './client';
 import { hlPerps } from './hl-perps';
 import { scopeToChat } from './telegram-commands';
 import type { Mandate } from './types';
+import { fetchCurrentPrice } from '@/lib/prices';
 
 // Telegram /positions as an image: one row per open position with side, size,
 // entry → mark, P&L (USD + ROE) and stop distance. Returns null when there is
 // nothing open so the caller can fall back to the plain-text reply.
 
-interface Row {
+export interface PositionRow {
   mandate: string;
   ticker: string;
   side: 'long' | 'short';
@@ -29,7 +30,7 @@ const fmtPx = (n: number | null) => (n == null ? '—' : n >= 1000 ? n.toFixed(1
 const money = (n: number) => `$${n >= 1000 ? `${(n / 1000).toFixed(1)}k` : n.toFixed(0)}`;
 const usd = (n: number) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`;
 
-async function loadRows(userId: string, chatId?: number | string | null): Promise<Row[]> {
+export async function loadPositionRows(userId: string, chatId?: number | string | null): Promise<PositionRow[]> {
   const supabase = getSupabase();
   const { data: all } = await supabase.from('trading_mandates').select('*').eq('user_id', userId).eq('status', 'active');
   const mandates = scopeToChat((all || []) as Mandate[], chatId);
@@ -40,7 +41,7 @@ async function loadRows(userId: string, chatId?: number | string | null): Promis
     .in('mandate_id', mandates.map((m) => m.id))
     .eq('status', 'open');
 
-  const rows: Row[] = [];
+  const rows: PositionRow[] = [];
   await Promise.all(mandates.map(async (m) => {
     const mine = (trades || []).filter((t: any) => t.mandate_id === m.id);
     if (!mine.length) return;
@@ -54,14 +55,19 @@ async function loadRows(userId: string, chatId?: number | string | null): Promis
       const lp = live.find((x) => String(x.symbol).toUpperCase() === sym);
       const qty = Number(t.qty) || 0;
       const entry = Number(t.entry_price ?? t.proposal_price) || null;
+      // No live broker quote (keys missing / broker down): fall back to a
+      // public price so mark + unrealized aren't blank.
+      const fb = !pp && !lp && qty > 0
+        ? await fetchCurrentPrice(sym).catch(() => null) : null;
+      const fbPnl = fb != null && entry ? (fb - entry) * qty * (t.side === 'short' ? -1 : 1) : 0;
       rows.push({
         mandate: m.name, ticker: sym, side: t.side,
-        size: pp ? pp.value : lp ? Math.abs(Number(lp.market_value) || 0) : qty * (entry || 0),
+        size: pp ? pp.value : lp ? Math.abs(Number(lp.market_value) || 0) : qty * (fb ?? entry ?? 0),
         margin: pp ? pp.margin_used : lp ? Math.abs(Number(lp.market_value) || 0) : qty * (entry || 0),
         entry,
-        mark: pp ? pp.mark : lp ? Number(lp.current_price) || null : null,
-        pnl: pp ? pp.unrealized_pnl : lp ? Number(lp.unrealized_pl) || 0 : 0,
-        roePct: pp ? pp.roe_pct : null,
+        mark: pp ? pp.mark : lp ? Number(lp.current_price) || null : fb,
+        pnl: pp ? pp.unrealized_pnl : lp ? Number(lp.unrealized_pl) || 0 : fbPnl,
+        roePct: pp ? pp.roe_pct : fb != null && entry ? ((fb - entry) / entry) * 100 * (t.side === 'short' ? -1 : 1) : null,
         lev: pp ? pp.leverage : null,
         stopPx: pp?.stop_px ?? null,
         stopAwayPct: pp?.stop_px != null ? pp.stop_away_pct ?? null : null,
@@ -73,7 +79,7 @@ async function loadRows(userId: string, chatId?: number | string | null): Promis
 }
 
 export async function buildPositionsCard(userId: string, chatId?: number | string | null): Promise<{ png: Buffer; caption: string } | null> {
-  const rows = await loadRows(userId, chatId);
+  const rows = await loadPositionRows(userId, chatId);
   if (!rows.length) return null;
   const total = rows.reduce((n, r) => n + r.pnl, 0);
   const W = 1200, ROW = 74, HEAD = 120, FOOT = 40;
