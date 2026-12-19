@@ -254,7 +254,7 @@ export async function collectBatchResults(
   const statusRes = await fetch(
     `${APIFY_BASE_URL}/actor-runs/${runId}?token=${token}`,
   );
-  let statusData: { data?: { status?: string }; error?: { type?: string; message?: string } } | null = null;
+  let statusData: { data?: { status?: string; statusMessage?: string }; error?: { type?: string; message?: string } } | null = null;
   try {
     statusData = (await statusRes.json()) as {
       data?: { status?: string };
@@ -285,17 +285,23 @@ export async function collectBatchResults(
   if (status === 'READY' || status === 'RUNNING') {
     return { status: 'pending' };
   }
-  if (status !== 'SUCCEEDED') {
-    return { status: 'failed', reason: `Apify run ${status}` };
-  }
-
   const resultsRes = await fetch(
     `${APIFY_BASE_URL}/actor-runs/${runId}/dataset/items?token=${token}`,
   );
-  const rawResults = await resultsRes.json();
+  const rawResults = await resultsRes.json().catch(() => []);
   const tweets = (Array.isArray(rawResults) ? rawResults : []).filter(
     (r: any) => r.type !== 'mock_tweet',
   );
+  if (status !== 'SUCCEEDED') {
+    // Carry Apify's own reason (statusMessage) so alerts say WHY. A FAILED /
+    // TIMED-OUT run can still have scraped tweets before dying — salvage them
+    // instead of dropping the whole batch (Dec 19: 11 straight FAILED runs).
+    const msg = String((statusData as any)?.data?.statusMessage || '').slice(0, 300);
+    if (!tweets.length) {
+      return { status: 'failed', reason: `Apify run ${status}${msg ? `: ${msg}` : ''}` };
+    }
+    console.error(`[Apify BATCH] run ${runId} ${status} (${msg}) — salvaging ${tweets.length} items`);
+  }
 
   console.log(
     `[Apify BATCH] Collected ${tweets.length} tweets for run ${runId} across ${handles.length} handles`,
