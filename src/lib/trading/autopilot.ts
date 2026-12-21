@@ -135,15 +135,17 @@ export async function loadEntryContext(mandate: Mandate, equity: number, positio
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
   const { data: recent } = await supabase
     .from('trades')
-    .select('ticker, created_at, status')
+    .select('ticker, created_at, exit_at, status')
     .eq('mandate_id', mandate.id)
-    .gte('created_at', since)
+    .or(`created_at.gte.${since},exit_at.gte.${since}`)
     .in('status', ['open', 'submitted', 'closed', 'pending']);
   const today = new Date().toISOString().slice(0, 10);
   const lastEntryByCoin = new Map<string, number>();
   let entriesToday = 0;
   for (const t of recent || []) {
-    const ts = new Date(t.created_at).getTime();
+    // Cooldown runs from the coin's last entry OR exit, whichever is later, so a
+    // stop-out isn't followed by an immediate re-entry into the same coin.
+    const ts = Math.max(new Date(t.created_at).getTime(), t.exit_at ? new Date(t.exit_at).getTime() : 0);
     const sym = String(t.ticker).toUpperCase();
     if (t.status !== 'pending' && String(t.created_at).slice(0, 10) === today) entriesToday++;
     lastEntryByCoin.set(sym, Math.max(lastEntryByCoin.get(sym) || 0, ts));
