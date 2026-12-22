@@ -120,6 +120,10 @@ export default async function TickerCoveragePage({
             : `No dispatch has covered $${t} yet. Here is what the analysts we track are saying.`}
         </p>
 
+        {/* On phones the full signup block below lands ~2 screens down (under the Tape card),
+            and 97 ticker/analyst views in a week produced 0 clicks. One-line capture up top. */}
+        <SignupCTA context="ticker" subject={t} compact />
+
         <HeadwindsCard ticker={t} />
 
         <div className="mb-8">
