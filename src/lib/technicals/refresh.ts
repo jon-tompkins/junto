@@ -6,6 +6,7 @@ import { fetchBars } from './bars';
 import { buildSeries } from './series';
 import { classifyPhase } from './phase';
 import { BENCHMARKS, BENCHMARK_BY_TICKER, sectorEtf, industryEtf } from './universe';
+import { refreshOrder } from './queue';
 
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36';
 const PROFILE_TTL_DAYS = 90;
@@ -117,18 +118,16 @@ export async function refreshTechnicals(opts: { budgetMs?: number; concurrency?:
     for (const r of data ?? []) existing.set(r.ticker, r);
   }
 
-  // Skip anything already refreshed in the last 18h; benchmarks lead, then stalest names.
+  // Skip anything already refreshed in the last 18h; see queue.ts for the order.
   const fresh = (t: string) => {
     const e = existing.get(t);
     return e && Date.now() - new Date(e.updated_at).getTime() < 18 * 3600e3;
   };
-  const queue = all
-    .filter((t) => opts.only || !fresh(t))
-    .sort((a, b) => {
-      const ba = BENCHMARK_BY_TICKER.has(a) ? 0 : 1, bb = BENCHMARK_BY_TICKER.has(b) ? 0 : 1;
-      if (ba !== bb) return ba - bb;
-      return (existing.get(a)?.updated_at ?? '').localeCompare(existing.get(b)?.updated_at ?? '');
-    });
+  const queue = refreshOrder(
+    all.filter((t) => opts.only || !fresh(t)),
+    (t) => existing.get(t)?.updated_at,
+    (t) => BENCHMARK_BY_TICKER.has(t),
+  );
 
   let attempted = 0, written = 0, noData = 0, changes = 0, profiles = 0;
   let idx = 0;
