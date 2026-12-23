@@ -568,7 +568,7 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
       if ((mandate.broker === 'hyperliquid' && autoEntries(mandate)) || alpacaAutoOk) {
         // Full auto: execute now, then tell the group what happened.
         const res = await approveTrade(tradeId, 'auto');
-        await notifyMandate(mandate, `🤖 <b>${mandate.name}</b> auto-${res.ok ? 'entered' : 'skipped'} ${decision.side.toUpperCase()} ${decision.ticker} (~$${(qty * lastPrice).toFixed(0)}, ${isTrailing(mandate) ? (volStopPct != null ? `${volStopPct.toFixed(1)}% price trail (volatility-widened, smaller size), tightens if trader exits` : `${Number(mandate.trailing_stop_pct)}% margin trail, tightens if trader exits`) : `${decision.stop_pct}% stop`})\n${res.message}\n\n${decision.entry_thesis.slice(0, 600)}`);
+        await notifyMandate(mandate, `🤖 <b>${mandate.name}</b> auto-${res.ok ? 'entered' : 'skipped'} ${decision.side.toUpperCase()} ${decision.ticker} (~$${(qty * lastPrice).toFixed(0)}, ${isTrailing(mandate) ? (volStopPct != null ? `${volStopPct.toFixed(1)}% price trail (volatility-widened, smaller size), tightens if trader exits` : `${Number(mandate.trailing_stop_pct)}% margin trail, tightens if trader exits`) : `${decision.stop_pct}% stop`})\n${res.message}\n\n${clipText(decision.entry_thesis, 3000)}`);
       } else {
         await requestApproval({
           userId: mandate.user_id,
@@ -655,7 +655,7 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
           if (amend.kind === 'close' && autoCapable(mandate) && autoExits(mandate) && !reviewDriven.has(amend)
             && (mandate.broker === 'hyperliquid' || !(await tickerHeldByOtherAlpacaMandate(mandate, trade.ticker)))) {
             const res = await handleAmendmentCallback({ data: `amend_approve:${amendmentId}` });
-            await notifyMandate(mandate, `🤖 <b>${mandate.name}</b> auto-closed ${trade.ticker}: ${res.message}\nWhy: ${amend.rationale.slice(0, 500)}`);
+            await notifyMandate(mandate, `🤖 <b>${mandate.name}</b> auto-closed ${trade.ticker}: ${res.message}\nWhy: ${clipText(amend.rationale, 1500)}`);
             result.amendments_proposed++;
             continue;
           }
@@ -732,4 +732,13 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
 
   await persist();
   return result;
+}
+
+/** Trim long text for a Telegram alert (4096-char cap) at a word boundary, marking the cut with "…". */
+function clipText(text: string, max: number): string {
+  const t = String(text || '');
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  const sp = cut.lastIndexOf(' ');
+  return `${(sp > max * 0.8 ? cut.slice(0, sp) : cut).trimEnd()}…`;
 }
