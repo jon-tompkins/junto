@@ -107,6 +107,10 @@ export default async function DispatchIssuePage({
           </div>
         )}
 
+        {/* X threads link here; on phones the full capture below sits ~3.7k px down,
+            past the whole issue. One-line capture up top (same pattern as ticker pages, #251). */}
+        <SignupCTA context="dispatch" subject={id} label={newsletter.name} compact />
+
         <article
           className="research-content text-sm max-w-none"
           dangerouslySetInnerHTML={{ __html: markdownToHtml(run.content || '') }}
