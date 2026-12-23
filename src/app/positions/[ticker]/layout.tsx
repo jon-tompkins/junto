@@ -1,9 +1,10 @@
 import { Metadata } from 'next';
+import { unstable_cache } from 'next/cache';
 import { getSupabase } from '@/lib/db/client';
 import { isPositionActive } from '@/lib/position-freshness';
 import { selectPosition } from '@/lib/positions/theme-keys';
 
-async function getTickerStats(ticker: string) {
+async function loadTickerStats(ticker: string) {
   const supabase = getSupabase();
   const { data, error } = await supabase.from('source_analyst_profiles').select('positions');
   if (error) throw error;
@@ -19,6 +20,13 @@ async function getTickerStats(ticker: string) {
   }
   return { total, breakdown };
 }
+
+// Metadata runs on every page view and crawler hit, and the loader reads every
+// profile's positions blob to count holders. The counts move a few times a day, so
+// keep the small per-ticker result in the data cache instead of re-reading the table.
+// Errors are not cached: a failed lookup still falls through to the generic copy.
+const getTickerStats = (ticker: string) =>
+  unstable_cache(() => loadTickerStats(ticker), ['ticker-meta-stats', ticker], { revalidate: 600 })();
 
 export async function generateMetadata({ params }: { params: Promise<{ ticker: string }> }): Promise<Metadata> {
   const { ticker: raw } = await params;
