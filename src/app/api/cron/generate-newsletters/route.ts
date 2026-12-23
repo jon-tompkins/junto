@@ -11,7 +11,7 @@ import {
   CATCHUP_NO_CONTENT_MESSAGE,
   type CatchupDispatch,
 } from '@/lib/db/newsletters-v2';
-import { getRecentContentForSources, getContextContentForSources, getUsualEngagement, groupContentByHandle } from '@/lib/db/content-twitter';
+import { getRecentTweetsForSources, getContextContentForSources, getUsualEngagement, groupContentByHandle } from '@/lib/db/content-twitter';
 import { getRecentContentForNewsletterSources, getContextContentForNewsletterSources, groupNewsletterContentBySlug } from '@/lib/db/content-newsletter';
 import { getNewsletterSubscribers } from '@/lib/db/subscriptions';
 import { getSupabase } from '@/lib/db/client';
@@ -135,7 +135,7 @@ async function cronGet(req: NextRequest) {
         // 2. Fetch recent content (last 48h) and context (last 7d, not 180d)
         // Context is limited to 7 days to avoid stale data polluting the briefing
         const [recentContent, contextContent, recentNewsletterContent, contextNewsletterContent, usual] = await Promise.all([
-          getRecentContentForSources(twitterSourceIds, 48),
+          getRecentTweetsForSources(twitterSourceIds, 48),
           getContextContentForSources(twitterSourceIds, 7, 48),
           getRecentContentForNewsletterSources(newsletterSourceIds, 48),
           getContextContentForNewsletterSources(newsletterSourceIds, 7, 48),

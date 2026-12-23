@@ -1,5 +1,5 @@
 import { getAnthropic } from '@/lib/synthesis/client';
-import { getRecentContentForSources } from '@/lib/db/content-twitter';
+import { getRecentTweetsForSources } from '@/lib/db/content-twitter';
 import { getJuntoSourceIds, getProcessedTweetIds } from './db';
 import { getSupabase } from '@/lib/db/client';
 import { recordCost, anthropicSonnetCostCents } from '@/lib/costs';
@@ -27,10 +27,10 @@ export async function loadJuntoSnapshot(
   if (sourceIds.length === 0) {
     return { contentBlock: '', tweetCount: 0, reviewedTwitterIds: [], urlsBySymbol: {} };
   }
-  const tweets = await getRecentContentForSources(sourceIds, LOOKBACK_HOURS);
+  const tweets = await getRecentTweetsForSources(sourceIds, LOOKBACK_HOURS);
 
   // Drop tweets this mandate has already extracted from in a previous tick.
-  // Newsletter / dispatch paths call getRecentContentForSources directly and
+  // Newsletter / dispatch paths call getRecentTweetsForSources directly and
   // are unaffected — dedup only kicks in here, scoped per-mandate.
   let candidates = tweets;
   if (mandateId) {

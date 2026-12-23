@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { getSupabase } from '@/lib/db/client';
-import { getRecentContentForSources, groupContentByHandle } from '@/lib/db/content-twitter';
+import { getRecentTweetsForSources, groupContentByHandle } from '@/lib/db/content-twitter';
 import { getSourcesByIds } from '@/lib/db/sources';
 import { deductCredits } from '@/lib/db/credits';
 import { getAnthropic, HAIKU_MODEL } from '@/lib/synthesis/client';
@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
 
     // Fetch recent content
     const [recentContent, sources] = await Promise.all([
-      getRecentContentForSources(sourceIds, 48),
+      getRecentTweetsForSources(sourceIds, 48),
       getSourcesByIds(sourceIds),
     ]);
 

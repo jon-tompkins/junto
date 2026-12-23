@@ -1,6 +1,6 @@
 import { getSupabase } from '@/lib/db/client';
 import { getAnthropic, HAIKU_MODEL } from '@/lib/synthesis/client';
-import { getRecentContentForSources } from '@/lib/db/content-twitter';
+import { getRecentTweetsForSources } from '@/lib/db/content-twitter';
 import { getUserTelegramChatId } from '@/lib/telegram/link';
 import { sendNewsletter } from '@/lib/email/sender';
 import { sendTelegramNewsletter, sendTelegramAudio } from '@/lib/telegram/client';
@@ -254,7 +254,7 @@ export async function generatePersonalDispatchForUser(
   }
 
   const recent = sourceIds.length
-    ? await getRecentContentForSources(sourceIds, FEATURED_LOOKBACK_HOURS)
+    ? await getRecentTweetsForSources(sourceIds, FEATURED_LOOKBACK_HOURS)
     : [];
   const ranked = rankTweets(recent);
   const tweetBlock = formatTweetsForPrompt(ranked, sourceLookup);
