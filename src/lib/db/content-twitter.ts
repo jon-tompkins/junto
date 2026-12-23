@@ -163,6 +163,19 @@ export function selectProfileSynthesisTweets(
   return [...mostRecent, ...topEngaged].map(toProfileTweet);
 }
 
+// Every content_twitter column except raw_data. raw_data is ~2.5KB of TOASTed jsonb
+// per row: selecting it makes Postgres detoast every matching row and ships megabytes
+// to a caller that only wants the tweet text and counts.
+const LITE_COLUMNS =
+  'id, source_id, twitter_id, content, posted_at, likes, retweets, replies, is_retweet, is_reply, thread_id, fetched_at';
+
+export type ContentTwitterLite = Omit<ContentTwitter, 'raw_data'>;
+
+/**
+ * Recent tweets WITH raw_data. Only for callers that read the actor payload
+ * (profile synthesis: quote text, reply/retweet flags). Everything else should
+ * use getRecentTweetsForSources.
+ */
 export async function getRecentContentForSources(
   sourceIds: string[],
   hoursBack: number = 48
@@ -180,17 +193,35 @@ export async function getRecentContentForSources(
   return data || [];
 }
 
+/** Same rows and order as getRecentContentForSources, without raw_data. */
+export async function getRecentTweetsForSources(
+  sourceIds: string[],
+  hoursBack: number = 48
+): Promise<ContentTwitterLite[]> {
+  const since = new Date(Date.now() - hoursBack * 60 * 60 * 1000).toISOString();
+
+  const { data, error } = await supabase()
+    .from('content_twitter')
+    .select(LITE_COLUMNS)
+    .in('source_id', sourceIds)
+    .gte('posted_at', since)
+    .order('posted_at', { ascending: false });
+
+  if (error) throw error;
+  return data || [];
+}
+
 export async function getContextContentForSources(
   sourceIds: string[],
   daysBack: number = 180,
   excludeRecentHours: number = 48
-): Promise<ContentTwitter[]> {
+): Promise<ContentTwitterLite[]> {
   const sinceDate = new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000).toISOString();
   const recentCutoff = new Date(Date.now() - excludeRecentHours * 60 * 60 * 1000).toISOString();
 
   const { data, error } = await supabase()
     .from('content_twitter')
-    .select('*')
+    .select(LITE_COLUMNS)
     .in('source_id', sourceIds)
     .gte('posted_at', sinceDate)
     .lt('posted_at', recentCutoff)
@@ -240,7 +271,7 @@ export async function getUsualEngagement(sourceIds: string[]): Promise<Record<st
  * With `usual` (getUsualEngagement), each tweet also gets a `signal` for ranking.
  */
 export function groupContentByHandle(
-  content: ContentTwitter[],
+  content: ContentTwitterLite[],
   sourceMap: Record<string, string>,
   usual?: Record<string, number | null> | null,
 ): GroupedTweets {

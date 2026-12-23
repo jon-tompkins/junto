@@ -3,7 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { synthesisLimiter } from '@/lib/rate-limit';
 import { getSupabase } from '@/lib/db/client';
-import { getRecentContentForSources, getUsualEngagement, groupContentByHandle } from '@/lib/db/content-twitter';
+import { getRecentTweetsForSources, getUsualEngagement, groupContentByHandle } from '@/lib/db/content-twitter';
 import { getSourcesByIds } from '@/lib/db/sources';
 import { deductCredits } from '@/lib/db/credits';
 import { getAnthropic, HAIKU_MODEL } from '@/lib/synthesis/client';
@@ -92,7 +92,7 @@ async function pickSampleSources(juntoId: string | null): Promise<string[]> {
   }
   if (ids.length === 0) ids = (await fetchFeaturedSources()).sources.map((s) => s.id);
   if (ids.length <= SAMPLE_SOURCE_COUNT) return ids;
-  const recent = await getRecentContentForSources(ids, 48);
+  const recent = await getRecentTweetsForSources(ids, 48);
   const counts = new Map<string, number>();
   for (const t of recent as { source_id: string }[]) counts.set(t.source_id, (counts.get(t.source_id) ?? 0) + 1);
   return [...ids].sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0)).slice(0, SAMPLE_SOURCE_COUNT);
@@ -306,7 +306,7 @@ export async function POST(req: NextRequest) {
 
     const resolvedIds = sources.map((s) => s.id);
     const [recentContent, usual] = await Promise.all([
-      getRecentContentForSources(resolvedIds, 48),
+      getRecentTweetsForSources(resolvedIds, 48),
       getUsualEngagement(resolvedIds),
     ]);
     const groupedTweets = groupContentByHandle(recentContent, sourceHandleMap, usual);
