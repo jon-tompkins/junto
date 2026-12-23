@@ -31,13 +31,24 @@ for i in range(0,len(handles),40):
     hs=','.join(urllib.parse.quote(f'"{h}"') for h in handles[i:i+40])
     for s in q(f"sources?select=id,handle_or_url,avatar_url&handle_or_url=in.({hs})"):
         if s.get('avatar_url'): av[s['handle_or_url'].lstrip('@').lower()]=s['avatar_url']
+# Accounts we don't track have no sources.avatar_url. Never look them up with an unscoped
+# raw_data filter: no index covers it, so each one scans and detoasts the whole table until
+# the statement timeout (that, six at a time, is a real slice of the disk IO budget).
+# 1) reuse whatever the previous snapshot already resolved, 2) otherwise look only inside the
+# tweets of the tracked members that point at the account (source_id index), one at a time.
+try: prev={n['id']:n['avatar'] for n in json.load(open(sys.argv[1]))['nodes'] if n.get('avatar')}
+except Exception: prev={}
+by={n['id']:[byh[b]['id'] for b in n.get('by',[]) if byh.get(b)] for n in G['nodes']}
 def quoted_avatar(h):
-    r=q(f"content_twitter?select=pic:raw_data->quoted_tweet->author->>profilePicture&raw_data->quoted_tweet->author->>userName=eq.{urllib.parse.quote(h)}&limit=1")
+    if prev.get(h): return prev[h]
+    if not by.get(h): return None
+    ids=','.join(by[h][:20])
+    r=q(f"content_twitter?select=pic:raw_data->quoted_tweet->author->>profilePicture&source_id=in.({ids})&raw_data->quoted_tweet->author->>userName=ilike.{urllib.parse.quote(h)}&limit=1")
     return r[0]['pic'] if r and r[0].get('pic') else None
 miss=[h for h in handles if h not in av]
-with cf.ThreadPoolExecutor(6) as ex:
-    for h,p in zip(miss,ex.map(quoted_avatar,miss)):
-        if p: av[h]=p
+for h in miss:
+    p=quoted_avatar(h)
+    if p: av[h]=p
 big=lambda u:u and u.replace('_normal.','_200x200.')
 def last_tweet(sid):
     r=q(f"content_twitter?select=posted_at&source_id=eq.{sid}&order=posted_at.desc&limit=1")
