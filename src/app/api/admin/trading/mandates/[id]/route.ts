@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getTradingAccess, getAccessibleMandate } from '@/lib/trading/access';
 import { getSupabase } from '@/lib/db/client';
 import { alpacaForMandate } from '@/lib/trading/client';
-import { encryptSecret } from '@/lib/trading/crypto';
+import { encryptSecret, decryptSecret } from '@/lib/trading/crypto';
+import { checkHlAgent, AGENT_FIX_STEPS } from '@/lib/trading/hl-agent-check';
 import { getMandateOpenTickers } from '@/lib/trading/db';
 import { sliceUnrealized } from '@/lib/trading/pnl';
 import { sendTelegramMessage } from '@/lib/telegram/client';
@@ -204,6 +205,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
       // Never ship the (encrypted) agent key to the client — expose only presence.
       hl_agent_secret: undefined,
       hl_has_agent_key: !!mandate.hl_agent_secret,
+      hl_agent_status: await loadAgentStatus(mandate),
     },
     junto,
     broker,
@@ -328,6 +330,18 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     // Agent key: only update when a non-empty value is sent (so saving other
     // fields never wipes the stored key). Encrypt before persisting.
     if (typeof body.hl_agent_secret === 'string' && body.hl_agent_secret.trim()) {
+      // Check the key against HL before storing: it must belong to an API
+      // wallet that's currently approved for this mandate's master wallet.
+      const master = (patch.hl_wallet_address as string | null | undefined) ?? mandate.hl_wallet_address;
+      if (master) {
+        const st = await checkHlAgent(master, body.hl_agent_secret.trim());
+        if (!st.agent) {
+          return NextResponse.json({ error: 'That agent key isn\'t a valid private key (expected 0x + 64 hex).' }, { status: 400 });
+        }
+        if (!st.error && !st.approved) {
+          return NextResponse.json({ error: `Hyperliquid doesn't list API wallet ${st.agent} as approved for ${master} — it may be expired, replaced, or authorized from a different wallet. ${AGENT_FIX_STEPS}` }, { status: 400 });
+        }
+      }
       patch.hl_agent_secret = encryptSecret(body.hl_agent_secret.trim());
     }
   } else if (mandate.account_kind === 'byo_keys') {
@@ -348,5 +362,23 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     .select('*')
     .single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ mandate: data });
+  const hlAgentStatus = await loadAgentStatus(data);
+  return NextResponse.json({
+    mandate: {
+      ...data,
+      alpaca_key_id: undefined,
+      alpaca_secret: undefined,
+      hl_agent_secret: undefined,
+      hl_has_agent_key: !!data.hl_agent_secret,
+      hl_agent_status: hlAgentStatus,
+    },
+  });
+}
+
+/** Live HL approval/expiry for the stored agent key; null for non-HL or no key. Never throws. */
+async function loadAgentStatus(m: any) {
+  if (m?.broker !== 'hyperliquid' || !m.hl_agent_secret || !m.hl_wallet_address) return null;
+  let pk: string | null = null;
+  try { pk = decryptSecret(m.hl_agent_secret); } catch { return null; }
+  return checkHlAgent(m.hl_wallet_address, pk);
 }

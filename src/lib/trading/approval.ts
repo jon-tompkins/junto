@@ -1,4 +1,5 @@
 import { OrderBlockedError } from './live-guard';
+import { isMissingAgentError, AGENT_FIX_STEPS } from './hl-agent-check';
 import { sendTelegramMessage, type InlineKeyboardMarkup } from '@/lib/telegram/client';
 import { getUserTelegramChatId } from '@/lib/telegram/link';
 import { sendMandateCard } from '@/lib/telegram/mandate-card';
@@ -358,6 +359,13 @@ export async function approveTrade(tradeId: string, source: 'telegram' | 'web' |
     // ambiguous — it may have filled. Only mark rejected on a definitive venue
     // refusal; otherwise leave the claim in place and let the orphan sweep
     // (next tick) adopt the position or clear the ghost.
+    // Our API wallet is gone on HL (expired/replaced): HL refused the order,
+    // so nothing was placed. Say so plainly instead of "couldn't confirm".
+    if (mandate.broker === 'hyperliquid' && isMissingAgentError(err?.message)) {
+      await updateTrade(tradeId, { status: 'rejected' });
+      await addJournalEntry({ tradeId, kind: 'entry', content: `[not submitted: Hyperliquid API wallet missing (expired/replaced) — ${String(err?.message).slice(0, 200)}]` });
+      return { ok: false, message: `🔑 ${trade.ticker}: not placed — this mandate's Hyperliquid trading key has expired or been replaced, so Hyperliquid refused the order. Nothing was opened; stops already on Hyperliquid still work.\n${AGENT_FIX_STEPS}` };
+    }
     const definitive = /order rejected|Unknown Hyperliquid asset|No price for|private key|not configured/i.test(String(err?.message));
     if (mandate.broker === 'hyperliquid' && !definitive) {
       await addJournalEntry({ tradeId, kind: 'entry', content: `[submit outcome unknown: ${String(err?.message).slice(0, 200)} — orphan sweep will reconcile against HL]` });

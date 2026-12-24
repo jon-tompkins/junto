@@ -42,6 +42,7 @@ interface Mandate {
   max_drawdown_pct?: number | null;
   daily_loss_tripped_at: string | null;
   hl_has_agent_key: boolean;
+  hl_agent_status?: { agent: string | null; approved: boolean; validUntil: number | null; name: string | null; error?: string } | null;
   learnings: string | null;
   learnings_updated_at: string | null;
   use_learnings: boolean;
@@ -533,6 +534,8 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
       if (data.mandate) {
         setMandate(m => m ? { ...m, ...data.mandate } : data.mandate);
         setEditingSettings(false);
+      } else if (data.error) {
+        window.alert(data.error);
       }
     } finally {
       setSavingSettings(false);
@@ -1105,7 +1108,7 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
                             <>
                               <SettingRow label="Execution" value={modeLabel} wide />
                               <SettingRow label="HL wallet" value={mandate.hl_wallet_address || '— none —'} wide />
-                              <SettingRow label="Agent key" value={mandate.hl_has_agent_key ? '✓ set (suggestion + execute)' : '— not set (suggestion-only) —'} />
+                              <SettingRow label="Agent key" value={agentKeyLabel(mandate)} />
                             </>
                           ) : (
                             <>
@@ -2017,4 +2020,16 @@ function TradeTable({
       </tbody>
     </table>
   );
+}
+
+function agentKeyLabel(m: { hl_has_agent_key: boolean; hl_agent_status?: { agent: string | null; approved: boolean; validUntil: number | null; error?: string } | null }): string {
+  if (!m.hl_has_agent_key) return '— not set (suggestion-only) —';
+  const st = m.hl_agent_status;
+  if (!st || st.error) return '✓ set (suggestion + execute)';
+  const short = st.agent ? `${st.agent.slice(0, 6)}…${st.agent.slice(-4)}` : '';
+  if (!st.approved) return `⚠️ ${short} not approved on Hyperliquid (expired/replaced) — replace the key`;
+  if (st.validUntil == null) return `✓ ${short} approved`;
+  const days = Math.floor((st.validUntil - Date.now()) / 86_400_000);
+  const date = new Date(st.validUntil).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  return `${days <= 14 ? '⚠️' : '✓'} ${short} approved · expires ${date} (${days}d)`;
 }

@@ -568,7 +568,7 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
       if ((mandate.broker === 'hyperliquid' && autoEntries(mandate)) || alpacaAutoOk) {
         // Full auto: execute now, then tell the group what happened.
         const res = await approveTrade(tradeId, 'auto');
-        await notifyMandate(mandate, `🤖 <b>${mandate.name}</b> auto-${res.ok ? 'entered' : 'skipped'} ${decision.side.toUpperCase()} ${decision.ticker} (~$${(qty * lastPrice).toFixed(0)}, ${isTrailing(mandate) ? (volStopPct != null ? `${volStopPct.toFixed(1)}% price trail (volatility-widened, smaller size), tightens if trader exits` : `${Number(mandate.trailing_stop_pct)}% margin trail, tightens if trader exits`) : `${decision.stop_pct}% stop`})\n${res.message}\n\n${clipText(decision.entry_thesis, 3000)}`);
+        await notifyMandate(mandate, `🤖 <b>${mandate.name}</b> ${res.ok ? 'auto-entered' : 'could not auto-enter'} ${decision.side.toUpperCase()} ${decision.ticker} (~$${(qty * lastPrice).toFixed(0)}, ${isTrailing(mandate) ? (volStopPct != null ? `${volStopPct.toFixed(1)}% price trail (volatility-widened, smaller size), tightens if trader exits` : `${Number(mandate.trailing_stop_pct)}% margin trail, tightens if trader exits`) : `${decision.stop_pct}% stop`})\n${res.message}\n\n${clipText(decision.entry_thesis, 3000)}`);
       } else {
         await requestApproval({
           userId: mandate.user_id,

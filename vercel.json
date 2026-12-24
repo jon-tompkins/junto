@@ -85,6 +85,10 @@
       "schedule": "15 23 * * *"
     },
     {
+      "path": "/api/cron/hl-agent-check",
+      "schedule": "0 14 * * *"
+    },
+    {
       "path": "/api/cron/hl-roster",
       "schedule": "5 0 * * *"
     },
