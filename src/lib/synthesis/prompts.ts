@@ -260,7 +260,13 @@ export function parseNewsletterResponse(response: string, newsletterName?: strin
 
   const today = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   const fallback = newsletterName ? `${newsletterName} — ${today}` : 'Your Daily Briefing';
-  const subject = subjectMatch?.[1]?.trim().replace(/^["']|["']$/g, '') || fallback;
+  // Haiku sometimes bolds the value ("SUBJECT: **…**"); strip wrapping markdown + quotes.
+  const subject =
+    subjectMatch?.[1]
+      ?.trim()
+      .replace(/^\*\*((?:(?!\*\*).)+)\*\*$/, '$1')
+      .trim()
+      .replace(/^["']|["']$/g, '') || fallback;
   
   let content = response
     .replace(/^SUBJECT:\s*.+$/m, '')
