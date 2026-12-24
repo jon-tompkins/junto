@@ -7,7 +7,7 @@ import { isTrailing, trailPricePct } from '@/lib/trading/trailing-stops';
 export const dynamic = 'force-dynamic';
 
 // POST /api/admin/trading/hl-propose (Bearer CRON_SECRET)
-// { mandate_id, ticker, side, thesis, invalidation?, source_urls[], conviction? }
+// { mandate_id, ticker, side, thesis, invalidation?, source_urls[], conviction?, margin_usd? }
 // Hand-picked HL proposal (e.g. roster consensus) sent through the normal
 // Telegram approval flow, sized and protected exactly like an engine proposal:
 // margin = max_position_pct% of capital × leverage, trailing stop (no TP) when
@@ -30,7 +30,12 @@ export async function POST(req: NextRequest) {
   if (!price || price <= 0) return NextResponse.json({ error: `No quote for ${ticker}` }, { status: 500 });
 
   const lev = Math.max(1, mandate.hl_max_leverage ?? 3);
-  const margin = mandate.capital_allotted_usd * (mandate.max_position_pct / 100);
+  // Optional explicit margin (e.g. re-placing an engine trade at its conviction-
+  // scaled size); capped at 25% of the mandate's capital.
+  const defaultMargin = mandate.capital_allotted_usd * (mandate.max_position_pct / 100);
+  const margin = Number(body.margin_usd) > 0
+    ? Math.min(Number(body.margin_usd), mandate.capital_allotted_usd * 0.25)
+    : defaultMargin;
   if (margin * lev < 10) return NextResponse.json({ error: 'below HL $10 minimum' }, { status: 400 });
   const qty = (margin * lev) / price;
 
