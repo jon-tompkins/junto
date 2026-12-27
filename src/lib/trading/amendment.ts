@@ -137,7 +137,13 @@ export async function handleAmendmentCallback(params: {
         kind: 'daily',
         content: `[user closed via amendment — ${amendment.rationale.slice(0, 200)}]`,
       });
-      // monitor will catch the position disappearing and finalize status
+      // HL: finalize the row right away from the real closing fill instead of
+      // waiting for the next monitor tick. Anything not flat yet (or any other
+      // broker) is still caught by the monitor.
+      if (mandate.broker === 'hyperliquid') {
+        const { finalizeClosedNow } = await import('./monitor');
+        await finalizeClosedNow(mandate, [trade.id]);
+      }
       return { message: `✅ Closing ${trade.ticker}.` };
     }
 

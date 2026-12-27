@@ -296,6 +296,10 @@ export async function closeTickerCommand(userId: string, ticker: string, chatId?
           content: `[market-closed via Telegram /close ${sym}]`,
         });
       }
+      if (m.broker === 'hyperliquid') {
+        const { finalizeClosedNow } = await import('./monitor');
+        await finalizeClosedNow(m as any, matching.map((t) => t.id), { note: `closed via /close ${sym}` });
+      }
       results.push(`✅ ${escapeHtml(m.name)}: closed ${matching.length} ${sym} (${matching.reduce((s, t) => s + Number(t.qty), 0)} sh)`);
     } catch (err: any) {
       results.push(`❌ ${escapeHtml(m.name)}: ${(err?.message || 'broker error').slice(0, 150)}`);

@@ -63,6 +63,7 @@ export async function flattenMandate(mandate: Mandate, reason: string): Promise<
   const { data: open } = await supabase.from('trades').select('id, ticker, side').eq('mandate_id', mandate.id).eq('status', 'open');
   const orders = await client.listOpenOrders().catch(() => [] as any[]);
   const closed: string[] = [];
+  const closedIds: string[] = [];
   for (const t of open || []) {
     const sym = String(t.ticker).toUpperCase();
     for (const o of orders.filter((x: any) => String(x.symbol).toUpperCase() === sym)) {
@@ -71,10 +72,15 @@ export async function flattenMandate(mandate: Mandate, reason: string): Promise<
     try {
       await client.closePosition(sym);
       closed.push(sym);
+      closedIds.push(t.id);
       await addJournalEntry({ tradeId: t.id, kind: 'daily', content: `[auto-flattened: ${reason}]` });
     } catch (e: any) {
       await addJournalEntry({ tradeId: t.id, kind: 'daily', content: `[auto-flatten FAILED: ${String(e?.message).slice(0, 160)}]` });
     }
+  }
+  if (closedIds.length) {
+    const { finalizeClosedNow } = await import('./monitor');
+    await finalizeClosedNow(mandate, closedIds, { note: `auto-flattened: ${reason}` });
   }
   return closed;
 }
