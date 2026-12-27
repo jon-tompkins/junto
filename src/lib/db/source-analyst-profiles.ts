@@ -505,12 +505,13 @@ export async function getTickerSupporters(subject: string): Promise<TickerSuppor
 }
 
 // Returns Twitter sources that have stored tweets but no analyst profile yet,
-// plus sources whose profile hasn't been re-analyzed in >48h.
+// plus sources whose profile hasn't been re-analyzed in >8d (one day past the
+// weekly re-synth, so the per-cycle path normally handles it first).
 // Used by collect-twitter to seed/refresh profiles in background after each poll cycle.
 export async function getSourcesMissingOrStaleProfiles(): Promise<Array<{ id: string; handle_or_url: string }>> {
   const supabase = getSupabase();
 
-  const staleThreshold = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+  const staleThreshold = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
 
   const { data: existing } = await supabase
     .from('source_analyst_profiles')
