@@ -18,7 +18,11 @@ export const maxDuration = 300; // 5 minutes
 // Re-synthesize a source's analyst profile (Haiku) at most once per day. Pulls
 // now run every ~30 min, but profile inference is decoupled from pull cadence —
 // analyst stances don't move minute-to-minute, so daily keeps cost flat.
-const PROFILE_RESYNTH_MS = 24 * 60 * 60 * 1000; // 24 hours
+// Weekly (Dec 27 cost review: daily re-synth was ~46% of Anthropic spend).
+// Override with PROFILE_RESYNTH_DAYS.
+// A week of posts needs a wider sample than a day did.
+const WEEKLY_SAMPLE = { recent: 40, topEngagement: 20 };
+const PROFILE_RESYNTH_MS = (Number(process.env.PROFILE_RESYNTH_DAYS) || 7) * 24 * 60 * 60 * 1000;
 
 // The actor sometimes "succeeds" with no or almost no tweets for the whole roster.
 // For batches this large, zero tweets = failed; under 5% of handles = re-read next pull.
@@ -191,7 +195,7 @@ async function cronGet(req: NextRequest) {
     // Await all profile updates from this cycle's new tweets — but only re-synth
     // a source whose profile is older than PROFILE_RESYNTH_MS, so frequent pulls
     // don't trigger Haiku on every ingest. New tweets are already stored; the
-    // profile just catches up once a day.
+    // profile just catches up once a week.
     for (const { sourceId, handle } of profileTasks) {
       try {
         const existing = await getSourceProfile(sourceId);
@@ -202,7 +206,7 @@ async function cronGet(req: NextRequest) {
           continue;
         }
         // Re-synth over the FULL window since the last profile update (recency-first),
-        // not just this 10-min cycle's newly-stored tweets. Profiles re-synth ~once/day,
+        // not just this 10-min cycle's newly-stored tweets. Profiles re-synth ~once/week,
         // so mentions that landed in the day's other (throttled) cycles would otherwise
         // never be seen and last_mentioned would read stale despite active tweeting.
         const windowHours = existing
@@ -212,7 +216,7 @@ async function cronGet(req: NextRequest) {
             )
           : 336;
         const windowRows = await getRecentContentForSources([sourceId], windowHours);
-        const tweets = selectProfileSynthesisTweets(windowRows);
+        const tweets = selectProfileSynthesisTweets(windowRows, WEEKLY_SAMPLE);
         const mapped = mapProfileTweets(windowRows);
         // Position sampling drops pure retweets. A window of only retweets
         // still records unscored supports, and does not call the model or
@@ -230,13 +234,13 @@ async function cronGet(req: NextRequest) {
       }
     }
 
-    // Sweep for sources with no profile or a stale one (>48h), capped at 3 per cycle
+    // Sweep for sources with no profile or a stale one (>8d), capped at 3 per cycle
     try {
       const missing = await getSourcesMissingOrStaleProfiles();
       const toSeed = missing.slice(0, 3);
       for (const src of toSeed) {
         const recent = await getRecentContentForSources([src.id], 336);
-        const tweets = selectProfileSynthesisTweets(recent);
+        const tweets = selectProfileSynthesisTweets(recent, WEEKLY_SAMPLE);
         const mapped = mapProfileTweets(recent);
         if (tweets.length > 0) {
           console.log(`[collect-twitter] Seeding missing profile for @${src.handle_or_url} from ${tweets.length} stored tweets`);
