@@ -125,32 +125,7 @@ export async function monitorMandate(mandate: Mandate): Promise<{
 
     // Position disappeared = closed (stop/target hit, manual close, etc.)
     if (!livePosition) {
-      // Hyperliquid: use the actual closing fills (price/time/PnL net of fees)
-      // rather than the current mark, which can be minutes off the real exit.
-      const hlFill = await hlCloseFill(mandate, trade);
-      const exitPrice = hlFill?.price ?? await alpaca.getLastTrade(trade.ticker);
-      const realized = hlFill
-        ? hlFill.pnl
-        : exitPrice && trade.entry_price
-          ? (trade.side === 'long'
-              ? (exitPrice - trade.entry_price) * trade.qty
-              : (trade.entry_price - exitPrice) * trade.qty)
-          : null;
-      const won = await transitionTrade(trade.id, 'closed', {
-        exit_price: exitPrice,
-        exit_at: hlFill?.at ?? new Date().toISOString(),
-        realized_pnl_usd: realized,
-        ...(hlFill ? { fees_usd: hlFill.fees } : {}),
-      });
-      if (!won) continue; // another writer (stops/telegram) already closed it: no double post-mortem
-      await writeExitAndPostMortem(trade.id, mandate);
-      closed++;
-      // Any approval card still waiting on this trade is now moot.
-      await getSupabase().from('trade_amendments').update({ status: 'skipped' }).eq('trade_id', trade.id).eq('status', 'pending');
-      try {
-        const pnl = realized != null ? `${realized >= 0 ? '+' : '-'}$${Math.abs(realized).toFixed(2)}` : 'n/a';
-        await notifyClose(mandate, trade, { exitPrice: exitPrice ?? null, pnl: realized, closedAt: hlFill?.at ?? null, closedQty: hlFill?.sz ?? null, caption: `🔔 <b>${mandate.name}</b>: ${trade.ticker} ${String(trade.side).toUpperCase()} closed${exitPrice ? ` @ ${Number(exitPrice) >= 1000 ? Number(exitPrice).toFixed(1) : Number(exitPrice) >= 1 ? Number(exitPrice).toFixed(2) : Number(exitPrice).toPrecision(4)}` : ''} · P&amp;L <b>${pnl}</b>\n<i>stop / exit filled on the exchange</i>` });
-      } catch { /* notification is best-effort */ }
+      if (await finalizeVanishedTrade(mandate, trade, alpaca)) closed++;
       continue;
     }
 
@@ -211,6 +186,85 @@ async function writeDailyEntry(
     .trim();
 
   await addJournalEntry({ tradeId, kind: 'daily', content });
+}
+
+/**
+ * Finalize an open trade whose position is gone from the venue: exit price,
+ * time, realized P&L (+fees on HL, from the actual closing fills), post-mortem,
+ * moot-amendment cleanup and the close card. Returns false if another writer
+ * already closed it (transitionTrade is the race guard), so callers can run
+ * this alongside the monitor without double posting.
+ */
+export async function finalizeVanishedTrade(
+  mandate: Mandate,
+  trade: any,
+  alpaca: ReturnType<typeof alpacaForMandate>,
+  note = 'stop / exit filled on the exchange',
+): Promise<boolean> {
+  // Hyperliquid: use the actual closing fills (price/time/PnL net of fees)
+  // rather than the current mark, which can be minutes off the real exit.
+  const hlFill = await hlCloseFill(mandate, trade);
+  const exitPrice = hlFill?.price ?? await alpaca.getLastTrade(trade.ticker);
+  const realized = hlFill
+    ? hlFill.pnl
+    : exitPrice && trade.entry_price
+      ? (trade.side === 'long'
+          ? (exitPrice - trade.entry_price) * trade.qty
+          : (trade.entry_price - exitPrice) * trade.qty)
+      : null;
+  const won = await transitionTrade(trade.id, 'closed', {
+    exit_price: exitPrice,
+    exit_at: hlFill?.at ?? new Date().toISOString(),
+    realized_pnl_usd: realized,
+    ...(hlFill ? { fees_usd: hlFill.fees } : {}),
+  });
+  if (!won) return false; // another writer (stops/telegram/monitor) already closed it: no double post-mortem
+  await writeExitAndPostMortem(trade.id, mandate);
+  // Any approval card still waiting on this trade is now moot.
+  await getSupabase().from('trade_amendments').update({ status: 'skipped' }).eq('trade_id', trade.id).eq('status', 'pending');
+  try {
+    const pnl = realized != null ? `${realized >= 0 ? '+' : '-'}$${Math.abs(realized).toFixed(2)}` : 'n/a';
+    await notifyClose(mandate, trade, { exitPrice: exitPrice ?? null, pnl: realized, closedAt: hlFill?.at ?? null, closedQty: hlFill?.sz ?? null, caption: `🔔 <b>${mandate.name}</b>: ${trade.ticker} ${String(trade.side).toUpperCase()} closed${exitPrice ? ` @ ${Number(exitPrice) >= 1000 ? Number(exitPrice).toFixed(1) : Number(exitPrice) >= 1 ? Number(exitPrice).toFixed(2) : Number(exitPrice).toPrecision(4)}` : ''} · P&amp;L <b>${pnl}</b>\n<i>${note}</i>` });
+  } catch { /* notification is best-effort */ }
+  return true;
+}
+
+/**
+ * Right after the bot itself market-closes Hyperliquid positions, finalize the
+ * trade rows immediately instead of waiting for the next monitor tick (which
+ * left closed positions showing as open for 15–60 min). Polls positions a few
+ * times so the close has time to land; anything still live is left for the
+ * monitor. Bookkeeping only — never places or cancels orders. Never throws.
+ */
+export async function finalizeClosedNow(
+  mandate: Mandate,
+  tradeIds: string[],
+  opts: { tries?: number; delayMs?: number; note?: string } = {},
+): Promise<number> {
+  if (mandate.broker !== 'hyperliquid' || tradeIds.length === 0) return 0;
+  const { tries = 4, delayMs = 1500, note = 'closed by the bot' } = opts;
+  let done = 0;
+  try {
+    const alpaca = alpacaForMandate(mandate);
+    let pending = new Set(tradeIds);
+    for (let i = 0; i < tries && pending.size > 0; i++) {
+      await new Promise((r) => setTimeout(r, delayMs));
+      let positions: any[];
+      try { positions = await alpaca.getPositions(); } catch { continue; } // failed read ≠ flat
+      const open = (await getOpenTrades(mandate.id)).filter((t: any) => pending.has(t.id));
+      pending = new Set(open.map((t: any) => t.id)); // drop rows someone else already closed
+      for (const trade of open) {
+        if (trade.status !== 'open' || findPosition(positions, trade.ticker)) continue;
+        // Wait for the closing fill to show up so P&L/fees come from the real exit.
+        if (i < tries - 1 && !(await hlCloseFill(mandate, trade))) continue;
+        if (await finalizeVanishedTrade(mandate, trade, alpaca, note)) done++;
+        pending.delete(trade.id);
+      }
+    }
+  } catch (e) {
+    console.error('[monitor] finalizeClosedNow failed — monitor will catch it', e);
+  }
+  return done;
 }
 
 // Actual closing fills for a Hyperliquid trade since entry: size-weighted avg
