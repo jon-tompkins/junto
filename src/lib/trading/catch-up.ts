@@ -29,6 +29,15 @@ export const CATCH_UP_TAG = '[catch-up]';
 // logged (decision skipped) so the shadow ledger measures them.
 export const CATCH_UP_FRESH_HOURS = 24;
 
+// Freshness exemption (Jon, Dec 27 2026): a unanimous, full-conviction book
+// (5+ roster traders on one side, nobody opposing) is copied even when they are
+// holding rather than adding — Dec 25-27 the roster sat 7-8v0 long BTC ($27M)
+// and the stale gate kept us flat. Cooldown/chase/caps still apply downstream.
+export const CATCH_UP_UNANIMOUS_MIN = 5;
+export function unanimousFullConviction(score: { n: number; other: number; conviction: number }): boolean {
+  return score.conviction === 5 && score.other === 0 && score.n >= CATCH_UP_UNANIMOUS_MIN;
+}
+
 export async function loadCatchUpSignals(mandate: Mandate, ownTickers: Set<string>): Promise<ExtractedSignal[]> {
   if (mandate.broker !== 'hyperliquid' || !mandate.junto_id || mandate.execution_mode !== 'full_auto') return [];
   const sb = getSupabase();
@@ -63,7 +72,7 @@ export async function loadCatchUpSignals(mandate: Mandate, ownTickers: Set<strin
       // attribution gate silently dropped every accepted catch-up entry.
       source_urls: c.score.aligned.slice(0, 3).map((h) => `https://hypurrscan.io/address/${h.address}`),
     };
-    if (!c.score.aligned.some((h) => fresh.has(`${h.address.toLowerCase()}|${c.coin}|${c.side}`))) {
+    if (!unanimousFullConviction(c.score) && !c.score.aligned.some((h) => fresh.has(`${h.address.toLowerCase()}|${c.coin}|${c.side}`))) {
       await logSignal({ mandateId: mandate.id, signal: sig, decision: 'skipped_guideline', decisionReason: `catch-up stale: no aligned roster open/add in ${CATCH_UP_FRESH_HOURS}h` }).catch(() => {});
       continue;
     }

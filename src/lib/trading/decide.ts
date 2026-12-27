@@ -109,7 +109,9 @@ For every position you open, you write an entry thesis that captures:
 ${mandate.broker === 'hyperliquid'
   ? `Position size is set by code from your conviction score: 5 = full max position, 4 = 85%, 3 = 70%, 1-2 = 50%, then scaled down when the copied traders hold little of the coin. Use the full 1-5 range honestly — reserve 5 for several top traders aligned with large size, 1-2 for thin or hedge-like positioning. Still return a positive notional_usd (it is overridden).`
   : 'Use conservative position sizing. max_position_pct caps each notional as a % of equity.'}
-Reject low-quality signals — it is fine to return an empty list. For EVERY candidate you do not open, add an entry to "rejected" with a one-line reason.
+${mandate.broker === 'hyperliquid'
+  ? `Side-level results are a SIZING input, never a veto (owner rule, Dec 27 2026): do not reject a signal because longs (or shorts) as a group have been losing — at most lower that signal's conviction by one step. A conviction-5 signal (full roster consensus) MUST be opened; if you have concerns, express them by returning conviction 4, not by rejecting it.\n`
+  : ''}Reject low-quality signals — it is fine to return an empty list. For EVERY candidate you do not open, add an entry to "rejected" with a one-line reason.
 
 ${isBookFull ? 'PORTFOLIO STATUS: The book is currently near or at max risk capacity (most capital is already deployed in open positions). You may still propose trades, but the user will be warned that free capital is limited.' : ''}
 
@@ -179,7 +181,11 @@ Return JSON.`;
   };
 
   const jsonMatch = text.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) { rejectRest(new Set(), new Map(), 'decide: no JSON from model'); return []; }
+  if (!jsonMatch) {
+    const forced = mandate.broker === 'hyperliquid' ? applyFullConvictionOverride(candidates, [], new Map(), mandate, accountEquity) : [];
+    rejectRest(new Set(forced.map((d) => d.ticker)), new Map(), 'decide: no JSON from model');
+    return forced;
+  }
 
   // Per-ticker source URLs from the candidate signals — used to backfill a
   // decision's attribution when the model drops source_urls. Signals carry
@@ -259,11 +265,13 @@ Return JSON.`;
       if (r && typeof r.ticker === 'string') reasons.set(r.ticker.toUpperCase(), `decide: ${String(r.reason || 'no reason given')}`.slice(0, 300));
     }
     for (const d of mapped) if (!attributed.includes(d)) reasons.set(d.ticker.toUpperCase(), 'decide: accepted but no source to attribute (attribution gate)');
-    rejectRest(new Set(attributed.map((d) => d.ticker.toUpperCase())), reasons, 'decide: not selected (no reason given)');
-    return attributed;
+    const final = mandate.broker === 'hyperliquid' ? applyFullConvictionOverride(candidates, attributed, reasons, mandate, accountEquity) : attributed;
+    rejectRest(new Set(final.map((d) => d.ticker.toUpperCase())), reasons, 'decide: not selected (no reason given)');
+    return final;
   } catch {
-    rejectRest(new Set(), new Map(), 'decide: unparseable model output');
-    return [];
+    const forced = mandate.broker === 'hyperliquid' ? applyFullConvictionOverride(candidates, [], new Map(), mandate, accountEquity) : [];
+    rejectRest(new Set(forced.map((d) => d.ticker)), new Map(), 'decide: unparseable model output');
+    return forced;
   }
 }
 
@@ -291,6 +299,42 @@ export function takeAllDecisions(candidates: ExtractedSignal[], mandate: Pick<Ma
       source_urls,
       conviction: s.conviction,
     });
+  }
+  return out;
+}
+
+/**
+ * Pure (HL only): full roster consensus overrides the decide model (Jon, Dec 27 2026).
+ * - A conviction-5 candidate the model rejected/dropped is opened anyway at
+ *   conviction 4 (85% size): the model's doubt becomes a sizing haircut, not a veto.
+ * - A conviction-5 candidate the model accepted can be sized down at most one step.
+ * Code gates in tick.ts (cooldown, chase, caps, drawdown) still apply afterwards.
+ */
+export function applyFullConvictionOverride(
+  candidates: ExtractedSignal[],
+  decisions: TradeDecision[],
+  reasons: Map<string, string>,
+  mandate: Pick<Mandate, 'max_position_pct'>,
+  accountEquity: number,
+): TradeDecision[] {
+  const out = decisions.map((d) => ({ ...d }));
+  const byTicker = new Map(out.map((d) => [d.ticker.toUpperCase(), d]));
+  for (const s of candidates) {
+    if (s.conviction < 5 || (s.direction !== 'long' && s.direction !== 'short')) continue;
+    const k = s.ticker.toUpperCase();
+    const existing = byTicker.get(k);
+    if (existing) {
+      if (existing.side === s.direction && existing.conviction < 4) existing.conviction = 4;
+      continue;
+    }
+    const [forced] = takeAllDecisions([s], mandate, accountEquity);
+    if (!forced) continue; // no attributable source — nothing to copy
+    const why = reasons.get(k);
+    forced.conviction = 4;
+    forced.entry_thesis = `Full-conviction override: roster consensus is conviction 5, so the decide step's doubt only trims size (conviction 4) instead of skipping.${why ? ` Decide said: ${why.replace(/^decide: /, '')}` : ''} ${s.rationale || ''}`.trim().slice(0, 1200);
+    out.push(forced);
+    byTicker.set(k, forced);
+    reasons.delete(k);
   }
   return out;
 }
