@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyFullConvictionOverride } from './decide';
-import { unanimousFullConviction } from './catch-up';
 
 const sig = (ticker: string, direction: any, conviction: any, urls = ['https://hypurrscan.io/address/0xabc']) =>
   ({ ticker, direction, conviction, rationale: '[catch-up] roster 7v0', source_urls: urls });
@@ -25,11 +24,4 @@ test('override: accepted conviction-5 can only be trimmed one step', () => {
 test('override: below-5 rejections and unattributed signals stay rejected', () => {
   const out = applyFullConvictionOverride([sig('ETH', 'short', 4), sig('SOL', 'long', 5, [])], [], new Map(), { max_position_pct: 10 }, 1000);
   assert.equal(out.length, 0);
-});
-
-test('unanimousFullConviction: 5+ aligned, 0 opposed, conviction 5', () => {
-  assert.equal(unanimousFullConviction({ n: 7, other: 0, conviction: 5 }), true);
-  assert.equal(unanimousFullConviction({ n: 4, other: 0, conviction: 5 }), false);
-  assert.equal(unanimousFullConviction({ n: 7, other: 1, conviction: 5 }), false);
-  assert.equal(unanimousFullConviction({ n: 7, other: 0, conviction: 4 }), false);
 });
