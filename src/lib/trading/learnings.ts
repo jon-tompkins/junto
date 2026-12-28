@@ -125,7 +125,7 @@ Write the trading thoughts document. Factor in live open positions when distilli
   const anthropic = getAnthropic();
   const res = await anthropic.messages.create({
     model: LEARNINGS_MODEL,
-    max_tokens: 6000, // headroom so reasoning can't truncate the doc
+    max_tokens: 16000, // Fable reasoning ate 6000 on Dec 28 (truncated, not saved); doc itself is <600 words
     system: system + (isTrailing(mandate) ? BY_DESIGN : '') + (mandate.broker === 'hyperliquid' ? CONVICTION_BY_DESIGN : '') + NO_INVENTED_RULES,
     messages: [{ role: 'user', content: user + (scorecard ? `${scorecard}\n\nUse the shadow-ledger evidence to sanity-check lessons drawn from the (few) trades actually taken; it covers signals we rejected too.` : '') + (activity ? `\n\n${activity}` : '') }],
   });
