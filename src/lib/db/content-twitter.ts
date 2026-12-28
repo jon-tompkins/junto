@@ -37,18 +37,36 @@ export async function storeTwitterContent(
     fetched_at: new Date().toISOString(),
   }));
 
-  const { data, error } = await supabase()
-    .from('content_twitter')
-    .upsert(rows, { onConflict: 'twitter_id' })
-    .select('id');
-  if (!error) return data?.length ?? 0;
+  // DB IO (Dec 28): re-pulled tweets used to rewrite the whole row incl. raw_data
+  // (large jsonb) on every conflict — 443k updates on a ~1GB table, the main disk-IO
+  // drain behind the Dec 12-13 and Dec 22-23 outages. Existing tweets now only
+  // refresh engagement + fetched_at; Postgres keeps the untouched raw_data TOAST.
+  const existing = new Set<string>();
+  for (let i = 0; i < rows.length; i += 200) {
+    const ids = rows.slice(i, i + 200).map((r) => r.twitter_id);
+    const { data: ex, error: exErr } = await supabase().from('content_twitter').select('twitter_id').in('twitter_id', ids);
+    if (exErr) { existing.clear(); break; } // fall back to full upsert — correctness over IO
+    for (const r of ex || []) existing.add(String((r as any).twitter_id));
+  }
+  const slim = (r: (typeof rows)[number]) => {
+    if (!existing.has(r.twitter_id)) return r;
+    const { raw_data: _raw, is_retweet: _rt, is_reply: _rp, thread_id: _t, ...rest } = r; // content stays: NOT NULL is checked on the proposed row
+    return rest;
+  };
+  const freshRows = rows.filter((r) => !existing.has(r.twitter_id));
+  const knownRows = rows.filter((r) => existing.has(r.twitter_id)).map(slim);
+  const write = (batch: any[]) => supabase().from('content_twitter').upsert(batch, { onConflict: 'twitter_id' }).select('id');
+
+  const results = await Promise.all([freshRows, knownRows].filter((b) => b.length).map(write));
+  const error = results.find((r) => r.error)?.error;
+  if (!error) return results.reduce((n, r) => n + (r.data?.length ?? 0), 0);
 
   // Batch failed — salvage row by row so one bad tweet can't drop a handle's whole
   // pull, then surface the first error (with the count lost) to the caller.
   let stored = 0;
   let firstError: string | null = null;
   for (const row of rows) {
-    const r = await supabase().from('content_twitter').upsert([row], { onConflict: 'twitter_id' }).select('id');
+    const r = await write([slim(row)]);
     if (r.error) firstError ??= `${r.error.code ?? ''} ${r.error.message}`.trim();
     else stored += r.data?.length ?? 0;
   }
