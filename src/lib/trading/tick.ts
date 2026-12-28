@@ -705,7 +705,15 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
   // trailed level if a stop leg is missing.
   try {
     const trail = await trailMandateStops(mandate);
-    for (const r of trail) if (r.action === 'error' || r.action === 'replace_failed') result.errors.push(`trail ${r.ticker}: ${r.detail}`);
+    for (const r of trail) {
+      if (r.action !== 'error' && r.action !== 'replace_failed') continue;
+      // Benign race (26 of 29 non-outage tick errors Nov–Dec): the stop was already
+      // replaced or filled between read and modify. The next tick re-reads the live
+      // order / the monitor records the close, so keep it out of `errors` (which
+      // the watchdog alerts on) and just log it.
+      if (/not found \(already replaced or filled\)/.test(String(r.detail))) { console.warn(`[tick] trail ${r.ticker}: ${r.detail}`); continue; }
+      result.errors.push(`trail ${r.ticker}: ${r.detail}`);
+    }
   } catch (err: any) {
     result.errors.push(`trail: ${err.message}`);
   }
