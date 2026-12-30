@@ -15,12 +15,15 @@ interface RunEntry {
   newsletter_name?: string;
 }
 
+const PAGE = 20;
+
 export default function HistoryPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
   const [runs, setRuns] = useState<RunEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [shown, setShown] = useState(PAGE);
 
   useEffect(() => {
     if (status === 'unauthenticated') router.push('/login');
@@ -85,14 +88,14 @@ export default function HistoryPage() {
 
   if (status === 'loading' || loading) {
     return (
-      <main className="min-h-screen bg-ink text-parchment flex items-center justify-center">
+      <main className="skin-folio min-h-screen bg-ink text-parchment flex items-center justify-center">
         <div className="animate-pulse text-parchment/60">Loading...</div>
       </main>
     );
   }
 
   return (
-    <main className="min-h-screen bg-ink text-parchment">
+    <main className="skin-folio min-h-screen bg-ink text-parchment">
       <TopNav />
 
       <div className="container mx-auto px-4 py-8 max-w-4xl">
@@ -106,7 +109,7 @@ export default function HistoryPage() {
           </div>
         ) : (
           <div className="space-y-3">
-            {runs.map((run) => (
+            {runs.slice(0, shown).map((run) => (
               <div key={run.id} className="bg-surface border border-[rgb(var(--t-brass) / 0.28)] rounded overflow-hidden">
                 <button
                   onClick={() => setExpandedId(expandedId === run.id ? null : run.id)}
@@ -152,6 +155,14 @@ export default function HistoryPage() {
                 )}
               </div>
             ))}
+            {runs.length > shown && (
+              <button
+                onClick={() => setShown(shown + PAGE)}
+                className="w-full py-3 text-sm text-brass border border-[rgb(var(--t-brass) / 0.28)] rounded hover:bg-raised transition"
+              >
+                Show {Math.min(PAGE, runs.length - shown)} more · {runs.length - shown} older
+              </button>
+            )}
           </div>
         )}
       </div>
