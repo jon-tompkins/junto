@@ -432,6 +432,11 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
           const convPct = Math.round(convictionFraction(Number(decision.conviction) || 3) * 100);
           decision.notional_usd = decision.notional_usd * v.weight;
           decision.entry_thesis = `${decision.entry_thesis}\n\nSizing: conviction ${decision.conviction} → ${convPct}% of max × copy weight ${Math.round(v.weight * 100)}% (copied traders hold $${Math.round(v.copiedNotional).toLocaleString()}) = $${decision.notional_usd.toFixed(2)} margin.`;
+          if (v.consensusChase) {
+            const c = v.consensusChase;
+            decision.notional_usd = decision.notional_usd * c.scale;
+            decision.entry_thesis = `${decision.entry_thesis}\nConsensus chase: price is ${c.movedPct.toFixed(1)}% past the traders' entry (normal max ${mandate.max_entry_chase_pct}%), allowed because ${c.holders} roster wallets hold ${decision.side} at ${Number.isFinite(c.ratio) ? c.ratio.toFixed(1) + ':1' : 'no opposing'} capital → size × ${c.scale} = $${decision.notional_usd.toFixed(2)} margin.`;
+          }
           const single = singleTraderScale(v.alignedHolders ?? 2);
           if (single < 1) {
             decision.notional_usd = decision.notional_usd * single;

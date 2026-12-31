@@ -110,7 +110,7 @@ ${mandate.broker === 'hyperliquid'
   ? `Position size is set by code from your conviction score: 5 = full max position, 4 = 85%, 3 = 70%, 1-2 = 50%, then scaled down when the copied traders hold little of the coin. Use the full 1-5 range honestly — reserve 5 for several top traders aligned with large size, 1-2 for thin or hedge-like positioning. Still return a positive notional_usd (it is overridden).`
   : 'Use conservative position sizing. max_position_pct caps each notional as a % of equity.'}
 ${mandate.broker === 'hyperliquid'
-  ? `Side-level results are a SIZING input, never a veto (owner rule, Dec 27 2026): do not reject a signal because longs (or shorts) as a group have been losing — at most lower that signal's conviction by one step. A conviction-5 signal (full roster consensus) MUST be opened; if you have concerns, express them by returning conviction 4, not by rejecting it.\n`
+  ? `Side-level results are a SIZING input, never a veto (owner rule, Dec 27 2026): do not reject a signal because longs (or shorts) as a group have been losing — at most lower that signal's conviction by one step. A conviction-5 signal (full roster consensus) MUST be opened; if you have concerns, express them by returning conviction 4, not by rejecting it. Portfolio-level concerns are also NOT grounds to reject a conviction-4 signal (owner rule, Dec 31 2026): risk budget already used, correlation with open positions, book near capacity, or how a side/coin has done before — open it one conviction step lower instead (code caps total exposure separately). Only reject a conviction-4 signal for reasons about THIS signal itself (e.g. thin/unknown wallet, hedge-like size, illiquid coin, stale or contradicted positioning), and in "rejected" set "kind": "signal"; any rejection driven by portfolio-level concerns must say "kind": "portfolio".\n`
   : ''}Reject low-quality signals — it is fine to return an empty list. For EVERY candidate you do not open, add an entry to "rejected" with a one-line reason.
 
 ${isBookFull ? 'PORTFOLIO STATUS: The book is currently near or at max risk capacity (most capital is already deployed in open positions). You may still propose trades, but the user will be warned that free capital is limited.' : ''}
@@ -121,7 +121,7 @@ Output strict JSON only:
 { "decisions": [
   { "ticker": "AAPL", "side": "long", "notional_usd": 5000, "entry_thesis": "...", "invalidation": "...", "stop_pct": 7, "target_pct": 20, "expected_hold_days": 30, "source_urls": ["..."], "conviction": 4 }
 ],
-  "rejected": [ { "ticker": "XYZ", "reason": "one line: why not" } ] }`;
+  "rejected": [ { "ticker": "XYZ", "reason": "one line: why not", "kind": "signal" } ] }`;
 
   const user = `${styleBlock}Mandate guidelines:
 ${mandate.guidelines}${learningsBlock}${scorecardBlock}
@@ -261,11 +261,17 @@ Return JSON.`;
       attributed.push(d);
     }
     const reasons = new Map<string, string>();
+    const portfolioRejects = new Set<string>();
     for (const r of Array.isArray(parsed.rejected) ? parsed.rejected : []) {
-      if (r && typeof r.ticker === 'string') reasons.set(r.ticker.toUpperCase(), `decide: ${String(r.reason || 'no reason given')}`.slice(0, 300));
+      if (r && typeof r.ticker === 'string') {
+        reasons.set(r.ticker.toUpperCase(), `decide: ${String(r.reason || 'no reason given')}`.slice(0, 300));
+        if (isPortfolioLevelReject(r)) portfolioRejects.add(r.ticker.toUpperCase());
+      }
     }
     for (const d of mapped) if (!attributed.includes(d)) reasons.set(d.ticker.toUpperCase(), 'decide: accepted but no source to attribute (attribution gate)');
-    const final = mandate.broker === 'hyperliquid' ? applyFullConvictionOverride(candidates, attributed, reasons, mandate, accountEquity) : attributed;
+    const final = mandate.broker === 'hyperliquid'
+      ? applyPortfolioNoVeto(candidates, applyFullConvictionOverride(candidates, attributed, reasons, mandate, accountEquity), reasons, portfolioRejects, mandate, accountEquity)
+      : attributed;
     rejectRest(new Set(final.map((d) => d.ticker.toUpperCase())), reasons, 'decide: not selected (no reason given)');
     return final;
   } catch {
@@ -334,6 +340,47 @@ export function applyFullConvictionOverride(
     forced.entry_thesis = `Full-conviction override: roster consensus is conviction 5, so the decide step's doubt only trims size (conviction 4) instead of skipping.${why ? ` Decide said: ${why.replace(/^decide: /, '')}` : ''} ${s.rationale || ''}`.trim().slice(0, 1200);
     out.push(forced);
     byTicker.set(k, forced);
+    reasons.delete(k);
+  }
+  return out;
+}
+
+// Portfolio-level wording the model uses when it vetoes on book state rather than the signal.
+const PORTFOLIO_REASON_RE = /risk budget|correlat|concentrat|book (is )?(near|at|full)|max risk capacity|existing (eth|btc|\w+) (long|short)|(longs|shorts) (as a group|have been|are) (losing|lost)|side-level|stressed/i;
+
+/** Pure: did the model reject this for portfolio-level reasons (kind or wording)? */
+export function isPortfolioLevelReject(r: { reason?: unknown; kind?: unknown }): boolean {
+  if (String(r.kind || '').toLowerCase() === 'portfolio') return true;
+  return PORTFOLIO_REASON_RE.test(String(r.reason || ''));
+}
+
+/**
+ * Pure (HL only): a conviction-4 candidate rejected for portfolio-level reasons
+ * (risk budget, correlation, book capacity, side history) is opened anyway one
+ * step lower, at conviction 3 (Jon, Dec 31 2026 — ZEC was vetoed twice on "risk
+ * budget"/"correlation" and ran +29%). Signal-specific rejections stand. Code
+ * gates (exposure cap, chase, cooldown, drawdown) still apply afterwards.
+ */
+export function applyPortfolioNoVeto(
+  candidates: ExtractedSignal[],
+  decisions: TradeDecision[],
+  reasons: Map<string, string>,
+  portfolioRejects: Set<string>,
+  mandate: Pick<Mandate, 'max_position_pct'>,
+  accountEquity: number,
+): TradeDecision[] {
+  const out = [...decisions];
+  const taken = new Set(out.map((d) => d.ticker.toUpperCase()));
+  for (const s of candidates) {
+    const k = s.ticker.toUpperCase();
+    if (s.conviction !== 4 || taken.has(k) || !portfolioRejects.has(k)) continue;
+    const [forced] = takeAllDecisions([s], mandate, accountEquity);
+    if (!forced) continue;
+    const why = reasons.get(k);
+    forced.conviction = 3;
+    forced.entry_thesis = `Portfolio-concern override: conviction-4 roster signal; the decide step's portfolio-level doubt only trims size (conviction 3) instead of skipping.${why ? ` Decide said: ${why.replace(/^decide: /, '')}` : ''} ${s.rationale || ''}`.trim().slice(0, 1200);
+    out.push(forced);
+    taken.add(k);
     reasons.delete(k);
   }
   return out;
