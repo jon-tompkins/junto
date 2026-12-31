@@ -44,7 +44,7 @@ async function logDecideRejection(mandateId: string, signal: import('./types').E
   await logSignal({ mandateId, signal, decision: 'skipped_guideline', decisionReason: reason.slice(0, 300) });
 }
 import { trailMandateStops, isTrailing, trailPricePct } from './trailing-stops';
-import { entriesPaused, checkDailyLoss, loadEntryContext, gateEntry, convictionFraction, singleTraderScale, autoEntries, autoExits, drawdownTripped, autoCapable, ALPACA_AUTO_DEFAULT_DAILY_ENTRIES, tickerHeldByOtherAlpacaMandate, notifyMandate, loadTape, planVolStop, copiedTraderLaddering, type EntryContext } from './autopilot';
+import { entriesPaused, checkDailyLoss, loadEntryContext, gateEntry, convictionFraction, singleTraderScale, autoEntries, autoExits, drawdownTripped, autoCapable, ALPACA_AUTO_DEFAULT_DAILY_ENTRIES, tickerHeldByOtherAlpacaMandate, notifyMandate, loadTape, planVolStop, copiedTraderLaddering, copiedLatestAddPx, type EntryContext } from './autopilot';
 import { approveTrade } from './approval';
 import { handleAmendmentCallback } from './amendment';
 import { reconcileMandate } from './reconcile';
@@ -418,7 +418,8 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
         if (entryCtx) {
           // Smart sizing: conviction tier of the max margin, then × copy weight.
           decision.notional_usd = ((accountEquity * mandate.max_position_pct) / 100) * convictionFraction(Number(decision.conviction) || 3);
-          const v = gateEntry(mandate, entryCtx, decision, lastPrice, decision.notional_usd, leverage);
+          const latestAddPx = await copiedLatestAddPx(decision.source_urls, decision.ticker.toUpperCase(), decision.side).catch(() => null);
+          const v = gateEntry(mandate, entryCtx, decision, lastPrice, decision.notional_usd, leverage, latestAddPx);
           if (!v.ok) {
             await logSignal({
               mandateId: mandate.id,
@@ -435,7 +436,7 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
           if (v.consensusChase) {
             const c = v.consensusChase;
             decision.notional_usd = decision.notional_usd * c.scale;
-            decision.entry_thesis = `${decision.entry_thesis}\nConsensus chase: price is ${c.movedPct.toFixed(1)}% past the traders' entry (normal max ${mandate.max_entry_chase_pct}%), allowed because ${c.holders} roster wallets hold ${decision.side} at ${Number.isFinite(c.ratio) ? c.ratio.toFixed(1) + ':1' : 'no opposing'} capital → size × ${c.scale} = $${decision.notional_usd.toFixed(2)} margin.`;
+            decision.entry_thesis = `${decision.entry_thesis}\nConsensus chase: price is ${c.movedPct.toFixed(1)}% past the traders' ${latestAddPx ? 'latest add' : 'entry'} (normal max ${mandate.max_entry_chase_pct}%), allowed because ${c.holders} roster wallets hold ${decision.side} at ${Number.isFinite(c.ratio) ? c.ratio.toFixed(1) + ':1' : 'no opposing'} capital → size × ${c.scale} = $${decision.notional_usd.toFixed(2)} margin.`;
           }
           const single = singleTraderScale(v.alignedHolders ?? 2);
           if (single < 1) {
