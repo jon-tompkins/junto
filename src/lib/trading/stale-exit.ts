@@ -2,15 +2,17 @@ import { getSupabase } from '@/lib/db/client';
 import { getPendingAmendmentsForTrade, createPendingAmendment, getOpenTrades } from './db';
 import { handleAmendmentCallback, requestAmendmentApproval } from './amendment';
 import { autoExits, notifyMandate } from './autopilot';
-import { aggregate, rosterAddresses } from './rebalance';
+import { loadRosterBook, scoreConsensus } from './consensus';
 import type { Mandate } from './types';
 
 // Deterministic staleness limit for copy-trade (Hyperliquid) mandates: a position
-// held >= STALE_AFTER_HOURS that is backed by fewer than STALE_MIN_ALIGNED roster
-// traders is closed. This is enforced HERE, by code, at exactly the limit — the
+// held >= STALE_AFTER_HOURS is re-scored with the same roster-consensus conviction
+// used for entries (consensus.ts); it keeps running while that conviction is
+// >= STALE_MIN_CONVICTION and is closed once it drops below (Jon, Dec 31 2026:
+// hold on conviction, not on a trader count). This is enforced HERE, by code, at exactly the limit — the
 // LLM prompts are told not to invent or announce time rules (no-invented-rules.ts).
 export const STALE_AFTER_HOURS = 48;
-export const STALE_MIN_ALIGNED = 2;
+export const STALE_MIN_CONVICTION = 3;
 const TAG = '[stale-exit]';
 
 export async function enforceStaleExits(mandate: Mandate): Promise<string[]> {
@@ -20,18 +22,16 @@ export async function enforceStaleExits(mandate: Mandate): Promise<string[]> {
   const due = trades.filter((t) => t.status === 'open' && t.entry_at && (now - Date.parse(t.entry_at)) / 3_600_000 >= STALE_AFTER_HOURS);
   if (!due.length) return [];
 
-  const [roster, statesRes] = await Promise.all([
-    rosterAddresses(mandate.junto_id),
-    getSupabase().from('hl_wallet_state').select('address, positions'),
-  ]);
-  const states = (statesRes.data || []) as { address: string; positions: any[] }[];
+  // Fail safe: if the roster book can't load, skip this round (don't close blind).
+  const book = await loadRosterBook(mandate.junto_id).catch(() => null);
+  if (!book) return [];
   const out: string[] = [];
 
   for (const t of due) {
-    const agg = aggregate(states, roster, String(t.ticker).toUpperCase(), t.side);
-    if (agg.alignedN >= STALE_MIN_ALIGNED) continue; // still has roster confirmation
+    const sc = scoreConsensus(book, String(t.ticker).toUpperCase(), t.side === 'short' ? 'short' : 'long');
+    if (sc.conviction >= STALE_MIN_CONVICTION) continue; // conviction still stands — let it run
     const heldH = (now - Date.parse(t.entry_at as string)) / 3_600_000;
-    const rationale = `${TAG} Held ${heldH.toFixed(1)}h (limit ${STALE_AFTER_HOURS}h) with ${agg.alignedN} aligned roster trader${agg.alignedN === 1 ? '' : 's'} (need ${STALE_MIN_ALIGNED}). Mandate staleness limit reached — closing.`;
+    const rationale = `${TAG} Held ${heldH.toFixed(1)}h (review after ${STALE_AFTER_HOURS}h): roster conviction now ${sc.conviction} (need ${STALE_MIN_CONVICTION}) — ${sc.summary}. Closing.`;
 
     const pending = (await getPendingAmendmentsForTrade(t.id)).find((p) => p.kind === 'close' && String(p.rationale).startsWith(TAG));
     const amendmentId = pending?.id ?? await createPendingAmendment({ tradeId: t.id, kind: 'close', oldValue: null, newValue: null, rationale, sourceUrls: [] });

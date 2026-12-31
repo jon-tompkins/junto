@@ -135,6 +135,16 @@ export interface EntryContext {
   dayVolume: Map<string, number>;
   walletPositions: Map<string, any[]>; // address -> positions snapshot
   ownByCoin?: Map<string, OwnPosition>; // this mandate's own open positions
+  lastEventWinExit?: Map<string, boolean>; // coin's latest trade event was a profitable exit
+}
+
+/**
+ * Coin cooldown applies after a LOSING (or flat) exit / fresh entry only (Jon, Dec 31
+ * 2026: it exists to filter traders chasing a name on losing trades). Re-entering a
+ * coin we just closed in profit is allowed.
+ */
+export function cooldownApplies(lastEventWasWinExit: boolean | undefined): boolean {
+  return !lastEventWasWinExit;
 }
 
 export interface OwnPosition { side: 'long' | 'short'; notional: number; upl: number }
@@ -160,12 +170,13 @@ export async function loadEntryContext(mandate: Mandate, equity: number, positio
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
   const { data: recent } = await supabase
     .from('trades')
-    .select('ticker, created_at, exit_at, status')
+    .select('ticker, created_at, exit_at, status, realized_pnl_usd')
     .eq('mandate_id', mandate.id)
     .or(`created_at.gte.${since},exit_at.gte.${since}`)
     .in('status', ['open', 'submitted', 'closed', 'pending']);
   const today = new Date().toISOString().slice(0, 10);
   const lastEntryByCoin = new Map<string, number>();
+  const lastEventWinExit = new Map<string, boolean>();
   let entriesToday = 0;
   for (const t of recent || []) {
     // Cooldown runs from the coin's last entry OR exit, whichever is later, so a
@@ -173,6 +184,7 @@ export async function loadEntryContext(mandate: Mandate, equity: number, positio
     const ts = Math.max(new Date(t.created_at).getTime(), t.exit_at ? new Date(t.exit_at).getTime() : 0);
     const sym = String(t.ticker).toUpperCase();
     if (t.status !== 'pending' && String(t.created_at).slice(0, 10) === today) entriesToday++;
+    if (ts >= (lastEntryByCoin.get(sym) || 0)) lastEventWinExit.set(sym, !!t.exit_at && t.status === 'closed' && Number(t.realized_pnl_usd) > 0);
     lastEntryByCoin.set(sym, Math.max(lastEntryByCoin.get(sym) || 0, ts));
   }
   // Fail CLOSED: if HL meta or wallet state can't be loaded, throw — the tick
@@ -202,7 +214,7 @@ export async function loadEntryContext(mandate: Mandate, equity: number, positio
     const side = p.side === 'short' ? 'short' : 'long';
     ownByCoin.set(sym, { side, notional: (prev?.notional || 0) + Math.abs(Number(p.market_value) || 0), upl: (prev?.upl || 0) + (Number(p.unrealized_pl) || 0) });
   }
-  return { equity, openNotional, entriesToday, lastEntryByCoin, dayVolume, walletPositions, ownByCoin };
+  return { equity, openNotional, entriesToday, lastEntryByCoin, lastEventWinExit, dayVolume, walletPositions, ownByCoin };
 }
 
 // sqrt sizing: the copied traders' combined notional in this coin+side, scaled
@@ -343,7 +355,7 @@ export function gateEntry(
 
   const cooldownH = Number(mandate.coin_cooldown_hours);
   const last = ctx.lastEntryByCoin.get(coin);
-  if (cooldownH > 0 && last && Date.now() - last < cooldownH * 3_600_000) {
+  if (cooldownH > 0 && last && Date.now() - last < cooldownH * 3_600_000 && cooldownApplies(ctx.lastEventWinExit?.get(coin))) {
     const maxMargin = (ctx.equity * Number(mandate.max_position_pct || 0)) / 100;
     const t = cooldownTopUpRoom(ctx.ownByCoin?.get(coin), decision.side, maxMargin, leverage);
     if ('blocked' in t) return verdict(false, `${coin} cooldown (${cooldownH}h; ${t.blocked})`);
