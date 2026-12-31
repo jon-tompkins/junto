@@ -14,8 +14,8 @@ test('cooldownTopUpRoom: blocks losing, opposite, flat-after-stop, and full', ()
   assert.deepEqual(cooldownTopUpRoom({ side: 'long', notional: 290, upl: 5 }, 'long', 100, 3), { blocked: 'at max size' });
 });
 
-test('cooldownApplies: skipped only after a profitable exit', () => {
-  assert.equal(cooldownApplies(true), false);
+test('cooldownApplies: after any exit (win-exit carve-out reverted)', () => {
+  assert.equal(cooldownApplies(true), true);
   assert.equal(cooldownApplies(false), true);
   assert.equal(cooldownApplies(undefined), true);
 });

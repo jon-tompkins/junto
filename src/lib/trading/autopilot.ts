@@ -139,12 +139,13 @@ export interface EntryContext {
 }
 
 /**
- * Coin cooldown applies after a LOSING (or flat) exit / fresh entry only (Jon, Dec 31
- * 2026: it exists to filter traders chasing a name on losing trades). Re-entering a
- * coin we just closed in profit is allowed.
+ * Coin cooldown applies after ANY exit (Dec 31 2026 data check, reverting the
+ * win-exit carve-out from #275): first same-side signal <8h after a WIN exit was a
+ * coin flip (48% hit, median 24h −0.45%, median drawdown −4.2%, 43% past −5%) —
+ * i.e. chop. Kept as a function so the policy is one place.
  */
-export function cooldownApplies(lastEventWasWinExit: boolean | undefined): boolean {
-  return !lastEventWasWinExit;
+export function cooldownApplies(_lastEventWasWinExit: boolean | undefined): boolean {
+  return true;
 }
 
 export interface OwnPosition { side: 'long' | 'short'; notional: number; upl: number }
