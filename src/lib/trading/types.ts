@@ -46,6 +46,7 @@ export interface Mandate {
   // Optional per-mandate Telegram chat for suggestions (group/channel id as
   // text; negative for groups). Falls back to the user's DM when null.
   telegram_chat_id: string | null;
+  notify_blocked?: boolean;
   status: 'active' | 'paused' | 'archived';
   learnings: string | null;
   learnings_updated_at: string | null;

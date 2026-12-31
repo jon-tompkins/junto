@@ -24,6 +24,7 @@ import { protectMandate } from './protection';
 import { rebalanceMandate } from './rebalance';
 import { enforceStaleExits } from './stale-exit';
 import { CATCH_UP_TAG } from './catch-up';
+import { alertBlocked } from './block-alerts';
 
 // A catch-up signal already has its candidate row (catch-up.ts) — stamp the
 // decide outcome onto it instead of adding a second row (the shadow ledger
@@ -332,6 +333,7 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
       decisions = await decideTrades({ mandate, signals, positions: ownPositions, accountEquity, isBookFull, ownHeldTickers: ownTickers, onReject: (signal, reason) => rejected.push({ signal, reason }) });
       result.decisions = decisions.length;
       for (const r of rejected) await logDecideRejection(mandate.id, r.signal, r.reason).catch(() => {});
+      for (const r of rejected) await alertBlocked(mandate, { ticker: r.signal.ticker, side: String(r.signal.direction || '?'), conviction: r.signal.conviction }, r.reason);
     } catch (err: any) {
       result.errors.push(`decide: ${err.message}`);
       await persist();
@@ -427,6 +429,7 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
               decision: 'skipped_guideline',
               decisionReason: `gate: ${v.reason}`.slice(0, 200),
             });
+            await alertBlocked(mandate, { ticker: decision.ticker, side: decision.side, conviction: decision.conviction }, `gate: ${v.reason}`, lastPrice);
             continue;
           }
           // sqrt-of-notional: hedges get small size, big conviction gets full.
@@ -476,6 +479,7 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
               decision: 'skipped_guideline',
               decisionReason: `gate: ${tapeSkip}`.slice(0, 200),
             });
+            await alertBlocked(mandate, { ticker: decision.ticker, side: decision.side, conviction: decision.conviction }, `gate: ${tapeSkip}`, lastPrice);
             continue;
           }
         }
