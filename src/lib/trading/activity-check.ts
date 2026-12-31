@@ -13,7 +13,7 @@ export function reasonBucket(decision: string, reason: string | null): string {
   if (decision !== 'skipped_guideline') return decision;
   if (/^catch-up candidate/.test(r)) return 'catch-up candidate (forwarded to decide)';
   if (/^catch-up stale/.test(r)) return 'code gate: catch-up stale (no roster open/add in 24h)';
-  if (/past traders' entry/.test(r)) return 'code gate: chase (price ran past traders\' entry)';
+  if (/past traders' (entry|latest add)/.test(r)) return 'code gate: chase (price ran past traders\' entry)';
   if (/below floor/.test(r)) return 'code gate: conviction below floor';
   if (/cooldown/.test(r)) return 'code gate: coin cooldown';
   if (/daily entry cap/.test(r)) return 'code gate: daily entry cap';

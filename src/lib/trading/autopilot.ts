@@ -246,6 +246,37 @@ export function countAlignedHolders(walletPositions: Map<string, any[]>, coin: s
   return n;
 }
 
+// Chase reference = the copied traders' LATEST add, not their average entry
+// (Jon, Dec 31 2026): a whale that opened at $780 and added at $940 today made us
+// look 8-10% late even when we reacted in minutes. The latest "burst" = open fills
+// within ADD_BURST_MS of the most recent one, VWAP'd.
+export const ADD_LOOKBACK_MS = 48 * 3_600_000;
+export const ADD_BURST_MS = 60 * 60_000;
+
+/** Pure: VWAP of the most recent burst of open fills for coin+side, or null. */
+export function latestAddRef(fills: { coin: string; dir: string; px: any; sz: any; time: number }[], coin: string, side: 'long' | 'short', now = Date.now()): { px: number; time: number } | null {
+  const want = side === 'long' ? 'open long' : 'open short';
+  const adds = fills.filter((f) => String(f.coin).toUpperCase() === coin.toUpperCase() && String(f.dir).toLowerCase() === want && now - f.time <= ADD_LOOKBACK_MS && Number(f.px) > 0 && Number(f.sz) > 0);
+  if (!adds.length) return null;
+  const last = Math.max(...adds.map((f) => f.time));
+  const burst = adds.filter((f) => last - f.time <= ADD_BURST_MS);
+  const sz = burst.reduce((n, f) => n + Number(f.sz), 0);
+  const px = burst.reduce((n, f) => n + Number(f.px) * Number(f.sz), 0) / sz;
+  return { px, time: last };
+}
+
+/** Latest add price across the copied wallets (hypurrscan links); null if none in the lookback. Wallet fills are mainnet. */
+export async function copiedLatestAddPx(sourceUrls: string[], coin: string, side: 'long' | 'short'): Promise<number | null> {
+  const wallets = [...new Set(sourceUrls.map((u) => ADDR_RE.exec(u)?.[1]?.toLowerCase()).filter((a): a is string => !!a))];
+  let best: { px: number; time: number } | null = null;
+  for (const w of wallets) {
+    const fills = await info('live', { type: 'userFillsByTime', user: w, startTime: Date.now() - ADD_LOOKBACK_MS, aggregateByTime: true });
+    const r = latestAddRef(Array.isArray(fills) ? fills : [], coin, side);
+    if (r && (!best || r.time > best.time)) best = r;
+  }
+  return best ? best.px : null;
+}
+
 // Per-decision gate for HL entries. `price` = live mark; `marginUsd` = the
 // engine's margin budget before weighting; `leverage` = mandate cap.
 export function gateEntry(
@@ -255,6 +286,7 @@ export function gateEntry(
   price: number,
   marginUsd: number,
   leverage: number,
+  latestAddPx?: number | null,
 ): EntryVerdict {
   const coin = decision.ticker.toUpperCase();
   const wallets = decision.source_urls.map((u) => ADDR_RE.exec(u)?.[1]?.toLowerCase()).filter((a): a is string => !!a);
@@ -294,7 +326,10 @@ export function gateEntry(
   // Chase check: price already ran away from the copied traders' entry.
   const chase = Number(mandate.max_entry_chase_pct);
   if (chase > 0 && holders.length) {
-    const wEntry = holders.reduce((n, p) => n + Number(p.entryPx || 0) * Number(p.positionValue || 0), 0) / Math.max(1e-9, copiedNotional);
+    // Prefer the copied traders' latest add; fall back to their size-weighted average entry.
+    const avgEntry = holders.reduce((n, p) => n + Number(p.entryPx || 0) * Number(p.positionValue || 0), 0) / Math.max(1e-9, copiedNotional);
+    const wEntry = latestAddPx && latestAddPx > 0 ? latestAddPx : avgEntry;
+    const refLabel = latestAddPx && latestAddPx > 0 ? "traders' latest add" : "traders' entry";
     if (wEntry > 0) {
       const moved = decision.side === 'long' ? (price - wEntry) / wEntry * 100 : (wEntry - price) / wEntry * 100;
       if (moved > chase) {
@@ -302,7 +337,7 @@ export function gateEntry(
         const aligned = decision.side === 'long' ? sides.long : sides.short;
         const opposing = decision.side === 'long' ? sides.short : sides.long;
         const cc = consensusChaseOk(moved, alignedHolders, aligned, opposing);
-        if (!cc.ok) return verdict(false, `price already ${moved.toFixed(1)}% past traders' entry (max ${chase}%; consensus ${alignedHolders} holders, ${Number.isFinite(cc.ratio) ? cc.ratio.toFixed(1) : '∞'}:1)`);
+        if (!cc.ok) return verdict(false, `price already ${moved.toFixed(1)}% past ${refLabel} (max ${chase}%; consensus ${alignedHolders} holders, ${Number.isFinite(cc.ratio) ? cc.ratio.toFixed(1) : '∞'}:1)`);
         consensusChase = { movedPct: moved, scale: CONSENSUS_CHASE_SIZE, holders: alignedHolders, ratio: cc.ratio };
       }
     }
