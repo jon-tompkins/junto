@@ -441,6 +441,12 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
             decision.notional_usd = decision.notional_usd * c.scale;
             decision.entry_thesis = `${decision.entry_thesis}\nConsensus chase: price is ${c.movedPct.toFixed(1)}% past the traders' ${latestAddPx ? 'latest add' : 'entry'} (normal max ${mandate.max_entry_chase_pct}%), allowed because ${c.holders} roster wallets hold ${decision.side} at ${Number.isFinite(c.ratio) ? c.ratio.toFixed(1) + ':1' : 'no opposing'} capital → size × ${c.scale} = $${decision.notional_usd.toFixed(2)} margin.`;
           }
+          if (v.topUp && decision.notional_usd > v.topUp.roomMargin) {
+            decision.notional_usd = v.topUp.roomMargin;
+            decision.entry_thesis = `${decision.entry_thesis}\nCooldown top-up: already holding ${decision.ticker} ${decision.side} in profit inside the cooldown → add capped to the room left under max size = $${decision.notional_usd.toFixed(2)} margin.`;
+          } else if (v.topUp) {
+            decision.entry_thesis = `${decision.entry_thesis}\nCooldown top-up: already holding ${decision.ticker} ${decision.side} in profit inside the cooldown, under max size.`;
+          }
           const single = singleTraderScale(v.alignedHolders ?? 2);
           if (single < 1) {
             decision.notional_usd = decision.notional_usd * single;

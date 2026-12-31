@@ -134,6 +134,25 @@ export interface EntryContext {
   lastEntryByCoin: Map<string, number>;
   dayVolume: Map<string, number>;
   walletPositions: Map<string, any[]>; // address -> positions snapshot
+  ownByCoin?: Map<string, OwnPosition>; // this mandate's own open positions
+}
+
+export interface OwnPosition { side: 'long' | 'short'; notional: number; upl: number }
+
+/**
+ * Cooldown top-up (Jon, Dec 31 2026): the per-coin cooldown exists to stop us
+ * following traders who keep chasing a name on a LOSING trade. So inside the
+ * cooldown we still allow a same-side add when our own position is flat-or-green
+ * and below max size; the add is capped to the room left. Losing, opposite side,
+ * or no position (e.g. just stopped out) → stays blocked.
+ */
+export function cooldownTopUpRoom(own: OwnPosition | undefined, side: 'long' | 'short', maxMarginUsd: number, leverage: number): { room: number } | { blocked: string } {
+  if (!own) return { blocked: 'no open position' };
+  if (own.side !== side) return { blocked: `holding ${own.side}` };
+  if (own.upl < 0) return { blocked: 'position losing' };
+  const room = maxMarginUsd - own.notional / Math.max(1, leverage);
+  if (room < maxMarginUsd * 0.1) return { blocked: 'at max size' };
+  return { room };
 }
 
 export async function loadEntryContext(mandate: Mandate, equity: number, positions: any[]): Promise<EntryContext> {
@@ -176,7 +195,14 @@ export async function loadEntryContext(mandate: Mandate, equity: number, positio
     walletPositions.set(String(s.address).toLowerCase(), (s.positions as any[]) || []);
   }
   const openNotional = positions.reduce((n: number, p: any) => n + Math.abs(Number(p.market_value) || 0), 0);
-  return { equity, openNotional, entriesToday, lastEntryByCoin, dayVolume, walletPositions };
+  const ownByCoin = new Map<string, OwnPosition>();
+  for (const p of positions) {
+    const sym = String(p.symbol).toUpperCase();
+    const prev = ownByCoin.get(sym);
+    const side = p.side === 'short' ? 'short' : 'long';
+    ownByCoin.set(sym, { side, notional: (prev?.notional || 0) + Math.abs(Number(p.market_value) || 0), upl: (prev?.upl || 0) + (Number(p.unrealized_pl) || 0) });
+  }
+  return { equity, openNotional, entriesToday, lastEntryByCoin, dayVolume, walletPositions, ownByCoin };
 }
 
 // sqrt sizing: the copied traders' combined notional in this coin+side, scaled
@@ -197,7 +223,7 @@ export function convictionFraction(conviction: number): number {
   return 0.5;
 }
 
-export interface EntryVerdict { ok: boolean; reason?: string; weight: number; copiedNotional: number; alignedHolders?: number; consensusChase?: { movedPct: number; scale: number; holders: number; ratio: number } }
+export interface EntryVerdict { ok: boolean; reason?: string; weight: number; copiedNotional: number; alignedHolders?: number; topUp?: { roomMargin: number }; consensusChase?: { movedPct: number; scale: number; holders: number; ratio: number } }
 
 // Strong-consensus chase allowance (Jon, Dec 31 2026, after ZEC ran +29% while
 // every long signal hit the 2% chase gate): when 3+ roster wallets hold the
@@ -304,7 +330,8 @@ export function gateEntry(
   const weight = isWalletCopy ? sqrtWeight(copiedNotional, Number(mandate.sizing_ref_notional_usd) || 1_000_000) : 1;
   const alignedHolders = countAlignedHolders(ctx.walletPositions, coin, decision.side);
   let consensusChase: EntryVerdict['consensusChase'];
-  const verdict = (ok: boolean, reason?: string): EntryVerdict => ({ ok, reason, weight, copiedNotional, alignedHolders, consensusChase });
+  let topUp: EntryVerdict['topUp'];
+  const verdict = (ok: boolean, reason?: string): EntryVerdict => ({ ok, reason, weight, copiedNotional, alignedHolders, consensusChase, topUp });
 
   // Hard ticker allow/block lists (decide.ts only filters the signals the model
   // sees; the model's output isn't trusted to respect them).
@@ -316,7 +343,12 @@ export function gateEntry(
 
   const cooldownH = Number(mandate.coin_cooldown_hours);
   const last = ctx.lastEntryByCoin.get(coin);
-  if (cooldownH > 0 && last && Date.now() - last < cooldownH * 3_600_000) return verdict(false, `${coin} cooldown (${cooldownH}h)`);
+  if (cooldownH > 0 && last && Date.now() - last < cooldownH * 3_600_000) {
+    const maxMargin = (ctx.equity * Number(mandate.max_position_pct || 0)) / 100;
+    const t = cooldownTopUpRoom(ctx.ownByCoin?.get(coin), decision.side, maxMargin, leverage);
+    if ('blocked' in t) return verdict(false, `${coin} cooldown (${cooldownH}h; ${t.blocked})`);
+    topUp = { roomMargin: t.room };
+  }
 
   const minVol = Number(mandate.min_coin_volume_usd);
   const vol = ctx.dayVolume.get(coin);
