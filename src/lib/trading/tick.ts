@@ -45,7 +45,8 @@ async function logDecideRejection(mandateId: string, signal: import('./types').E
   await logSignal({ mandateId, signal, decision: 'skipped_guideline', decisionReason: reason.slice(0, 300) });
 }
 import { trailMandateStops, isTrailing, trailPricePct } from './trailing-stops';
-import { capMarginToRisk, riskPerTradePct, profitLockEnabled, profitLockPlan } from './profit-lock';
+import { capMarginToRisk, riskPerTradePct, profitLockEnabled, profitLockPlan, maxPositionMargin } from './profit-lock';
+import { isEarlyEntry, earlySizeFraction } from './early-entry';
 import { entriesPaused, checkDailyLoss, loadEntryContext, gateEntry, convictionFraction, singleTraderScale, autoEntries, autoExits, drawdownTripped, autoCapable, ALPACA_AUTO_DEFAULT_DAILY_ENTRIES, tickerHeldByOtherAlpacaMandate, notifyMandate, loadTape, planVolStop, copiedTraderLaddering, copiedLatestAddPx, type EntryContext } from './autopilot';
 import { approveTrade } from './approval';
 import { handleAmendmentCallback } from './amendment';
@@ -433,10 +434,21 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
             await alertBlocked(mandate, { ticker: decision.ticker, side: decision.side, conviction: decision.conviction }, `gate: ${v.reason}`, lastPrice);
             continue;
           }
+          const early = isEarlyEntry(mandate);
+          if (early) {
+            // Early-entry sleeve: half the max position on a lone trader's fresh
+            // open, full when 2+ roster wallets hold the same side. Rebalance
+            // adds the rest as traders pile in or the trade reaches +arm.
+            const holders = v.alignedHolders ?? 1;
+            const frac = earlySizeFraction(holders);
+            decision.notional_usd = maxPositionMargin(mandate, accountEquity) * frac;
+            decision.entry_thesis = `Early-entry sleeve: copying a fresh open. ${decision.entry_thesis}\n\nSizing: ${holders} roster wallet${holders === 1 ? '' : 's'} hold ${decision.ticker} ${decision.side} → ${Math.round(frac * 100)}% of max position = $${decision.notional_usd.toFixed(2)} margin.`;
+          } else {
           // sqrt-of-notional: hedges get small size, big conviction gets full.
           const convPct = Math.round(convictionFraction(Number(decision.conviction) || 3) * 100);
           decision.notional_usd = decision.notional_usd * v.weight;
           decision.entry_thesis = `${decision.entry_thesis}\n\nSizing: conviction ${decision.conviction} → ${convPct}% of max × copy weight ${Math.round(v.weight * 100)}% (copied traders hold $${Math.round(v.copiedNotional).toLocaleString()}) = $${decision.notional_usd.toFixed(2)} margin.`;
+          }
           if (v.consensusChase) {
             const c = v.consensusChase;
             decision.notional_usd = decision.notional_usd * c.scale;
@@ -448,7 +460,7 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
           } else if (v.topUp) {
             decision.entry_thesis = `${decision.entry_thesis}\nCooldown top-up: already holding ${decision.ticker} ${decision.side} in profit inside the cooldown, under max size.`;
           }
-          const single = singleTraderScale(v.alignedHolders ?? 2);
+          const single = early ? 1 : singleTraderScale(v.alignedHolders ?? 2);
           if (single < 1) {
             decision.notional_usd = decision.notional_usd * single;
             decision.entry_thesis = `${decision.entry_thesis}\nSingle trader: only one tracked wallet holds ${decision.ticker} ${decision.side} → size × ${single} = $${decision.notional_usd.toFixed(2)} margin.`;
