@@ -244,16 +244,7 @@ export function convictionFraction(conviction: number): number {
   return 0.5;
 }
 
-export interface EntryVerdict { ok: boolean; reason?: string; weight: number; copiedNotional: number; alignedHolders?: number; topUp?: { roomMargin: number }; consensusChase?: { movedPct: number; scale: number; holders: number; ratio: number } }
-
-// Strong-consensus chase allowance (Jon, Dec 31 2026, after ZEC ran +29% while
-// every long signal hit the 2% chase gate): when 3+ roster wallets hold the
-// coin on our side and they outweigh the opposite side ≥2:1 in notional, allow
-// entries up to CONSENSUS_CHASE_PCT past the traders' entry, at reduced size.
-export const CONSENSUS_CHASE_PCT = 10;
-export const CONSENSUS_MIN_HOLDERS = 3;
-export const CONSENSUS_MIN_RATIO = 2;
-export const CONSENSUS_CHASE_SIZE = 0.5;
+export interface EntryVerdict { ok: boolean; reason?: string; weight: number; copiedNotional: number; alignedHolders?: number; topUp?: { roomMargin: number }; firstOpen?: { px: number; movedPct: number } }
 
 /** Roster notional on each side of a coin (dust excluded). */
 export function sideNotional(walletPositions: Map<string, any[]>, coin: string): { long: number; short: number } {
@@ -266,12 +257,6 @@ export function sideNotional(walletPositions: Map<string, any[]>, coin: string):
     if (Number(p.szi) > 0) long += v; else if (Number(p.szi) < 0) short += v;
   }
   return { long, short };
-}
-
-/** Pure: may a chase-gated entry go ahead under the strong-consensus allowance? */
-export function consensusChaseOk(movedPct: number, alignedHolders: number, aligned: number, opposing: number): { ok: boolean; ratio: number } {
-  const ratio = opposing > 0 ? aligned / opposing : Infinity;
-  return { ok: movedPct <= CONSENSUS_CHASE_PCT && alignedHolders >= CONSENSUS_MIN_HOLDERS && aligned > 0 && ratio >= CONSENSUS_MIN_RATIO, ratio };
 }
 
 // Single-trader entries are allowed but at reduced size (Jon, Dec 10 2026):
@@ -293,35 +278,54 @@ export function countAlignedHolders(walletPositions: Map<string, any[]>, coin: s
   return n;
 }
 
-// Chase reference = the copied traders' LATEST add, not their average entry
-// (Jon, Dec 31 2026): a whale that opened at $780 and added at $940 today made us
-// look 8-10% late even when we reacted in minutes. The latest "burst" = open fills
-// within ADD_BURST_MS of the most recent one, VWAP'd.
-export const ADD_LOOKBACK_MS = 48 * 3_600_000;
-export const ADD_BURST_MS = 60 * 60_000;
+// Chase reference = the FIRST roster trader's opening price for the position
+// they still hold (Jon, Jan 2 2027, reversing Dec 31's latest-add anchor and the
+// consensus-chase allowance): we want good trades AND good entries; a good trade
+// at a bad entry is skipped. The first open = the most recent fill that opened
+// the wallet's position from flat (startPosition 0); earliest across holders wins.
+export const FIRST_OPEN_LOOKBACK_MS = 14 * 86_400_000;
+export const FIRST_OPEN_MAX_WALLETS = 8;
 
-/** Pure: VWAP of the most recent burst of open fills for coin+side, or null. */
-export function latestAddRef(fills: { coin: string; dir: string; px: any; sz: any; time: number }[], coin: string, side: 'long' | 'short', now = Date.now()): { px: number; time: number } | null {
+/** Pure: the fill that opened the wallet's current coin+side position from flat, or null. */
+export function firstOpenRef(fills: { coin: string; dir: string; px: any; sz: any; time: number; startPosition?: any }[], coin: string, side: 'long' | 'short'): { px: number; time: number } | null {
   const want = side === 'long' ? 'open long' : 'open short';
-  const adds = fills.filter((f) => String(f.coin).toUpperCase() === coin.toUpperCase() && String(f.dir).toLowerCase() === want && now - f.time <= ADD_LOOKBACK_MS && Number(f.px) > 0 && Number(f.sz) > 0);
-  if (!adds.length) return null;
-  const last = Math.max(...adds.map((f) => f.time));
-  const burst = adds.filter((f) => last - f.time <= ADD_BURST_MS);
-  const sz = burst.reduce((n, f) => n + Number(f.sz), 0);
-  const px = burst.reduce((n, f) => n + Number(f.px) * Number(f.sz), 0) / sz;
-  return { px, time: last };
+  let best: { px: number; time: number } | null = null;
+  for (const f of fills) {
+    if (String(f.coin).toUpperCase() !== coin.toUpperCase() || String(f.dir).toLowerCase() !== want) continue;
+    if (f.startPosition == null || Math.abs(Number(f.startPosition)) > 1e-12 || !(Number(f.px) > 0)) continue;
+    if (!best || f.time > best.time) best = { px: Number(f.px), time: f.time };
+  }
+  return best;
 }
 
-/** Latest add price across the copied wallets (hypurrscan links); null if none in the lookback. Wallet fills are mainnet. */
-export async function copiedLatestAddPx(sourceUrls: string[], coin: string, side: 'long' | 'short'): Promise<number | null> {
-  const wallets = [...new Set(sourceUrls.map((u) => ADDR_RE.exec(u)?.[1]?.toLowerCase()).filter((a): a is string => !!a))];
+/** Pure: earliest first-open across holders; a holder without one in the window falls back to its average entry (timed at the window start). */
+export function earliestFirstOpen(refs: { ref: { px: number; time: number } | null; avgEntry: number }[], windowStart: number): number | null {
   let best: { px: number; time: number } | null = null;
-  for (const w of wallets) {
-    const fills = await info('live', { type: 'userFillsByTime', user: w, startTime: Date.now() - ADD_LOOKBACK_MS, aggregateByTime: true });
-    const r = latestAddRef(Array.isArray(fills) ? fills : [], coin, side);
-    if (r && (!best || r.time > best.time)) best = r;
+  for (const r of refs) {
+    const cand = r.ref ?? (r.avgEntry > 0 ? { px: r.avgEntry, time: windowStart } : null);
+    if (cand && (!best || cand.time < best.time)) best = cand;
   }
   return best ? best.px : null;
+}
+
+/** First-trader open price across every fresh roster holder of coin+side (wallet fills are mainnet). */
+export async function rosterFirstOpenPx(ctx: EntryContext, coin: string, side: 'long' | 'short'): Promise<number | null> {
+  const holders: { address: string; avgEntry: number; value: number }[] = [];
+  for (const [address, positions] of ctx.walletPositions) {
+    const p = (positions || []).find((x) => String(x.coin).toUpperCase() === coin.toUpperCase());
+    if (!p || !(side === 'long' ? Number(p.szi) > 0 : Number(p.szi) < 0)) continue;
+    if (Math.abs(Number(p.positionValue) || 0) < MIN_ALIGNED_USD) continue;
+    holders.push({ address, avgEntry: Number(p.entryPx) || 0, value: Math.abs(Number(p.positionValue) || 0) });
+  }
+  if (!holders.length) return null;
+  holders.sort((a, b) => b.value - a.value);
+  const windowStart = Date.now() - FIRST_OPEN_LOOKBACK_MS;
+  const refs = [];
+  for (const h of holders.slice(0, FIRST_OPEN_MAX_WALLETS)) {
+    const fills = await info('live', { type: 'userFillsByTime', user: h.address, startTime: windowStart, aggregateByTime: true }).catch(() => null);
+    refs.push({ ref: Array.isArray(fills) ? firstOpenRef(fills, coin, side) : null, avgEntry: h.avgEntry });
+  }
+  return earliestFirstOpen(refs, windowStart);
 }
 
 // Per-decision gate for HL entries. `price` = live mark; `marginUsd` = the
@@ -333,7 +337,7 @@ export function gateEntry(
   price: number,
   marginUsd: number,
   leverage: number,
-  latestAddPx?: number | null,
+  firstOpenPx?: number | null,
 ): EntryVerdict {
   const coin = decision.ticker.toUpperCase();
   const wallets = decision.source_urls.map((u) => ADDR_RE.exec(u)?.[1]?.toLowerCase()).filter((a): a is string => !!a);
@@ -350,9 +354,9 @@ export function gateEntry(
   }
   const weight = isWalletCopy ? sqrtWeight(copiedNotional, Number(mandate.sizing_ref_notional_usd) || 1_000_000) : 1;
   const alignedHolders = countAlignedHolders(ctx.walletPositions, coin, decision.side);
-  let consensusChase: EntryVerdict['consensusChase'];
+  let firstOpen: EntryVerdict['firstOpen'];
   let topUp: EntryVerdict['topUp'];
-  const verdict = (ok: boolean, reason?: string): EntryVerdict => ({ ok, reason, weight, copiedNotional, alignedHolders, consensusChase, topUp });
+  const verdict = (ok: boolean, reason?: string): EntryVerdict => ({ ok, reason, weight, copiedNotional, alignedHolders, firstOpen, topUp });
 
   // Hard ticker allow/block lists (decide.ts only filters the signals the model
   // sees; the model's output isn't trusted to respect them).
@@ -382,30 +386,24 @@ export function gateEntry(
     if (block) return verdict(false, `${coin} ${block}`);
   }
 
-  // Chase check: price already ran away from the copied traders' entry.
+  // Chase check: price already ran past the first roster trader's open. No
+  // consensus override — a good trade at a bad entry is a skip (Jon, Jan 2 2027).
   const chase = Number(mandate.max_entry_chase_pct);
   if (chase > 0 && holders.length) {
-    // Prefer the copied traders' latest add; fall back to their size-weighted average entry.
     const avgEntry = holders.reduce((n, p) => n + Number(p.entryPx || 0) * Number(p.positionValue || 0), 0) / Math.max(1e-9, copiedNotional);
-    const wEntry = latestAddPx && latestAddPx > 0 ? latestAddPx : avgEntry;
-    const refLabel = latestAddPx && latestAddPx > 0 ? "traders' latest add" : "traders' entry";
-    if (wEntry > 0) {
-      const moved = decision.side === 'long' ? (price - wEntry) / wEntry * 100 : (wEntry - price) / wEntry * 100;
-      if (moved > chase) {
-        const sides = sideNotional(ctx.walletPositions, coin);
-        const aligned = decision.side === 'long' ? sides.long : sides.short;
-        const opposing = decision.side === 'long' ? sides.short : sides.long;
-        const cc = consensusChaseOk(moved, alignedHolders, aligned, opposing);
-        if (!cc.ok) return verdict(false, `price already ${moved.toFixed(1)}% past ${refLabel} (max ${chase}%; consensus ${alignedHolders} holders, ${Number.isFinite(cc.ratio) ? cc.ratio.toFixed(1) : '∞'}:1)`);
-        consensusChase = { movedPct: moved, scale: CONSENSUS_CHASE_SIZE, holders: alignedHolders, ratio: cc.ratio };
-      }
+    const ref = firstOpenPx && firstOpenPx > 0 ? firstOpenPx : avgEntry;
+    const refLabel = firstOpenPx && firstOpenPx > 0 ? "first trader's open" : "traders' entry";
+    if (ref > 0) {
+      const moved = decision.side === 'long' ? (price - ref) / ref * 100 : (ref - price) / ref * 100;
+      firstOpen = { px: ref, movedPct: moved };
+      if (moved > chase) return verdict(false, `price already ${moved.toFixed(1)}% past ${refLabel} ${ref.toPrecision(5)} (max ${chase}%)`);
     }
   }
 
   // Total exposure cap: open notional + this order ≤ max_total_leverage × equity.
   const maxLev = Number(mandate.max_total_leverage);
   if (maxLev > 0 && ctx.equity > 0) {
-    const orderNotional = marginUsd * weight * leverage * (consensusChase ? consensusChase.scale : 1);
+    const orderNotional = marginUsd * weight * leverage;
     if (ctx.openNotional + orderNotional > maxLev * ctx.equity) {
       return verdict(false, `exposure cap: $${(ctx.openNotional + orderNotional).toFixed(0)} > ${maxLev}x equity ($${(maxLev * ctx.equity).toFixed(0)})`);
     }
