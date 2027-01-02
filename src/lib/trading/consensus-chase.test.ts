@@ -1,15 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { consensusChaseOk, sideNotional, CONSENSUS_CHASE_PCT } from './autopilot';
+import { sideNotional } from './autopilot';
 import { applyPortfolioNoVeto, isPortfolioLevelReject } from './decide';
-
-test('consensusChaseOk: 3+ holders, ≥2:1 capital, within 10%', () => {
-  assert.equal(consensusChaseOk(8.6, 6, 28e6, 8.6e6).ok, true);   // ZEC Dec 29
-  assert.equal(consensusChaseOk(20.2, 6, 28e6, 8.6e6).ok, false); // too far past entry
-  assert.equal(consensusChaseOk(5, 2, 28e6, 0).ok, false);        // too few holders
-  assert.equal(consensusChaseOk(5, 3, 15e6, 10e6).ok, false);     // 1.5:1 isn't enough
-  assert.equal(consensusChaseOk(CONSENSUS_CHASE_PCT, 3, 3e6, 0).ok, true); // no opposition
-});
 
 test('sideNotional sums roster capital per side, skipping dust', () => {
   const m = new Map<string, any[]>([

@@ -47,7 +47,7 @@ async function logDecideRejection(mandateId: string, signal: import('./types').E
 import { trailMandateStops, isTrailing, trailPricePct } from './trailing-stops';
 import { capMarginToRisk, riskPerTradePct, profitLockEnabled, profitLockPlan, maxPositionMargin } from './profit-lock';
 import { isEarlyEntry, earlySizeFraction } from './early-entry';
-import { entriesPaused, checkDailyLoss, loadEntryContext, gateEntry, convictionFraction, singleTraderScale, autoEntries, autoExits, drawdownTripped, autoCapable, ALPACA_AUTO_DEFAULT_DAILY_ENTRIES, tickerHeldByOtherAlpacaMandate, notifyMandate, loadTape, planVolStop, copiedTraderLaddering, copiedLatestAddPx, type EntryContext } from './autopilot';
+import { entriesPaused, checkDailyLoss, loadEntryContext, gateEntry, convictionFraction, singleTraderScale, autoEntries, autoExits, drawdownTripped, autoCapable, ALPACA_AUTO_DEFAULT_DAILY_ENTRIES, tickerHeldByOtherAlpacaMandate, notifyMandate, loadTape, planVolStop, copiedTraderLaddering, rosterFirstOpenPx, type EntryContext } from './autopilot';
 import { approveTrade } from './approval';
 import { handleAmendmentCallback } from './amendment';
 import { reconcileMandate } from './reconcile';
@@ -422,8 +422,8 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
         if (entryCtx) {
           // Smart sizing: conviction tier of the max margin, then × copy weight.
           decision.notional_usd = ((accountEquity * mandate.max_position_pct) / 100) * convictionFraction(Number(decision.conviction) || 3);
-          const latestAddPx = await copiedLatestAddPx(decision.source_urls, decision.ticker.toUpperCase(), decision.side).catch(() => null);
-          const v = gateEntry(mandate, entryCtx, decision, lastPrice, decision.notional_usd, leverage, latestAddPx);
+          const firstOpenPx = await rosterFirstOpenPx(entryCtx, decision.ticker.toUpperCase(), decision.side).catch(() => null);
+          const v = gateEntry(mandate, entryCtx, decision, lastPrice, decision.notional_usd, leverage, firstOpenPx);
           if (!v.ok) {
             await logSignal({
               mandateId: mandate.id,
@@ -449,11 +449,7 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
           decision.notional_usd = decision.notional_usd * v.weight;
           decision.entry_thesis = `${decision.entry_thesis}\n\nSizing: conviction ${decision.conviction} → ${convPct}% of max × copy weight ${Math.round(v.weight * 100)}% (copied traders hold $${Math.round(v.copiedNotional).toLocaleString()}) = $${decision.notional_usd.toFixed(2)} margin.`;
           }
-          if (v.consensusChase) {
-            const c = v.consensusChase;
-            decision.notional_usd = decision.notional_usd * c.scale;
-            decision.entry_thesis = `${decision.entry_thesis}\nConsensus chase: price is ${c.movedPct.toFixed(1)}% past the traders' ${latestAddPx ? 'latest add' : 'entry'} (normal max ${mandate.max_entry_chase_pct}%), allowed because ${c.holders} roster wallets hold ${decision.side} at ${Number.isFinite(c.ratio) ? c.ratio.toFixed(1) + ':1' : 'no opposing'} capital → size × ${c.scale} = $${decision.notional_usd.toFixed(2)} margin.`;
-          }
+          if (v.firstOpen) decision.entry_thesis = `${decision.entry_thesis}\nEntry: ${v.firstOpen.movedPct.toFixed(1)}% from the first trader's open (${v.firstOpen.px.toPrecision(5)}).`;
           if (v.topUp && decision.notional_usd > v.topUp.roomMargin) {
             decision.notional_usd = v.topUp.roomMargin;
             decision.entry_thesis = `${decision.entry_thesis}\nCooldown top-up: already holding ${decision.ticker} ${decision.side} in profit inside the cooldown → add capped to the room left under max size = $${decision.notional_usd.toFixed(2)} margin.`;
