@@ -46,7 +46,7 @@ describe('listing dates and private companies', () => {
     assert.equal(toSmartCall({ ticker: 'ANT', ...closed })?.alpha, 6);
     assert.equal(toOpenSmartCall({
       ticker: 'SPCX', since: POST_SPCX, last_mentioned: '2026-12-01', is_reaction: false, mark_alpha_pct: 3,
-    })?.alpha, 3);
+    }, { now: Date.parse('2026-12-15T00:00:00Z') })?.alpha, 3); // pinned clock: an open call goes stale with the calendar
 
     const view = presentOpenPosition('ANT', {
       stance: 'bullish' as const, since: POST_ANT, asset_class: 'equity' as const, entry_price: 83,
