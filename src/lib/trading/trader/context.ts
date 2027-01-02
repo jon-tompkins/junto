@@ -10,6 +10,7 @@ import { hlPerps } from '../hl-perps';
 import { reasonBucket } from '../activity-check';
 import { buildScorecardBlock } from '../trader-scorecard';
 import { isTrailing, trailPricePct } from '../trailing-stops';
+import { profitLockEnabled, profitLockPlan, riskPerTradePct } from '../profit-lock';
 import type { Mandate } from '../types';
 
 const usd = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toFixed(2)}`;
@@ -31,7 +32,12 @@ export function settingsText(m: Mandate): string {
   ];
   if (m.broker === 'hyperliquid') {
     lines.push(`Leverage per position up to ${m.hl_max_leverage}x, total leverage cap ${m.max_total_leverage ?? 'none'}x, max ${m.max_new_positions_per_day ?? 'unlimited'} new positions a day, coin cooldown ${m.coin_cooldown_hours ?? 0}h, max chase past the traders' entry ${m.max_entry_chase_pct ?? 'n/a'}%`);
-    if (isTrailing(m)) {
+    if (profitLockEnabled(m)) {
+      const plan = profitLockPlan(m);
+      const risk = riskPerTradePct();
+      lines.push(`Stop ${plan.stopPct.toFixed(1)}% from entry in price terms. Once a trade is up ${plan.armPct.toFixed(1)}% the stop trails ${plan.lockPct.toFixed(1)}% behind the best price (profit lock). Nothing tightens when the copied trader exits`);
+      if (risk > 0) lines.push(`Position size is capped so one stop costs at most ${risk}% of the account`);
+    } else if (isTrailing(m)) {
       const exit = Number(m.trailing_stop_exit_pct) || 0;
       lines.push(`Trailing stop ${trailPricePct(m, Number(m.trailing_stop_pct)).toFixed(1)}% in price terms${exit ? `, tightened to ${trailPricePct(m, exit).toFixed(1)}% once the copied trader exits` : ''}`);
     }

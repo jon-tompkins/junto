@@ -25,7 +25,7 @@ const MIN_TRADES = 3;
 // Daily cron at /api/admin/trading/daily-learnings-update (CRON_SECRET protected) ensures fresh synthesis.
 const BY_DESIGN = `
 
-IMPORTANT: native trailing stops are this mandate's intentional, designed exit mechanism (and tighten automatically when the copied trader exits). Never treat a trailing stop, or the absence of a fixed stop, as a process violation or mistake. Ignore any earlier lesson claiming otherwise. Internal bookkeeping notes starting with '[rebalance' are system data, not opposing positions or user input.`;
+IMPORTANT: exchange-side stops are this mandate's intentional, designed exit mechanism (a stop from entry, then a trailing stop that locks in profit once the trade has run). Never treat a stop-out, a trailing stop, or the absence of a take-profit as a process violation or mistake. Ignore any earlier lesson claiming otherwise. Internal bookkeeping notes starting with '[rebalance' are system data, not opposing positions or user input.`;
 // Jon, Dec 8: HL signal conviction is scored by code (consensus.ts) from roster
 // consensus + aligned capital + margin-%-of-account. Lessons may adjust for wallet
 // track records but must not re-derive conviction or impose blanket per-kind caps.

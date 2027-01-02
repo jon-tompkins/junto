@@ -1,5 +1,6 @@
 'use client';
 
+import { LOCK_RATIO } from '@/lib/trading/profit-lock';
 import { useEffect, useMemo, useState, use } from 'react';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
@@ -1087,16 +1088,17 @@ export default function MandateDetailPage({ params }: { params: Promise<{ mandat
                       </SettingGroup>
 
                       {isHl && (
-                        <SettingGroup title="Exits" hint="Trailing stops are the intended exit for copy mandates — no take-profit.">
+                        <SettingGroup title="Exits" hint="A stop from entry, then a trailing stop that locks in profit once the trade has run. No take-profit.">
                           {!editingSettings ? (
                             <>
-                              <SettingRow label="Trailing stop" value={trailOn ? `${mandate.trailing_stop_pct}% of margin (${(mandate.trailing_stop_pct! / lev).toFixed(1)}% price)` : '— off —'} />
-                              <SettingRow label="After trader exits" value={trailOn ? `${mandate.trailing_stop_exit_pct ?? mandate.trailing_stop_pct}% of margin` : '—'} />
+                              <SettingRow label="Stop" value={trailOn ? `${mandate.trailing_stop_pct}% of margin (${(mandate.trailing_stop_pct! / lev).toFixed(1)}% price)` : '— off —'} />
+                              <SettingRow label="Profit lock" value={trailOn ? `up ${(mandate.trailing_stop_pct! / lev).toFixed(1)}% → stop trails ${((mandate.trailing_stop_pct! / lev) * LOCK_RATIO).toFixed(1)}% behind the best price` : '—'} />
+                              <SettingRow label="After trader exits" value={trailOn ? 'no change' : '—'} />
                             </>
                           ) : (
                             <>
-                              {num('Trailing stop, % of margin (blank = off)', 'trailing_stop_pct', 'e.g. 50', { min: 1, max: 95 })}
-                              {num('Trail % of margin after trader exits / drops', 'trailing_stop_exit_pct', 'e.g. 10', { min: 1, max: 95 })}
+                              {num('Stop, % of margin (blank = off)', 'trailing_stop_pct', 'e.g. 50', { min: 1, max: 95 })}
+                              {num('Legacy trail after trader exits (not used with profit lock)', 'trailing_stop_exit_pct', 'e.g. 10', { min: 1, max: 95 })}
                             </>
                           )}
                         </SettingGroup>
@@ -1476,14 +1478,13 @@ const px = (n: number | null) => (n == null ? '—' : n >= 1000 ? n.toLocaleStri
 function PerpsPanel({ perps, mandate, tradeIdByCoin }: { perps: PerpsSnapshot | null; mandate: any; tradeIdByCoin: Record<string, string> }) {
   const cap = Number(mandate.hl_max_leverage) || 1;
   const trail = Number(mandate.trailing_stop_pct) || 0;
-  const trailExit = Number(mandate.trailing_stop_exit_pct) || 0;
   const marginPct = perps && perps.collateral > 0 ? (perps.margin_used / perps.collateral) * 100 : null;
   return (
     <div className="bg-surface border border-brass/28 rounded p-4 sm:p-5 mb-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
         <div className="text-[10px] uppercase tracking-wider text-parchment/60 font-[var(--font-oswald)]">Perps · Hyperliquid</div>
         <div className="text-[10px] text-parchment/55 font-mono">
-          {cap}x cap · {trail ? `trail ${trail}% margin (${(trail / cap).toFixed(1)}% px) → ${trailExit || trail}% on trader exit · no TP` : 'fixed stop + target'}
+          {cap}x cap · {trail ? `stop ${(trail / cap).toFixed(1)}% px · up ${(trail / cap).toFixed(1)}% → trails ${((trail / cap) * LOCK_RATIO).toFixed(1)}% · no TP` : 'fixed stop + target'}
         </div>
       </div>
       {!perps ? (

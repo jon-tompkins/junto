@@ -142,7 +142,7 @@ export interface HyperliquidConfig {
 }
 
 export type HyperliquidClient = AlpacaClient & {
-  submitTrailingStop(params: { symbol: string; qty: number; side: 'buy' | 'sell'; retracementPct?: number; retracementPx?: number }): Promise<string>;
+  submitTrailingStop(params: { symbol: string; qty: number; side: 'buy' | 'sell'; retracementPct?: number; retracementPx?: number; activationPx?: number }): Promise<string>;
 };
 
 export function makeHyperliquid(cfg: HyperliquidConfig): HyperliquidClient {
@@ -504,7 +504,9 @@ export function makeHyperliquid(cfg: HyperliquidConfig): HyperliquidClient {
     // retracementPct from placement. Returns the order id.
     // retracementPct = trail % from the best price; retracementPx = fixed price
     // distance (used to move a live trail so its trigger lands on a given level).
-    async submitTrailingStop(params: { symbol: string; qty: number; side: 'buy' | 'sell'; retracementPct?: number; retracementPx?: number }): Promise<string> {
+    // activationPx = the order rests without tracking until the mark reaches
+    // this price, then trails from there (profit-lock: arm at +1 stop distance).
+    async submitTrailingStop(params: { symbol: string; qty: number; side: 'buy' | 'sell'; retracementPct?: number; retracementPx?: number; activationPx?: number }): Promise<string> {
       const assets = await assetIndexMap(cfg.mode);
       const asset = assets.get(params.symbol);
       if (!asset) throw new Error(`Unknown Hyperliquid asset: ${params.symbol}`);
@@ -517,7 +519,7 @@ export function makeHyperliquid(cfg: HyperliquidConfig): HyperliquidClient {
         retracement: params.retracementPx != null
           ? { px: formatPrice(params.retracementPx, asset.szDecimals) }
           : { pct: `${Number((params.retracementPct ?? 0).toFixed(3))}%` },
-        activationPx: null,
+        activationPx: params.activationPx != null && params.activationPx > 0 ? formatPrice(params.activationPx, asset.szDecimals) : null,
       });
       const st = resp?.data?.statuses?.[0];
       if (st?.error) throw new Error(`Hyperliquid trailingStop rejected: ${st.error}`);

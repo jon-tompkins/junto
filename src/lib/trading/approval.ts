@@ -289,7 +289,42 @@ export async function approveTrade(tradeId: string, source: 'telegram' | 'web' |
       // Trailing mandates: native HL trailing stop at fill. If the exchange
       // rejects it, fall back to a fixed stop; the trail tick retries native.
       const { isTrailing, trailPricePct } = await import('./trailing-stops');
-      if (isTrailing(mandate) && typeof (alpaca as any).submitTrailingStop === 'function') {
+      const { profitLockEnabled, profitLockPlan, fixedStopPrice, armPrice } = await import('./profit-lock');
+      if (profitLockEnabled(mandate) && typeof (alpaca as any).submitTrailingStop === 'function') {
+        // Profit lock: fixed stop from the fill price, plus a trailing stop that
+        // rests on the exchange until price reaches the arm level. Each order
+        // is placed on its own; the trail tick re-places whichever is missing.
+        const plan = profitLockPlan(mandate);
+        const stopPct = Number((trade as any).trail_pct) > 0 ? Number((trade as any).trail_pct) : plan.stopPct;
+        const basis = entryFill && entryFill > 0 ? entryFill : null;
+        const stopLevel = basis ? fixedStopPrice(trade.side, basis, stopPct) : Number(trade.stop_price);
+        const armLevel = basis ? armPrice(trade.side, basis, plan.armPct) : null;
+        let fixedId: string | null = null;
+        let trailId: string | null = null;
+        const notes: string[] = [];
+        try {
+          const oco = await alpaca.submitOcoExit({ symbol: trade.ticker, qty, side: exitSide, stopPrice: stopLevel, limitPrice: 0, clientOrderId: `protect-${tradeId}` });
+          fixedId = String(oco.legs?.[0]?.id || oco.id || '') || null;
+          notes.push(`stop ${stopLevel.toPrecision(6)} (${stopPct.toFixed(2)}% from entry)`);
+        } catch (e: any) {
+          notes.push(`fixed stop failed: ${String(e?.message).slice(0, 120)}`);
+        }
+        if (armLevel) {
+          try {
+            trailId = String(await (alpaca as any).submitTrailingStop({ symbol: trade.ticker, qty, side: exitSide, retracementPct: plan.lockPct, activationPx: armLevel }));
+            notes.push(`${plan.lockPct.toFixed(2)}% trailing stop resting until ${armLevel.toPrecision(6)} (+${plan.armPct.toFixed(2)}%)`);
+          } catch (e: any) {
+            notes.push(`trailing stop failed: ${String(e?.message).slice(0, 120)}`);
+          }
+        }
+        // No fixed stop = not protected yet (the trailing order is still
+        // resting): leave protectedNote empty so the fixed-stop retry below runs.
+        if (fixedId) {
+          await updateTrade(tradeId, { status: 'open', stop_order_id: fixedId, target_order_id: null, stop_price: stopLevel, trail_pct: stopPct } as any);
+          protectedNote = trailId ? ' (stop + profit-lock trail attached)' : ' (stop attached)';
+        }
+        await addJournalEntry({ tradeId, kind: 'daily', content: `[profit lock at fill: ${notes.join('; ')}${fixedId && trailId ? '' : ' — the trail tick re-places what is missing'}]` });
+      } else if (isTrailing(mandate) && typeof (alpaca as any).submitTrailingStop === 'function') {
         // Per-trade trail (volatility-widened at proposal) wins over the mandate default.
         const pct = Number((trade as any).trail_pct) > 0 ? Number((trade as any).trail_pct) : trailPricePct(mandate, Number(mandate.trailing_stop_pct));
         try {

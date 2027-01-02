@@ -20,7 +20,14 @@ test('a failed section says unavailable, an empty one says none', async () => {
 
 test('stops are given in price terms, and take-all says the playbook is not read', () => {
   const m: any = { broker: 'hyperliquid', mode: 'live', execution_mode: 'full_auto', status: 'active', hl_max_leverage: 10, trailing_stop_pct: 50, trailing_stop_exit_pct: 10 };
-  assert.match(settingsText(m), /Trailing stop 5\.0% in price terms, tightened to 1\.0%/);
+  assert.match(settingsText(m), /Stop 5\.0% from entry in price terms\. Once a trade is up 5\.0% the stop trails 3\.0% behind the best price/);
+  assert.match(settingsText(m), /one stop costs at most 3\.25% of the account/);
+  process.env.HL_PROFIT_LOCK = 'off';
+  try {
+    assert.match(settingsText(m), /Trailing stop 5\.0% in price terms, tightened to 1\.0%/);
+  } finally {
+    delete process.env.HL_PROFIT_LOCK;
+  }
   assert.match(settingsText({ ...m, decide_mode: 'take_all' }), /playbook edits would change nothing/);
 });
 

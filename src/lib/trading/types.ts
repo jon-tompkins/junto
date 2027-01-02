@@ -23,8 +23,9 @@ export interface Mandate {
   // open at controlled leverage (NOT the asset's max), keeping liquidation
   // outside our stop. Default 3x.
   hl_max_leverage: number;
-  // Trailing stop (HL): trail % from the best price since entry; tightens to
-  // trailing_stop_exit_pct once the copied trader exits / leaves the roster.
+  // Stop distance (HL), % of margin. Profit lock (profit-lock.ts) derives the
+  // fixed stop, arm level and trail from it; trailing_stop_exit_pct is only
+  // used by the legacy trail (HL_PROFIT_LOCK=off).
   trailing_stop_pct: number | null;
   trailing_stop_exit_pct: number | null;
   // Autopilot (autopilot.ts)
