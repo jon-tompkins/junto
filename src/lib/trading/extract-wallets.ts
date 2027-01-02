@@ -76,8 +76,8 @@ export async function loadWalletSignals(
     }
     let direction: ExtractedSignal['direction'];
     if (e.kind === 'closed') {
-      // Trailing-stop mandates handle a trader's exit by tightening the trail
-      // (trailing-stops.ts) instead of proposing a close.
+      // Trailing-stop mandates don't propose a close when a trader exits: the
+      // position rides its exchange-side stops (trailing-stops.ts).
       if (Number(mandate.trailing_stop_pct) > 0) continue;
       direction = 'exit';
     }

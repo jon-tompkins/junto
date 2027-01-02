@@ -45,6 +45,7 @@ async function logDecideRejection(mandateId: string, signal: import('./types').E
   await logSignal({ mandateId, signal, decision: 'skipped_guideline', decisionReason: reason.slice(0, 300) });
 }
 import { trailMandateStops, isTrailing, trailPricePct } from './trailing-stops';
+import { capMarginToRisk, riskPerTradePct, profitLockEnabled, profitLockPlan } from './profit-lock';
 import { entriesPaused, checkDailyLoss, loadEntryContext, gateEntry, convictionFraction, singleTraderScale, autoEntries, autoExits, drawdownTripped, autoCapable, ALPACA_AUTO_DEFAULT_DAILY_ENTRIES, tickerHeldByOtherAlpacaMandate, notifyMandate, loadTape, planVolStop, copiedTraderLaddering, copiedLatestAddPx, type EntryContext } from './autopilot';
 import { approveTrade } from './approval';
 import { handleAmendmentCallback } from './amendment';
@@ -489,6 +490,22 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
             continue;
           }
         }
+        // Risk cap: the loss at the stop on the whole position (what we hold
+        // in the coin + this order) stays inside the per-trade risk budget.
+        if (isTrailing(mandate)) {
+          const riskStopPct = volStopPct ?? trailPricePct(mandate, Number(mandate.trailing_stop_pct));
+          const held = entryCtx?.ownByCoin?.get(decision.ticker.toUpperCase());
+          const risk = capMarginToRisk(decision.notional_usd, {
+            equity: accountEquity,
+            stopPct: riskStopPct,
+            leverage,
+            heldNotional: held && held.side === decision.side ? held.notional : 0,
+          });
+          if (risk.capped && risk.capNotional != null) {
+            decision.entry_thesis = `${decision.entry_thesis}\n\nRisk cap: a ${riskStopPct.toFixed(2)}% stop may cost at most ${riskPerTradePct()}% of the account → position capped at $${risk.capNotional.toFixed(0)} notional; this order $${decision.notional_usd.toFixed(2)} → $${risk.margin.toFixed(2)} margin.`;
+            decision.notional_usd = risk.margin;
+          }
+        }
         let exposureNotional = decision.notional_usd * leverage;
         // Over the live per-order cap? Size down to the cap (2% headroom for
         // price drift between sizing and the guard's own check) rather than
@@ -584,7 +601,7 @@ async function tickMandate(mandate: Mandate, window: TickWindow): Promise<TickRe
       if ((mandate.broker === 'hyperliquid' && autoEntries(mandate)) || alpacaAutoOk) {
         // Full auto: execute now, then tell the group what happened.
         const res = await approveTrade(tradeId, 'auto');
-        await notifyMandate(mandate, `🤖 <b>${mandate.name}</b> ${res.ok ? 'auto-entered' : 'could not auto-enter'} ${decision.side.toUpperCase()} ${decision.ticker} (~$${(qty * lastPrice).toFixed(0)}, ${isTrailing(mandate) ? (volStopPct != null ? `${volStopPct.toFixed(1)}% price trail (volatility-widened, smaller size), tightens if trader exits` : `${Number(mandate.trailing_stop_pct)}% margin trail, tightens if trader exits`) : `${decision.stop_pct}% stop`})\n${res.message}\n\n${clipText(decision.entry_thesis, 3000)}`);
+        await notifyMandate(mandate, `🤖 <b>${mandate.name}</b> ${res.ok ? 'auto-entered' : 'could not auto-enter'} ${decision.side.toUpperCase()} ${decision.ticker} (~$${(qty * lastPrice).toFixed(0)}, ${profitLockEnabled(mandate) ? `${stopPct.toFixed(1)}% stop${volStopPct != null ? ' (volatility-widened, smaller size)' : ''}, profit-lock trail once it is up ${profitLockPlan(mandate).armPct.toFixed(1)}%` : isTrailing(mandate) ? (volStopPct != null ? `${volStopPct.toFixed(1)}% price trail (volatility-widened, smaller size), tightens if trader exits` : `${Number(mandate.trailing_stop_pct)}% margin trail, tightens if trader exits`) : `${decision.stop_pct}% stop`})\n${res.message}\n\n${clipText(decision.entry_thesis, 3000)}`);
       } else {
         await requestApproval({
           userId: mandate.user_id,

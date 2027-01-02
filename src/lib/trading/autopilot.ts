@@ -14,6 +14,7 @@ import { sendTelegramMessage } from '@/lib/telegram/client';
 import { getUserTelegramChatId } from '@/lib/telegram/link';
 import { alpacaForMandate } from './client';
 import { addJournalEntry } from './db';
+import { maxPositionMargin } from './profit-lock';
 import type { Mandate } from './types';
 
 const INFO = { paper: 'https://api.hyperliquid-testnet.xyz/info', live: 'https://api.hyperliquid.xyz/info' };
@@ -357,7 +358,7 @@ export function gateEntry(
   const cooldownH = Number(mandate.coin_cooldown_hours);
   const last = ctx.lastEntryByCoin.get(coin);
   if (cooldownH > 0 && last && Date.now() - last < cooldownH * 3_600_000 && cooldownApplies(ctx.lastEventWinExit?.get(coin))) {
-    const maxMargin = (ctx.equity * Number(mandate.max_position_pct || 0)) / 100;
+    const maxMargin = maxPositionMargin(mandate, ctx.equity);
     const t = cooldownTopUpRoom(ctx.ownByCoin?.get(coin), decision.side, maxMargin, leverage);
     if ('blocked' in t) return verdict(false, `${coin} cooldown (${cooldownH}h; ${t.blocked})`);
     topUp = { roomMargin: t.room };

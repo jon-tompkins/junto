@@ -18,6 +18,7 @@ import { getSupabase } from '@/lib/db/client';
 import { alpacaForMandate } from './client';
 import { addJournalEntry } from './db';
 import { convictionFraction, sqrtWeight } from './autopilot';
+import { maxPositionMargin } from './profit-lock';
 import type { Mandate } from './types';
 
 const BASELINE_TAG = '[rebalance-baseline]';
@@ -96,7 +97,8 @@ export async function rebalanceMandate(mandate: Mandate, accountEquity: number, 
   const positions: any[] = await client.getPositions().catch(() => []);
   const leverage = Math.max(1, Number(mandate.hl_max_leverage) || 1);
   const ref = Number(mandate.sizing_ref_notional_usd) || 1_000_000;
-  const maxMargin = (accountEquity * Number(mandate.max_position_pct)) / 100;
+  // Mandate max position, limited by the per-trade risk budget (profit-lock.ts).
+  const maxMargin = maxPositionMargin(mandate, accountEquity);
   const out: RebalanceResult[] = [];
 
   for (const t of trades) {
