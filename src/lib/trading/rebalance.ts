@@ -18,7 +18,8 @@ import { getSupabase } from '@/lib/db/client';
 import { alpacaForMandate } from './client';
 import { addJournalEntry } from './db';
 import { convictionFraction, sqrtWeight } from './autopilot';
-import { maxPositionMargin } from './profit-lock';
+import { maxPositionMargin, profitLockPlan } from './profit-lock';
+import { isEarlyEntry, profitAddDue, EARLY_PROFIT_ADD_TAG } from './early-entry';
 import type { Mandate } from './types';
 
 const BASELINE_TAG = '[rebalance-baseline]';
@@ -115,7 +116,8 @@ export async function rebalanceMandate(mandate: Mandate, accountEquity: number, 
         .eq('kind', 'note')
         .or(`content.like.${BASELINE_TAG}%,content.like.${RESIZE_TAG}%`)
         .order('created_at', { ascending: false });
-      const baselineRow = (notes || []).filter((n: any) => String(n.content).startsWith(BASELINE_TAG)).pop();
+      // Newest baseline: an early-entry profit add re-baselines so the add isn't undone next pass.
+      const baselineRow = (notes || []).find((n: any) => String(n.content).startsWith(BASELINE_TAG));
       const lastResize = (notes || []).find((n: any) => String(n.content).startsWith(RESIZE_TAG));
 
       const mark = Number(pos.current_price) || 0;
@@ -138,7 +140,13 @@ export async function rebalanceMandate(mandate: Mandate, accountEquity: number, 
       const fBase = aggFraction(base, ref);
       const fNow = aggFraction(now, ref);
       if (!(fBase > 0)) continue;
-      const target = Math.min(maxMargin, Math.max(base.margin * FLOOR_OF_BASELINE, (base.margin * fNow) / fBase));
+      let target = Math.min(maxMargin, Math.max(base.margin * FLOOR_OF_BASELINE, (base.margin * fNow) / fBase));
+      // Early-entry sleeve: once the trade reaches the profit-lock arm level, top up to full (once per trade).
+      let profitAdd = false;
+      if (isEarlyEntry(mandate) && target < maxMargin && profitAddDue({
+        side: t.side, avgEntry: Number(pos.avg_entry_price) || Number(t.entry_price), mark, armPct: profitLockPlan(mandate).armPct,
+        curMargin, maxMargin, alreadyAdded: (notes || []).some((n: any) => String(n.content).includes(EARLY_PROFIT_ADD_TAG)),
+      })) { target = maxMargin; profitAdd = true; }
       const change = (target - curMargin) / curMargin;
       const dNotional = Math.abs(target - curMargin) * leverage;
       if (Math.abs(change) < HYSTERESIS || dNotional < MIN_ORDER_NOTIONAL) {
@@ -148,7 +156,7 @@ export async function rebalanceMandate(mandate: Mandate, accountEquity: number, 
 
       const adding = target > curMargin;
       const dQty = dNotional / mark;
-      const why = `aligned ${base.alignedN}→${now.alignedN}, conflicting ${base.conflictN}→${now.conflictN}, net notional $${Math.round(base.netNotional).toLocaleString()}→$${Math.round(now.netNotional).toLocaleString()}`;
+      const why = `${profitAdd ? `${EARLY_PROFIT_ADD_TAG} (trade reached +${profitLockPlan(mandate).armPct}%), ` : ''}aligned ${base.alignedN}→${now.alignedN}, conflicting ${base.conflictN}→${now.conflictN}, net notional $${Math.round(base.netNotional).toLocaleString()}→$${Math.round(now.netNotional).toLocaleString()}`;
 
       if (adding && opts.allowAdds === false) {
         out.push({ ticker: coin, action: 'add_blocked', detail: 'entries paused (daily loss limit)' }); continue;
@@ -191,6 +199,9 @@ export async function rebalanceMandate(mandate: Mandate, accountEquity: number, 
         kind: 'note',
         content: `${RESIZE_TAG} ${adding ? 'Scaled UP' : 'Scaled DOWN'} ${coin} margin $${curMargin.toFixed(0)} → ~$${target.toFixed(0)} (${why}); filled ${Number(order.filled_qty)} @ ${order.filled_avg_price ?? 'n/a'}${trim ? `; ${trim.text}` : ''}.`,
       });
+      if (profitAdd && np) {
+        await addJournalEntry({ tradeId: t.id, kind: 'note', content: `${BASELINE_TAG} ${JSON.stringify({ ...now, margin: (Number(np.qty) * mark) / leverage })}` });
+      }
       out.push({ ticker: coin, action: adding ? 'scaled_up' : 'scaled_down', detail: trim ? `${trim.text}\n${why}` : why, realized: trim?.pnl });
     } catch (e) {
       out.push({ ticker: coin, action: 'error', detail: e instanceof Error ? e.message.slice(0, 160) : String(e) });

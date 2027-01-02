@@ -8,6 +8,7 @@ import { getSupabase } from '@/lib/db/client';
 import { getProcessedTweetIds } from './db';
 import type { Mandate, ExtractedSignal } from './types';
 import { loadRosterBook, scoreConsensus, type RosterBook } from './consensus';
+import { isEarlyEntry, earlyEventAllowed } from './early-entry';
 
 const HYPURRSCAN = 'https://hypurrscan.io/address/';
 const LOOKBACK_HOURS = 24;
@@ -69,7 +70,10 @@ export async function loadWalletSignals(
   // against the live roster book; loaded lazily (exits don't need it).
   let book: RosterBook | null = null;
   const signals: ExtractedSignal[] = [];
+  const early = isEarlyEntry(mandate);
   for (const e of fresh) {
+    // Early-entry sleeve: a trader's add comes later in the move; only fresh opens trigger.
+    if (early && !earlyEventAllowed(String(e.kind))) continue;
     if (e.kind !== 'closed' && e.kind !== 'decreased') {
       const closedAt = lastClose.get(`${e.address}|${e.coin}`);
       if (closedAt && closedAt > e.detected_at) continue; // superseded by a later exit

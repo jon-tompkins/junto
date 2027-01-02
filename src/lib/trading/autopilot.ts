@@ -16,6 +16,7 @@ import { alpacaForMandate } from './client';
 import { addJournalEntry } from './db';
 import { maxPositionMargin } from './profit-lock';
 import type { Mandate } from './types';
+import { isEarlyEntry, earlyRunBlock } from './early-entry';
 
 const INFO = { paper: 'https://api.hyperliquid-testnet.xyz/info', live: 'https://api.hyperliquid.xyz/info' };
 const ADDR_RE = /address\/(0x[0-9a-fA-F]{40})/;
@@ -134,6 +135,7 @@ export interface EntryContext {
   entriesToday: number;
   lastEntryByCoin: Map<string, number>;
   dayVolume: Map<string, number>;
+  prevDayPx?: Map<string, number>; // price 24h ago per coin (early-entry run check)
   walletPositions: Map<string, any[]>; // address -> positions snapshot
   ownByCoin?: Map<string, OwnPosition>; // this mandate's own open positions
   lastEventWinExit?: Map<string, boolean>; // coin's latest trade event was a profitable exit
@@ -193,7 +195,12 @@ export async function loadEntryContext(mandate: Mandate, equity: number, positio
   // then skips entries this round rather than trading with the filters off.
   const dayVolume = new Map<string, number>();
   const [meta, ctxs] = await info(mandate.mode, { type: 'metaAndAssetCtxs' });
-  (meta?.universe || []).forEach((a: any, i: number) => dayVolume.set(String(a.name).toUpperCase(), Number(ctxs?.[i]?.dayNtlVlm) || 0));
+  const prevDayPx = new Map<string, number>();
+  (meta?.universe || []).forEach((a: any, i: number) => {
+    dayVolume.set(String(a.name).toUpperCase(), Number(ctxs?.[i]?.dayNtlVlm) || 0);
+    const p = Number(ctxs?.[i]?.prevDayPx);
+    if (p > 0) prevDayPx.set(String(a.name).toUpperCase(), p);
+  });
   if (dayVolume.size === 0) throw new Error('HL meta returned an empty universe');
   const walletPositions = new Map<string, any[]>();
   const { data: states, error: stErr } = await supabase.from('hl_wallet_state').select('address, positions, updated_at');
@@ -216,7 +223,7 @@ export async function loadEntryContext(mandate: Mandate, equity: number, positio
     const side = p.side === 'short' ? 'short' : 'long';
     ownByCoin.set(sym, { side, notional: (prev?.notional || 0) + Math.abs(Number(p.market_value) || 0), upl: (prev?.upl || 0) + (Number(p.unrealized_pl) || 0) });
   }
-  return { equity, openNotional, entriesToday, lastEntryByCoin, lastEventWinExit, dayVolume, walletPositions, ownByCoin };
+  return { equity, openNotional, entriesToday, lastEntryByCoin, lastEventWinExit, dayVolume, prevDayPx, walletPositions, ownByCoin };
 }
 
 // sqrt sizing: the copied traders' combined notional in this coin+side, scaled
@@ -368,6 +375,12 @@ export function gateEntry(
   const vol = ctx.dayVolume.get(coin);
   if (minVol > 0 && vol == null) return verdict(false, `${coin} 24h volume unknown`);
   if (minVol > 0 && vol != null && vol < minVol) return verdict(false, `${coin} 24h volume $${(vol / 1e6).toFixed(1)}M < $${(minVol / 1e6).toFixed(0)}M`);
+
+  // Early-entry sleeve: skip coins that already ran >6% our way in 24h.
+  if (isEarlyEntry(mandate)) {
+    const block = earlyRunBlock(decision.side, price, ctx.prevDayPx?.get(coin));
+    if (block) return verdict(false, `${coin} ${block}`);
+  }
 
   // Chase check: price already ran away from the copied traders' entry.
   const chase = Number(mandate.max_entry_chase_pct);
