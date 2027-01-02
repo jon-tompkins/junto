@@ -1,6 +1,6 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { isEarlyEntry, earlyEventAllowed, run24hPct, earlyRunBlock, earlySizeFraction, profitAddDue } from './early-entry';
+import { isEarlyEntry, earlyEventAllowed, earlyEventFresh, run24hPct, earlyRunBlock, earlySizeFraction, profitAddDue } from './early-entry';
 
 const SLEEVE = { id: '28ba099e-0213-447f-b150-35aad7433e24', broker: 'hyperliquid' };
 beforeEach(() => { delete process.env.HL_EARLY_ENTRY; });
@@ -47,4 +47,13 @@ test('profit add: at the arm level, once, only with room', () => {
   assert.equal(profitAddDue({ ...base, curMargin: 14 }), false);
   assert.equal(profitAddDue({ ...base, side: 'short', mark: 95 }), true);
   assert.equal(profitAddDue({ ...base, side: 'short', mark: 105 }), false);
+});
+
+test('opens older than 90 min are stale; exits always pass', () => {
+  const now = Date.parse('2027-01-02T04:00:00Z');
+  assert.equal(earlyEventFresh('opened', '2027-01-02T03:00:00Z', now), true);
+  assert.equal(earlyEventFresh('opened', '2027-01-02T02:29:00Z', now), false);
+  assert.equal(earlyEventFresh('opened', '2027-01-01T17:20:00Z', now), false);
+  assert.equal(earlyEventFresh('opened', 'garbage', now), false);
+  assert.equal(earlyEventFresh('closed', '2027-01-01T00:00:00Z', now), true);
 });

@@ -17,6 +17,9 @@ export const EARLY_MAX_RUN_PCT = 6;
 export const EARLY_START_FRACTION = 0.5;
 export const EARLY_CONSENSUS_HOLDERS = 2;
 export const EARLY_PROFIT_ADD_TAG = 'profit add';
+// An open older than this isn't "early" any more. Jan 2 2027: the first tick after
+// unpausing copied four opens 1–11h old from the 24h lookback; all four stopped out.
+export const EARLY_MAX_EVENT_AGE_MS = 90 * 60_000;
 
 export function isEarlyEntry(m: Pick<Mandate, 'id' | 'broker'>): boolean {
   if (m.broker !== 'hyperliquid' || !EARLY_ENTRY_MANDATES.has(m.id)) return false;
@@ -26,6 +29,13 @@ export function isEarlyEntry(m: Pick<Mandate, 'id' | 'broker'>): boolean {
 /** Only fresh opens (and flips, which are a fresh open on the other side) trigger entries. */
 export function earlyEventAllowed(kind: string): boolean {
   return kind === 'opened' || kind === 'flipped' || kind === 'closed' || kind === 'decreased';
+}
+
+/** Is an entry event fresh enough to copy? Exits/trims are always let through. */
+export function earlyEventFresh(kind: string, detectedAt: string, now = Date.now()): boolean {
+  if (kind === 'closed' || kind === 'decreased') return true;
+  const t = Date.parse(detectedAt);
+  return Number.isFinite(t) && now - t <= EARLY_MAX_EVENT_AGE_MS;
 }
 
 /** % the price moved in the trade's direction over 24h; null if unknown. */
