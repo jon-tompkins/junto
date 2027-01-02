@@ -21,11 +21,14 @@ import {
 import { signL1Action, formatPrice, formatSize } from './hyperliquid-sign';
 import { perfRefsFromCloses, type PerfRefs } from './pnl';
 import { gateClient, type OrderGate } from './live-guard';
+import { hlAccountTotals, isUnifiedAbstraction } from './hl-equity';
 
 // Marketable-limit slippage cushion. HL has no true market order; a "market"
 // buy is an IOC limit priced through the book. 5% guarantees a fill at the
 // book without walking arbitrarily far.
 const MARKET_SLIPPAGE = 0.05;
+const UNIFIED_CACHE_MS = 10 * 60_000;
+const unifiedCache = new Map<string, { unified: boolean; at: number }>();
 
 const MAINNET = 'https://api.hyperliquid.xyz';
 const TESTNET = 'https://api.hyperliquid-testnet.xyz';
@@ -177,30 +180,43 @@ export function makeHyperliquid(cfg: HyperliquidConfig): HyperliquidClient {
     return info<HlFrontendOrder[]>(url, { type: 'frontendOpenOrders', user });
   }
 
+  // Account abstraction mode rarely changes; cache a successful lookup so the
+  // several getAccount calls in one tick don't each pay for it. A failed lookup
+  // is not cached and reads as unknown (legacy equity formula).
+  async function accountIsUnified(): Promise<boolean | null> {
+    const key = `${cfg.mode}:${user.toLowerCase()}`;
+    const hit = unifiedCache.get(key);
+    if (hit && Date.now() - hit.at < UNIFIED_CACHE_MS) return hit.unified;
+    try {
+      const unified = isUnifiedAbstraction(await info<unknown>(url, { type: 'userAbstraction', user }));
+      unifiedCache.set(key, { unified, at: Date.now() });
+      return unified;
+    } catch {
+      return hit ? hit.unified : null;
+    }
+  }
+
   const client: HyperliquidClient = {
     async getAccount(): Promise<AlpacaAccount> {
-      // Unified accounts: USDC collateral lives in the SPOT balance and is drawn
-      // for perps at order time, so the perp clearinghouseState reads $0 until a
-      // position is open. Fold spot USDC into equity/cash so sizing (everything is
-      // a % of equity) sees the real tradeable collateral. Summing perp + spot is
-      // correct whether or not HL has auto-moved margin into the perp wallet.
-      const [state, spot] = await Promise.all([
+      // Unified / portfolio-margin wallets hold one collateral pool in the SPOT
+      // USDC balance (perp P&L included); standard wallets keep perp and spot
+      // apart. hlAccountTotals picks the right sum — see hl-equity.ts.
+      type SpotState = { balances: { coin: string; total: string; hold?: string }[] };
+      const [state, spot, unified] = await Promise.all([
         info<HlClearinghouseState>(url, { type: 'clearinghouseState', user }),
-        info<{ balances: { coin: string; total: string; hold?: string }[] }>(url, {
-          type: 'spotClearinghouseState',
-          user,
-        }).catch(() => ({ balances: [] as { coin: string; total: string; hold?: string }[] })),
+        info<SpotState>(url, { type: 'spotClearinghouseState', user }).catch((): SpotState => ({ balances: [] })),
+        accountIsUnified(),
       ]);
-      const perpValue = Number(state.marginSummary.accountValue) || 0;
-      const perpWithdrawable = Number(state.withdrawable) || 0;
-      // Spot USDC `total` already includes the margin held for open perps
-      // (`hold`), which the perp accountValue also counts — so only the free
-      // part is added, or equity double-counts margin once positions are open.
-      const spotUsdc = (spot.balances || [])
-        .filter((b) => b.coin === 'USDC')
-        .reduce((sum, b) => sum + Math.max(0, (Number(b.total) || 0) - (Number(b.hold) || 0)), 0);
-      const equity = String(perpValue + spotUsdc);
-      const cash = String(perpWithdrawable + spotUsdc);
+      const usdc = (spot.balances || []).filter((b) => b.coin === 'USDC');
+      const totals = hlAccountTotals({
+        perpAccountValue: Number(state.marginSummary.accountValue) || 0,
+        perpWithdrawable: Number(state.withdrawable) || 0,
+        spotUsdcTotal: usdc.reduce((sum, b) => sum + (Number(b.total) || 0), 0),
+        spotUsdcHold: usdc.reduce((sum, b) => sum + (Number(b.hold) || 0), 0),
+        unified,
+      });
+      const equity = String(totals.equity);
+      const cash = String(totals.cash);
       return {
         id: user,
         equity,
